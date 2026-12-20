@@ -499,10 +499,10 @@ final class VehicleArtView: UIView {
         imageView.isHidden = true
         addSubview(imageView)
         NSLayoutConstraint.activate([
-            imageView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            imageView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            imageView.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            imageView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4)
+            imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            imageView.topAnchor.constraint(equalTo: topAnchor),
+            imageView.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
     }
 

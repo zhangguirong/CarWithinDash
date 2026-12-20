@@ -403,6 +403,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let instrumentStatusValueLabel = UILabel()
     private let playbackStatusValueLabel = UILabel()
     private let vehicleArtView = VehicleArtView(frame: .zero)
+    /// 首页车辆卡片图片区高度；没有选图时收为 0，避免留下空白。
+    private var vehicleArtHeightConstraint: NSLayoutConstraint?
     private var displaySizeRow: DashboardInfoRow?
     private var displayIconRow: DashboardInfoRow?
     private var displayOutputRow: DashboardInfoRow?
@@ -1750,30 +1752,24 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         card.addSubview(modelRow)
         card.addSubview(statusBlock)
         card.addSubview(vehicleArtView)
-        let modelTrailing = modelRow.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16)
-        let statusWidth = statusBlock.widthAnchor.constraint(equalToConstant: 130)
-        statusWidth.priority = UILayoutPriority(750)
-        let artWidth = vehicleArtView.widthAnchor.constraint(equalTo: card.widthAnchor, multiplier: 0.52)
-        artWidth.priority = UILayoutPriority(749)
+        // 车辆图片改为整卡宽度的大图，放在文字上方，避免被右侧 52% 的小框压扁。
+        let artHeight = vehicleArtView.heightAnchor.constraint(equalToConstant: 200)
+        vehicleArtHeightConstraint = artHeight
         NSLayoutConstraint.activate([
-            card.heightAnchor.constraint(equalToConstant: 250),
             topRow.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
             topRow.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -18),
             topRow.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
+            vehicleArtView.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 8),
+            vehicleArtView.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -8),
+            vehicleArtView.topAnchor.constraint(equalTo: topRow.bottomAnchor, constant: 6),
+            artHeight,
             modelRow.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
-            modelTrailing,
-            modelRow.topAnchor.constraint(equalTo: topRow.bottomAnchor, constant: 10),
+            modelRow.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+            modelRow.topAnchor.constraint(equalTo: vehicleArtView.bottomAnchor, constant: 8),
             statusBlock.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
-            statusBlock.trailingAnchor.constraint(lessThanOrEqualTo: vehicleArtView.leadingAnchor, constant: -6),
-            statusBlock.centerYAnchor.constraint(equalTo: vehicleArtView.centerYAnchor),
-            statusBlock.topAnchor.constraint(greaterThanOrEqualTo: modelRow.bottomAnchor, constant: 8),
-            statusBlock.bottomAnchor.constraint(lessThanOrEqualTo: card.bottomAnchor, constant: -12),
-            vehicleArtView.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -4),
-            vehicleArtView.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -4),
-            vehicleArtView.topAnchor.constraint(greaterThanOrEqualTo: modelRow.bottomAnchor, constant: 2),
-            vehicleArtView.heightAnchor.constraint(equalToConstant: 145),
-            statusWidth,
-            artWidth
+            statusBlock.trailingAnchor.constraint(lessThanOrEqualTo: card.trailingAnchor, constant: -16),
+            statusBlock.topAnchor.constraint(equalTo: modelRow.bottomAnchor, constant: 10),
+            statusBlock.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16)
         ])
         return card
     }
@@ -2338,7 +2334,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         vehicleYearLabel.text = profile.year.isEmpty ? "" : "| \(profile.year)"
         let plan = planDisplay(for: targetScreen)
         fpsBadgeLabel.text = "\(plan.fps) FPS"
-        vehicleArtView.setImage(DashboardVehicleStore.heroImage)
+        let hero = DashboardVehicleStore.heroImage
+        vehicleArtView.setImage(hero)
+        vehicleArtHeightConstraint?.constant = hero == nil ? 0 : 200
     }
 
     private func refreshQuickConnectUI() {
