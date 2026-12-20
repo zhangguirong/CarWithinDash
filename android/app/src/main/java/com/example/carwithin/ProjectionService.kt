@@ -118,6 +118,8 @@ internal data class ProjectionState(
     val pictureReady: Boolean = false,
     /** Kept here rather than in the activity, which the system may recreate while the user is in the car host. */
     val fullAmapPending: Boolean = false,
+    /** 打开 App 后在前台自动检测车机并启动投屏（可关闭）。 */
+    val autoStartOnOpen: Boolean = true,
     val width: Int = InstrumentOutput.WIDTH,
     val height: Int = InstrumentOutput.HEIGHT,
     val outputRunning: Boolean = false,
@@ -352,6 +354,7 @@ class ProjectionService : Service() {
                 model = initialModel, imported = initialProfile.takeIf { initialModel == InstrumentModel.IMPORTED }, browserScreens = savedBrowserScreens(),
                 browserSound = settings.getBoolean("browser_sound", false),
                 showAllP2pDevices = settings.getBoolean("show_all_p2p_devices", false),
+                autoStartOnOpen = settings.getBoolean("auto_start_on_open", true),
                 vehicleLabel = settings.getString("vehicle_label", "").orEmpty(),
                 thinkerRideDevice = settings.getString("thinkerride_address", null)?.let { address ->
                     ThinkerRideBle.Device(address, settings.getString("thinkerride_name", "ThinkerRide") ?: "ThinkerRide")
@@ -472,6 +475,18 @@ class ProjectionService : Service() {
     internal fun automatic(model: InstrumentModel) = model.canProbe &&
         settings.getBoolean("auto_start_" + model.name, false)
 
+    /** 全局开关：打开 App 后在前台自动检测车机并启动投屏，默认开启。 */
+    internal fun autoStartOnOpen(): Boolean = settings.getBoolean("auto_start_on_open", true)
+
+    internal fun setAutoStartOnOpen(enabled: Boolean) {
+        settings.edit().putBoolean("auto_start_on_open", enabled).apply()
+        if (enabled) autoBlocked = false
+        mutableState.update { it.copy(autoStartOnOpen = enabled) }
+    }
+
+    /** 单车型开关或全局开关任一开启，就允许前台自动检测。 */
+    private fun autoDetect(model: InstrumentModel) = model.canProbe && (automatic(model) || autoStartOnOpen())
+
     private fun boundPeer(model: InstrumentModel): Target? {
         val name = settings.getString("target_name_" + connectionKey(model), null) ?: return null
         val mac = settings.getString("target_mac_" + connectionKey(model), null) ?: return null
@@ -481,7 +496,7 @@ class ProjectionService : Service() {
     // Only reuse an existing exact match. Never start discovery, create a group or toggle Wi-Fi.
     internal suspend fun instrumentReady(canInspect: Boolean): Boolean {
         val model = state.value.model
-        if (!automatic(model) || source != null || output != null || state.value.connecting) return false
+        if (!autoDetect(model) || source != null || output != null || state.value.connecting) return false
         val current = route
         if (current == null) {
             if (autoBlocked) return false
@@ -491,7 +506,7 @@ class ProjectionService : Service() {
                 p2p.inspect { found.complete(it) }
                 val actual = kotlinx.coroutines.withTimeoutOrNull(1000) { found.await() }
                 if (model != state.value.model || source != null || output != null || route != null ||
-                    state.value.connecting || !automatic(model) || autoBlocked) return false
+                    state.value.connecting || !autoDetect(model) || autoBlocked) return false
                 if (actual != null) {
                     if (actual == peer && model.matchesP2p(actual.name(), state.value.showAllP2pDevices))
                         p2p.connect(peer, true, true)
@@ -514,7 +529,7 @@ class ProjectionService : Service() {
             verifyInstrument(model, current, packageName)
         }
         if (apRoute && (selectedAp == null || selectedHotspot(model) != selectedAp)) return false
-        if (verified && route === current && state.value.model == model && automatic(model) &&
+        if (verified && route === current && state.value.model == model && autoDetect(model) &&
             !autoBlocked && source == null && output == null && !state.value.connecting) {
             autoBlocked = true
             return true

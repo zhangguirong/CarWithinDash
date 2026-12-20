@@ -15,7 +15,8 @@ struct OpenCarWithinIntent: AppIntent {
 
 @available(iOS 16.0, *)
 struct StartLocalCarPlayIntent: AppIntent {
-    static let title: LocalizedStringResource = "启动本机 CarPlay"
+    static let title: LocalizedStringResource = "启动投屏"
+    static var description = IntentDescription("打开 CarWithin 并开始投屏。需要手机已连接车机 Wi-Fi，且仪表停在投屏等待页。")
     static let openAppWhenRun = true
 
     @MainActor
@@ -27,7 +28,8 @@ struct StartLocalCarPlayIntent: AppIntent {
 
 @available(iOS 16.0, *)
 struct StopCarPlayIntent: AppIntent {
-    static let title: LocalizedStringResource = "停止 CarPlay"
+    static let title: LocalizedStringResource = "停止投屏"
+    static var description = IntentDescription("停止当前投屏，并断开与车机的连接。")
     static let openAppWhenRun = true
 
     @MainActor
@@ -41,11 +43,15 @@ struct StopCarPlayIntent: AppIntent {
 struct CarWithinShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: StartLocalCarPlayIntent(), phrases: [
+            "用 \(.applicationName) 启动投屏",
+            "\(.applicationName) 开始投屏",
             "\(.applicationName) 启动本机 CarPlay"
-        ], shortTitle: "启动本机 CarPlay", systemImageName: "play.fill")
+        ], shortTitle: "启动投屏", systemImageName: "play.rectangle.on.rectangle")
         AppShortcut(intent: StopCarPlayIntent(), phrases: [
+            "用 \(.applicationName) 停止投屏",
+            "\(.applicationName) 结束投屏",
             "\(.applicationName) 停止 CarPlay"
-        ], shortTitle: "停止 CarPlay", systemImageName: "stop.fill")
+        ], shortTitle: "停止投屏", systemImageName: "stop.rectangle")
     }
 }
 #endif

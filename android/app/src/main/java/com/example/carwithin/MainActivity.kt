@@ -186,10 +186,21 @@ class MainActivity : ComponentActivity() {
     private val navigationPreferences by lazy { getSharedPreferences("android_navigation", MODE_PRIVATE) }
     private var fullAmapEnabled by mutableStateOf(false)
     private var unrestricted by mutableStateOf(true)
+    private var autoPipEnabled = true
+    private var suppressAutoPiP = false
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         floatingPreview = isInPictureInPictureMode
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!autoPipEnabled || suppressAutoPiP) return
+        val current = projection?.state?.value ?: return
+        if (!current.carLifeRunning || !current.pictureReady) return
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) || isInPictureInPictureMode) return
+        runCatching { openFloatingWindow(current) }
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -308,6 +319,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         fullAmapEnabled = Build.VERSION.SDK_INT >= 29 && navigationPreferences.getBoolean("full_amap", false)
+        autoPipEnabled = dashboardPrefs().getBoolean("auto_pip", true)
         enableEdgeToEdge()
         val savedHost = hostPreferences.getString("carlife_host", null)
         preferredHost = LocalCarLifeHost.entries.firstOrNull { it.name == savedHost }
@@ -351,7 +363,19 @@ class MainActivity : ComponentActivity() {
         if (fullAmapEnabled && !unrestricted) service.record("省电策略未设为无限制，锁屏后 CarLife 会断流")
         if (host == LocalCarLifeHost.XIAOMI && fullAmapEnabled) warmUpAmapForXiaomi()
         if (host == null) service.record("请手动打开系统车联组件或独立百度 CarLife+")
-        else host.launch(this, service::record)
+        else {
+            // 启动车联组件会把本 App 切到后台，这次离开不应自动进入画中画悬浮窗。
+            suppressAutoPiP = true
+            host.launch(this, service::record)
+            barHandler.postDelayed({ suppressAutoPiP = false }, 4000)
+        }
+    }
+
+    private fun pinProjectionShortcuts() {
+        if (!CarLifeShortcut.pin(this)) {
+            android.widget.Toast.makeText(this, "当前桌面不支持固定快捷方式，可长按应用图标使用",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     private val barHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -421,6 +445,7 @@ class MainActivity : ComponentActivity() {
         var outputParent by rememberSaveable { mutableStateOf(Page.HOME) }
         var vehicleProfile by remember { mutableStateOf(loadDashboardVehicle()) }
         var editingDashboardVehicle by remember { mutableStateOf(false) }
+        var autoPip by remember { mutableStateOf(autoPipEnabled) }
         var coffeeFromSettings by rememberSaveable { mutableStateOf(false) }
         var supportRoot by rememberSaveable { mutableStateOf(Page.COFFEE) }
         fun showOutput(parent: Page) {
@@ -492,8 +517,9 @@ class MainActivity : ComponentActivity() {
         }
         val canAutoCheck = resumed && idle && !checking && downloadingUpdate == null &&
             releaseDetails == null && result == null && tab == Tab.HOME
-        LaunchedEffect(canAutoCheck, service, state.model, selectedHost) {
-            if (canAutoCheck && service != null && service.automatic(state.model) && selectedHost != null) {
+        LaunchedEffect(canAutoCheck, service, state.model, selectedHost, state.autoStartOnOpen) {
+            if (canAutoCheck && service != null && state.model.canProbe &&
+                (service.automatic(state.model) || state.autoStartOnOpen) && selectedHost != null) {
                 while (true) {
                     delay(2500)
                     if (service.instrumentReady(hasWifiPermission()) && resumed && tab == Tab.HOME) {
@@ -749,6 +775,27 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }
+                                    Group("启动与后台") {
+                                        Setting(Icons.Outlined.PlayArrow, Blue, "打开 App 自动启动",
+                                            subtitle = "前台检测到车机后自动启动 CarLife",
+                                            trailing = {
+                                                Switch(state.autoStartOnOpen, onCheckedChange = { enabled ->
+                                                    if (service != null) service.setAutoStartOnOpen(enabled)
+                                                })
+                                            })
+                                        Rule()
+                                        Setting(Icons.Outlined.Share, Blue, "离开 App 自动画中画",
+                                            subtitle = "投屏时切到后台自动进入悬浮窗",
+                                            trailing = {
+                                                Switch(autoPip, onCheckedChange = { enabled ->
+                                                    autoPip = enabled
+                                                    autoPipEnabled = enabled
+                                                    dashboardPrefs().edit().putBoolean("auto_pip", enabled).apply()
+                                                })
+                                            })
+                                        Rule()
+                                        Setting(Icons.Outlined.Build, Blue, "桌面快捷指令", "启动投屏 / 停止投屏") { pinProjectionShortcuts() }
+                                    }
                                     Group("画面与声音") {
                                         if (service != null && state.model.isInstrument) {
                                             var editingArea by remember(state.model) { mutableStateOf(false) }
@@ -936,6 +983,15 @@ class MainActivity : ComponentActivity() {
                             showLiveSurface = true,
                             vehicleProfile = vehicleProfile,
                             editVehicle = { editingDashboardVehicle = true },
+                            autoPip = autoPip,
+                            onToggleAutoPip = { enabled ->
+                                autoPip = enabled
+                                autoPipEnabled = enabled
+                                dashboardPrefs().edit().putBoolean("auto_pip", enabled).apply()
+                            },
+                            onOpenPiP = { openFloatingWindow(state) },
+                            onOpenBatterySettings = ::openAppDetails,
+                            onPinShortcuts = ::pinProjectionShortcuts,
                         )
                     } else {
                         DashboardWifi(service, state)
@@ -1400,6 +1456,11 @@ class MainActivity : ComponentActivity() {
         showLiveSurface: Boolean,
         vehicleProfile: DashboardVehicle,
         editVehicle: () -> Unit,
+        autoPip: Boolean,
+        onToggleAutoPip: (Boolean) -> Unit,
+        onOpenPiP: () -> Unit,
+        onOpenBatterySettings: () -> Unit,
+        onPinShortcuts: () -> Unit,
     ) {
         val profile = resolveDashboardVehicle(vehicleProfile, state)
         Column(
@@ -1417,6 +1478,59 @@ class MainActivity : ComponentActivity() {
             DashboardBrowserCard(service, state)
             DashboardInstrumentCard(state, showOutput)
             DashboardDisplaySettingsCard(state, profile, showOutput) { editVehicle() }
+            DashboardAutomationCard(state, service, autoPip, onToggleAutoPip, onOpenPiP, onOpenBatterySettings, onPinShortcuts)
+        }
+    }
+
+    @Composable
+    private fun DashboardAutomationCard(
+        state: ProjectionState,
+        service: ProjectionService?,
+        autoPip: Boolean,
+        onToggleAutoPip: (Boolean) -> Unit,
+        onOpenPiP: () -> Unit,
+        onOpenBatterySettings: () -> Unit,
+        onPinShortcuts: () -> Unit,
+    ) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                CardEyebrow("启动与后台")
+                Spacer(Modifier.height(6.dp))
+                DashboardSwitchRow(
+                    title = "打开 App 自动启动",
+                    subtitle = "前台检测到车机后自动启动 CarLife，可随时关闭",
+                    checked = state.autoStartOnOpen,
+                    onCheckedChange = { service?.setAutoStartOnOpen(it) },
+                    icon = Icons.Outlined.PlayArrow,
+                    enabled = service != null,
+                )
+                DashboardSwitchRow(
+                    title = "离开 App 自动画中画",
+                    subtitle = "投屏时切到后台自动进入悬浮窗",
+                    checked = autoPip,
+                    onCheckedChange = onToggleAutoPip,
+                    icon = Icons.Outlined.Share,
+                )
+                DashboardInfoRow(
+                    title = "立即开启画中画",
+                    value = if (state.carLifeRunning && state.pictureReady) "悬浮窗" else "投屏后可用",
+                    icon = Icons.Outlined.Home,
+                    enabled = state.carLifeRunning && state.pictureReady,
+                    onClick = onOpenPiP,
+                )
+                DashboardInfoRow(
+                    title = "后台保持（省电策略）",
+                    value = if (unrestricted) "已允许" else "去设置",
+                    icon = Icons.Outlined.CheckCircle,
+                    onClick = onOpenBatterySettings,
+                )
+                DashboardInfoRow(
+                    title = "桌面快捷指令",
+                    value = "启动投屏 / 停止投屏",
+                    icon = Icons.Outlined.Build,
+                    onClick = onPinShortcuts,
+                )
+            }
         }
     }
 

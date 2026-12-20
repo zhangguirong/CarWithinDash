@@ -405,6 +405,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var displayIconRow: DashboardInfoRow?
     private var displayOutputRow: DashboardInfoRow?
     private var displayVehicleRow: DashboardInfoRow?
+    private var smartAutoStartRow: DashboardSwitchRow?
+    private var smartKeepAliveRow: DashboardSwitchRow?
+    private var smartPiPRow: DashboardInfoRow?
+    private let rootAutoStartSwitch = UISwitch()
     private let wifiCurrentSSIDLabel = UILabel()
     private let wifiCurrentDetailLabel = UILabel()
     private let wifiReadButton = UIButton(type: .system)
@@ -1520,7 +1524,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             videoActions,
             hondaMirrorButton,
             controlBar,
-            makeDisplaySettingsCard()
+            makeDisplaySettingsCard(),
+            makeSmartCard()
         ].forEach { homeStack.addArrangedSubview($0) }
 
         wifiStack.spacing = 16
@@ -1918,6 +1923,89 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         return card
     }
 
+    /// 首页「启动与后台」卡：自动启动、后台保持、画中画时机与快捷指令。
+    private func makeSmartCard() -> UIView {
+        let card = GlassCardView(cornerRadius: 28)
+        let autoRow = DashboardSwitchRow(
+            title: CWL("打开 App 自动启动"),
+            subtitle: CWL("前台检测到车机后自动启动 CarPlay，可随时关闭"),
+            symbol: "bolt.car.fill",
+            isOn: instrumentAutoStartSwitch.isOn,
+            onToggle: { [weak self] enabled in self?.applyAutoStart(enabled) }
+        )
+        let keepRow = DashboardSwitchRow(
+            title: CWL("锁屏与后台继续运行"),
+            subtitle: CWL("后台保持 CarPlay 不断线，会增加耗电"),
+            symbol: "lock.fill",
+            isOn: keepAliveSwitch.isOn,
+            onToggle: { [weak self] enabled in self?.applyKeepAlive(enabled) }
+        )
+        let pipRow = DashboardInfoRow(title: CWL("画中画开启时机"), symbol: "pip.fill")
+        pipRow.valueLabel.text = piPTimingTitle(pictureInPictureTiming.selectedSegmentIndex)
+        pipRow.addAction(UIAction { [weak self] _ in self?.cyclePiPTiming() }, for: .touchUpInside)
+        let shortcutRow = DashboardInfoRow(title: CWL("快捷指令"), symbol: "square.stack.3d.up.fill")
+        shortcutRow.valueLabel.text = CWL("启动投屏 / 停止投屏")
+        shortcutRow.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            guard let url = URL(string: "shortcuts://") else { return }
+            UIApplication.shared.open(url)
+        }, for: .touchUpInside)
+        smartAutoStartRow = autoRow
+        smartKeepAliveRow = keepRow
+        smartPiPRow = pipRow
+        let rows = UIStackView(arrangedSubviews: [autoRow, keepRow, pipRow, shortcutRow])
+        rows.axis = .vertical
+        rows.spacing = 2
+        let stack = UIStackView(arrangedSubviews: [makeCardEyebrow(CWL("启动与后台")), rows])
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 20),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16)
+        ])
+        return card
+    }
+
+    private func applyAutoStart(_ enabled: Bool) {
+        instrumentAutoStartSwitch.setOn(enabled, animated: false)
+        connectionAutoStartSwitch.setOn(enabled, animated: false)
+        rootAutoStartSwitch.setOn(enabled, animated: false)
+        smartAutoStartRow?.setOn(enabled)
+        instrumentAutoStartChanged(instrumentAutoStartSwitch)
+    }
+
+    private func applyKeepAlive(_ enabled: Bool) {
+        keepAliveSwitch.setOn(enabled, animated: false)
+        smartKeepAliveRow?.setOn(enabled)
+        keepAliveChanged()
+    }
+
+    private func piPTimingTitle(_ index: Int) -> String {
+        switch index {
+        case 1: return CWL("离开 App 时")
+        case 2: return CWL("出画面后立即")
+        default: return CWL("关闭")
+        }
+    }
+
+    private func cyclePiPTiming() {
+        let next = (pictureInPictureTiming.selectedSegmentIndex + 1) % 3
+        pictureInPictureTiming.selectedSegmentIndex = next
+        pictureInPictureTimingChanged()
+        smartPiPRow?.valueLabel.text = piPTimingTitle(next)
+    }
+
+    private func refreshSmartCard() {
+        smartAutoStartRow?.setOn(instrumentAutoStartSwitch.isOn)
+        smartKeepAliveRow?.setOn(keepAliveSwitch.isOn)
+        smartPiPRow?.valueLabel.text = piPTimingTitle(pictureInPictureTiming.selectedSegmentIndex)
+        rootAutoStartSwitch.setOn(instrumentAutoStartSwitch.isOn, animated: false)
+    }
+
     private func makeWifiHeaderView() -> UIView {
         let title = UILabel()
         title.text = CWL("WiFi 设置")
@@ -2158,6 +2246,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         refreshQuickConnectUI()
         refreshConnectionStatusCard()
         refreshDisplaySummary()
+        refreshSmartCard()
     }
 
     private func cardStatusText(for text: String?) -> String {
@@ -2620,6 +2709,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
     @objc private func keepAliveChanged() {
         UserDefaults.standard.set(keepAliveSwitch.isOn, forKey: "backgroundKeepAlive")
+        smartKeepAliveRow?.setOn(keepAliveSwitch.isOn)
         if !keepAliveSwitch.isOn { keepAlive.stop() }
         else if running, UIApplication.shared.applicationState == .active { keepAlive.start() }
     }
@@ -3817,6 +3907,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let enabled = sender.isOn
         instrumentAutoStartSwitch.setOn(enabled, animated: false)
         connectionAutoStartSwitch.setOn(enabled, animated: false)
+        rootAutoStartSwitch.setOn(enabled, animated: false)
+        smartAutoStartRow?.setOn(enabled)
         UserDefaults.standard.set(enabled, forKey: "experimentalInstrumentAutoStart")
         instrumentAutoStartGeneration = UUID()
         instrumentAutoStartSuppressed = nil
@@ -3985,6 +4077,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         refreshNetworkAddresses()
         refreshProjectionActivity()
         runPendingProjectionCommand()
+        ensureInstrumentAutoStartTimer()
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             self?.checkForUpdates(manual: false)
             self?.checkForVehiclePresetUpdates()
@@ -4009,6 +4102,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     @objc private func pictureInPictureTimingChanged() {
         UserDefaults.standard.set(pictureInPictureTiming.selectedSegmentIndex, forKey: "pictureInPictureTiming")
         UserDefaults.standard.set(pictureInPictureTiming.selectedSegmentIndex != 0, forKey: "pictureInPictureEnabled")
+        smartPiPRow?.valueLabel.text = piPTimingTitle(pictureInPictureTiming.selectedSegmentIndex)
         didRequestImmediatePiP = false
         pictureInPicture.cancelPendingStart()
         updatePictureInPicturePolicy()
@@ -4276,8 +4370,8 @@ extension ReceiverViewController {
         headUnitOutput.groups = brands.map { ChoiceMenu.Group(title: $0.0, indices: $0.1.map(\.menuIndex)) }
 
 
-        let automaticStartEnabled = UserDefaults.standard.bool(forKey: "experimentalInstrumentAutoStart")
-        for control in [instrumentAutoStartSwitch, connectionAutoStartSwitch] {
+        let automaticStartEnabled = UserDefaults.standard.object(forKey: "experimentalInstrumentAutoStart") as? Bool ?? true
+        for control in [instrumentAutoStartSwitch, connectionAutoStartSwitch, rootAutoStartSwitch] {
             control.isOn = automaticStartEnabled
             control.addTarget(self, action: #selector(instrumentAutoStartChanged(_:)), for: .valueChanged)
         }
@@ -5089,6 +5183,9 @@ extension ReceiverViewController {
             }
             connection.append(.page(CWL("车型预设"), icon: ("shippingbox", .systemBlue)) { [unowned self] in self.vehiclePresetsPage() })
             connection.append(.page(CWL("输出设置"), icon: ("slider.horizontal.3", .systemGray)) { [unowned self] in self.headUnitPage() })
+            if supportsInstrumentAutoStart {
+                connection.append(.control(CWL("检测到车机自动启动"), icon: ("bolt.car.fill", .systemOrange), rootAutoStartSwitch))
+            }
             if outputMode == .browser {
                 connection.append(.page(CWL("HTTPS 设置"), icon: ("lock.shield", .systemBlue)) { [unowned self] in self.httpsSettingsPage() })
             }
@@ -6682,8 +6779,8 @@ extension ReceiverViewController {
     }
 
     private func instrumentAutoStartSection(control: UISwitch) -> SettingsSection {
-        SettingsSection(CWL("仪表自动启动（实验）"), footer: CWL("默认关闭。支持的档位会在输出设置显示此开关。加入仪表 Wi-Fi 后，退出设置并保持 App 在前台。收到仪表应答后会自动启动。手动停止后，可重新打开开关以在同一网络重试。"), [
-            .control(CWL("检测到仪表后自动启动"), icon: ("bolt.car.fill", .systemOrange), control)
+        SettingsSection(CWL("车机自动启动"), footer: CWL("默认开启。App 在前台且未运行时，每 3 秒核对一次车机探测应答（支持本田、三阳 Husky、亿连等档位），确认是车机后自动启动 CarPlay，无需手动点启动。需先加入车机 Wi-Fi；这不是后台唤醒。手动停止后同一地址不再自动启动，可关闭再开启此开关重试。"), [
+            .control(CWL("检测到车机自动启动"), icon: ("bolt.car.fill", .systemOrange), control)
         ])
     }
 

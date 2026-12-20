@@ -605,6 +605,65 @@ final class DashboardPresetRow: UIControl {
     }
 }
 
+/// A dashboard card row with icon, title, optional subtitle and a switch.
+final class DashboardSwitchRow: UIView {
+    let toggle = UISwitch()
+    private let titleLabel = UILabel()
+    private let subtitleLabel = UILabel()
+    private let iconView = UIImageView()
+    private var onToggle: ((Bool) -> Void)?
+
+    init(title: String, subtitle: String? = nil, symbol: String, isOn: Bool, onToggle: @escaping (Bool) -> Void) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        self.onToggle = onToggle
+        iconView.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+        iconView.contentMode = .scaleAspectFit
+        iconView.tintColor = DashboardPalette.accent
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.text = title
+        titleLabel.font = .systemFont(ofSize: 15, weight: .medium)
+        titleLabel.textColor = DashboardPalette.primaryText
+        titleLabel.numberOfLines = 0
+        subtitleLabel.text = subtitle
+        subtitleLabel.font = .systemFont(ofSize: 12, weight: .regular)
+        subtitleLabel.textColor = DashboardPalette.secondaryText
+        subtitleLabel.numberOfLines = 0
+        subtitleLabel.isHidden = (subtitle ?? "").isEmpty
+        let textStack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel])
+        textStack.axis = .vertical
+        textStack.spacing = 2
+        textStack.isUserInteractionEnabled = false
+        toggle.isOn = isOn
+        toggle.onTintColor = DashboardPalette.accentStrong
+        toggle.addTarget(self, action: #selector(changed), for: .valueChanged)
+        let stack = UIStackView(arrangedSubviews: [iconView, textStack, toggle])
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(greaterThanOrEqualToConstant: 52),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
+            iconView.widthAnchor.constraint(equalToConstant: 20),
+            iconView.heightAnchor.constraint(equalToConstant: 20)
+        ])
+        toggle.setContentHuggingPriority(.required, for: .horizontal)
+        toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
+        accessibilityLabel = subtitle?.isEmpty == false ? "\(title)，\(subtitle!)" : title
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    @objc private func changed() { onToggle?(toggle.isOn) }
+
+    func setOn(_ value: Bool) { toggle.setOn(value, animated: false) }
+}
+
 /// A tappable summary row inside a dashboard card (title + current value + chevron).
 final class DashboardInfoRow: UIControl {
     let valueLabel = UILabel()

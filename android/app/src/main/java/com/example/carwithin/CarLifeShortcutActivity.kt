@@ -9,8 +9,8 @@ import android.os.Bundle
 import java.util.UUID
 
 internal enum class CarLifeShortcut(val id: String, val label: String, val icon: Int) {
-    START("start_carlife", "启动 CarLife", R.drawable.ic_output_screen),
-    STOP("stop_carlife", "停止 CarLife", R.drawable.ic_stop_screen);
+    START("start_carlife", "启动投屏", R.drawable.ic_output_screen),
+    STOP("stop_carlife", "停止投屏", R.drawable.ic_stop_screen);
 
     companion object {
         private const val REQUEST = "com.example.carwithin.extra.CARLIFE_SHORTCUT_REQUEST"
@@ -26,7 +26,8 @@ internal enum class CarLifeShortcut(val id: String, val label: String, val icon:
                 val registered = manager.dynamicShortcuts
                 if (entries.all { command ->
                         registered.any { shortcut ->
-                            shortcut.id == command.id && shortcut.intent?.flags == ENTRY_FLAGS
+                            shortcut.id == command.id && shortcut.shortLabel?.toString() == command.label &&
+                                shortcut.intent?.flags == ENTRY_FLAGS
                         }
                     }) return
                 manager.addDynamicShortcuts(entries.map { command ->
@@ -39,6 +40,23 @@ internal enum class CarLifeShortcut(val id: String, val label: String, val icon:
                         .build()
                 })
             }
+        }
+
+        /** 把「启动投屏 / 停止投屏」固定到桌面（取决于桌面是否支持固定快捷方式）。 */
+        fun pin(activity: Activity): Boolean {
+            val manager = activity.getSystemService(ShortcutManager::class.java) ?: return false
+            if (!manager.isRequestPinShortcutSupported) return false
+            entries.forEach { command ->
+                val shortcut = ShortcutInfo.Builder(activity, command.id + "_pinned")
+                    .setShortLabel(command.label)
+                    .setIcon(Icon.createWithResource(activity, command.icon))
+                    .setIntent(Intent(activity, CarLifeShortcutActivity::class.java)
+                        .setAction(command.id)
+                        .addFlags(ENTRY_FLAGS))
+                    .build()
+                runCatching { manager.requestPinShortcut(shortcut, null) }
+            }
+            return true
         }
 
         fun forward(activity: Activity, command: CarLifeShortcut) {
