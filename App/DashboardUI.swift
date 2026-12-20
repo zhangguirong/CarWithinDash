@@ -487,6 +487,7 @@ final class DashboardStatusLabel: UILabel {
 /// Vehicle hero artwork: shows the user's chosen photo when available.
 final class VehicleArtView: UIView {
     private let imageView = UIImageView()
+    private var lastSourceImage: UIImage?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -509,8 +510,51 @@ final class VehicleArtView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     func setImage(_ image: UIImage?) {
-        imageView.image = image
-        imageView.isHidden = image == nil
+        guard let image else {
+            lastSourceImage = nil
+            imageView.image = nil
+            imageView.isHidden = true
+            return
+        }
+        if image === lastSourceImage { return }
+        lastSourceImage = image
+        imageView.image = Self.trimmingTransparentMargins(image)
+        imageView.isHidden = false
+    }
+
+    /// 官方车型库的 PNG 四周带大块透明留白，直接等比适配后车辆只占中间一小块。
+    /// 这里裁掉全透明边缘（保留少量安全边距），让车辆铺满原有的右侧图片区，卡片布局不变。
+    private static func trimmingTransparentMargins(_ image: UIImage) -> UIImage {
+        guard let cg = image.cgImage else { return image }
+        let width = cg.width, height = cg.height
+        guard width > 1, height > 1 else { return image }
+        let bytesPerPixel = 4
+        let bytesPerRow = width * bytesPerPixel
+        var pixels = [UInt8](repeating: 0, count: bytesPerRow * height)
+        guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: bytesPerRow, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var minX = width, minY = height, maxX = -1, maxY = -1
+        for y in 0..<height {
+            let row = y * bytesPerRow
+            for x in 0..<width where pixels[row + x * bytesPerPixel + 3] > 16 {
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return image }
+        // 已经铺满整张图（例如带背景的相册照片）时不裁剪。
+        if minX == 0, minY == 0, maxX == width - 1, maxY == height - 1 { return image }
+        let padX = max(3, Int(Double(width) * 0.015))
+        let padY = max(3, Int(Double(height) * 0.015))
+        let left = max(0, minX - padX), top = max(0, minY - padY)
+        let right = min(width - 1, maxX + padX), bottom = min(height - 1, maxY + padY)
+        let rect = CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
+        guard let cropped = cg.cropping(to: rect) else { return image }
+        return UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
     }
 }
 
