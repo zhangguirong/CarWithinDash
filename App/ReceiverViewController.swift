@@ -102,6 +102,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let aspectRatioControl = ChoiceMenu(items: [CWL("预设比例")] + ReceiverConfiguration.aspectRatios.map(\.title))
     private let resolutionControl = ChoiceMenu(items: ReceiverConfiguration.resolutions.map { "\($0.label)（\($0.width)×\($0.height)）" })
     private let frameRateControl = ChoiceMenu(items: [CWL("自动"), "30 FPS", "60 FPS"])
+    /// 三阳哈士奇 150/300 的 CarPlay 帧率上限；仪表链路的编码帧率仍按车型预设。
+    private let carPlayFrameRateControl = ChoiceMenu(items: ["30 FPS", "45 FPS", "60 FPS"])
     private let codecControl = ChoiceMenu(items: [CWL("自动"), "H.264", "H.265"])
     /// 0 = follow the head unit's screen, 1 = the fixed resolution.
     private let sizeModeControl = ChoiceMenu(items: [CWL("跟随车机"), CWL("固定尺寸")])
@@ -2424,8 +2426,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         page(CWL("首页车辆")) { [unowned self] in
             let profile = DashboardVehicleStore.profile(defaults: self.defaultVehicleProfile)
             var sections: [SettingsSection] = []
-            sections.append(SettingsSection(CWL("车辆图片"), footer: CWL("仅用于首页车辆卡片展示，不影响实际投屏和车机连接。"), [
-                .info(CWL("当前图片"), DashboardVehicleStore.customImage == nil ? CWL("未设置") : CWL("自选图片")),
+            sections.append(SettingsSection(CWL("车辆图片"), footer: CWL("仅用于首页车辆卡片展示，不影响实际投屏和车机连接。官方车型库从 GitHub 远程读取，按需下载并缓存图片。"), [
+                .info(CWL("当前图片"), VehicleCatalogSelectionStore.imageSourceDescription),
+                .action(CWL("从官方车型库选择"), icon: ("shippingbox.fill", .systemIndigo)) { [unowned self] in
+                    self.openCatalogPicker()
+                },
                 .action(CWL("从相册选择车型图片"), icon: ("photo", .systemBlue)) { [unowned self] in
                     self.pickVehicleHeroImage()
                 },
@@ -2451,6 +2456,32 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             ]))
             return sections
         }
+    }
+
+    private func openCatalogPicker() {
+        let selection = VehicleCatalogSelectionStore.selection
+        let picker = VehicleCatalogViewController(
+            selectedBrandId: selection?.brandId,
+            selectedModelId: selection?.modelId
+        ) { [weak self] brand, model, color in
+            guard let self else { return }
+            VehicleCatalogSelectionStore.save(brand: brand, model: model, color: color)
+            var profile = DashboardVehicleStore.profile(defaults: self.defaultVehicleProfile)
+            profile.brand = brand.name
+            profile.model = model.name
+            if !color.name.isEmpty { profile.color = color.name }
+            if let year = ["2026", "2025", "2024", "2023"].first(where: { model.name.contains($0) }) {
+                profile.year = year
+            }
+            DashboardVehicleStore.save(profile)
+            self.refreshHomeUI()
+            self.reloadVisibleSettings()
+            Task { [weak self] in
+                _ = await VehicleCatalogService.downloadImage(relativePath: color.image)
+                await MainActor.run { self?.refreshHomeUI() }
+            }
+        }
+        settingsNavigation?.pushViewController(picker, animated: true)
     }
 
     private func vehicleProfileRow(_ title: String, value: String, placeholder: String,
@@ -2548,11 +2579,26 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         updateVideoAspect()
         reloadVisibleSettings()
     }
+    /// 帧率修改后立即保存；本机 CarPlay 运行中则自动重启会话使新的 maxFPS 生效。
+    @objc private func frameRateChanged() {
+        saveDisplaySettings()
+        let plan = planDisplay(for: targetScreen)
+        refreshHomeUI()
+        reloadVisibleSettings()
+        guard running, modeControl.selectedSegmentIndex == 1 else { return }
+        if let live = liveDisplay, live.fps == plan.fps { return }
+        restartCarPlay(reason: CWL("帧率改为 {1} FPS", [String(describing: plan.fps)]))
+    }
+    private var selectedCarPlayMaxFPS: Int {
+        let saved = UserDefaults.standard.object(forKey: "carPlayMaxFPS") as? Int ?? 30
+        return [30, 45, 60].contains(saved) ? saved : 30
+    }
     private func saveDisplaySettings() {
         let defaults = UserDefaults.standard
         defaults.set(resolutionControl.selectedSegmentIndex, forKey: "displayResolutionIndex")
         defaults.set(aspectRatioControl.selectedTitle, forKey: "displayAspectRatio")
         defaults.set([0, 30, 60][max(0, frameRateControl.selectedSegmentIndex)], forKey: "displayMaxFPS")
+        defaults.set([30, 45, 60][max(0, carPlayFrameRateControl.selectedSegmentIndex)], forKey: "carPlayMaxFPS")
         defaults.set(["auto", "h264", "h265"][max(0, codecControl.selectedSegmentIndex)], forKey: "videoCodec")
         defaults.set(sizeModeControl.selectedSegmentIndex, forKey: "displaySizeMode")
         defaults.set(ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM, forKey: "widthPhysicalMM")
@@ -2598,8 +2644,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if let profile = outputMode.motorcycleProfile {
             let icon = ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
             let learned = profile.motoplaySourceCanvas(ssid: ssidField.text ?? "")
+            let fps = (profile == .symHusky150 || profile == .symHusky300) ? selectedCarPlayMaxFPS : 30
             return DisplayPlan(width: learned?.width ?? profile.width, height: learned?.height ?? profile.height,
-                               fps: 30, codec: .h264, iconWidthMM: icon)
+                               fps: fps, codec: .h264, iconWidthMM: icon)
         }
         if let cfmoto = cfmotoProfile {
             let icon = ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
@@ -4020,7 +4067,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         orientationControl.isEnabled = value
         resolutionControl.isEnabled = value
         aspectRatioControl.isEnabled = value
-        frameRateControl.isEnabled = value
+        frameRateControl.isEnabled = value || (running && modeControl.selectedSegmentIndex == 1)
+        carPlayFrameRateControl.isEnabled = value || (running && modeControl.selectedSegmentIndex == 1)
         codecControl.isEnabled = value
         [sizeModeControl, iconSizeControl, koveIconSizeControl, performanceControl].forEach { $0.isEnabled = value }
         [autoRestartSwitch, showTouchesSwitch, instrumentTouchSwitch, carButtonSwitch].forEach { $0.isEnabled = value }
@@ -4396,6 +4444,7 @@ extension ReceiverViewController {
         }.map { $0 + 1 } ?? 0
         sizeModeControl.selectedSegmentIndex = defaults.object(forKey: "displaySizeMode") as? Int ?? 0
         frameRateControl.selectedSegmentIndex = [0: 0, 30: 1, 60: 2][defaults.object(forKey: "displayMaxFPS") as? Int ?? 60] ?? 2
+        carPlayFrameRateControl.selectedSegmentIndex = [30: 0, 45: 1, 60: 2][defaults.object(forKey: "carPlayMaxFPS") as? Int ?? 30] ?? 0
         codecControl.selectedSegmentIndex = ["auto": 0, "h264": 1, "h265": 2][defaults.string(forKey: "videoCodec") ?? "h264"] ?? 1
         let savedWidth = defaults.object(forKey: "widthPhysicalMM") as? Int ?? CarPlayInfo.defaultWidthPhysicalMM
         iconSizeControl.selectedSegmentIndex = ReceiverConfiguration.iconSizes.firstIndex { $0.widthMM == savedWidth } ?? 1
@@ -4405,7 +4454,9 @@ extension ReceiverViewController {
         showTouchesSwitch.isOn = defaults.bool(forKey: "showTouches")
         instrumentTouchSwitch.isOn = defaults.bool(forKey: "instrumentTouch")
         carButtonSwitch.isOn = defaults.object(forKey: "carButton") as? Bool ?? true
-        let displayControls: [UIControl] = [resolutionControl, aspectRatioControl, sizeModeControl, frameRateControl, codecControl, iconSizeControl,
+        frameRateControl.addTarget(self, action: #selector(frameRateChanged), for: .valueChanged)
+        carPlayFrameRateControl.addTarget(self, action: #selector(frameRateChanged), for: .valueChanged)
+        let displayControls: [UIControl] = [resolutionControl, aspectRatioControl, sizeModeControl, codecControl, iconSizeControl,
                                             performanceControl, autoRestartSwitch, showTouchesSwitch, instrumentTouchSwitch, carButtonSwitch]
         displayControls.forEach { $0.addTarget(self, action: #selector(displaySettingChanged), for: .valueChanged) }
         appearanceControl.selectedSegmentIndex = defaults.integer(forKey: "carPlayAppearance")
@@ -5255,9 +5306,16 @@ extension ReceiverViewController {
         page(CWL("画面")) { [unowned self] in
             if let profile = outputMode.motorcycleProfile {
                 let sizeControl = profile == .kove800XTravel24 ? koveIconSizeControl : iconSizeControl
-                return [SettingsSection(outputMode == .nwt150Compatible ? outputMode.title : profile.title, footer: motorcycleInstructions(profile), [.info(CWL("仪表画面"), profile.detail)]),
-                    viewAreaSection(),
-                    SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), sizeControl)])] + instrumentTouchSections
+                var sections: [SettingsSection] = [SettingsSection(outputMode == .nwt150Compatible ? outputMode.title : profile.title, footer: motorcycleInstructions(profile), [.info(CWL("仪表画面"), profile.detail)])]
+                if profile == .symHusky150 || profile == .symHusky300 {
+                    let instrumentFPS = profile.pxcProfile.fps
+                    sections.append(SettingsSection(footer: CWL("修改后自动重启 CarPlay。此选项调整 CarPlay 画面帧率上限（30–60 FPS）；仪表链路仍按车型预设 {1} FPS 编码。", [String(describing: instrumentFPS)]), [
+                        .control(CWL("CarPlay 帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), carPlayFrameRateControl)
+                    ]))
+                }
+                sections.append(viewAreaSection())
+                sections.append(SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), sizeControl)]))
+                return sections + instrumentTouchSections
             }
             if let cfmoto = cfmotoProfile {
                 let name = outputMode == .cfmoto5 ? CWL("春风 5 寸") : CWL("春风 6.2 寸")
@@ -5329,7 +5387,7 @@ extension ReceiverViewController {
                     : CWL("选择比例后按分辨率档位计算尺寸，短边至少 320 像素，实际值见下方。2K/4K 会增加发热和带宽。"))
                     + (!followsCarScreen && outputMode != .browser ? CWL("\n此输出受 1920×1080 限制，较长的竖屏比例以实际尺寸为准。") : "")
                     + CWL("\n下次启动：{1}×{2} · {3} FPS · {4}", [String(describing: plan.width), String(describing: plan.height), String(describing: plan.fps), String(describing: plan.codec.displayName)]), size),
-                SettingsSection(footer: CWL("自动帧率根据主网页选择 30 或 60 FPS。支持 H.265 的主网页会优先使用 H.265。"), [
+                SettingsSection(footer: CWL("自动帧率根据主网页选择 30 或 60 FPS。支持 H.265 的主网页会优先使用 H.265。运行中修改帧率会自动重启 CarPlay。"), [
                     .control(CWL("视频编码"), icon: ("film.fill", .systemGreen), codecControl),
                     .control(CWL("帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), frameRateControl)
                 ]),
@@ -5340,7 +5398,7 @@ extension ReceiverViewController {
                 SettingsSection(CWL("图标"), footer: CWL("图标越小，一页放下的越多。可以在「车机屏幕」为不同屏幕保存图标大小。"), [
                     .control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)
                 ]),
-                SettingsSection(footer: editingLockedFooter, [])
+                SettingsSection(footer: running ? CWL("CarPlay 运行中：修改帧率会自动重启 CarPlay，其余设置需停止后修改。") : nil, [])
             ].filter { !$0.rows.isEmpty || $0.footer != nil }
         }
     }

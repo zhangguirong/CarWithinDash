@@ -1,0 +1,110 @@
+{
+  "brand": {
+    "id": "sym",
+    "name": "三阳 SYM"
+  },
+  "models": [
+    {
+      "id": "HUSKY_ADV_150_26",
+      "name": "HUSKY ADV 150（26款旗舰款）",
+      "code": "HUSKY ADV",
+      "category": "踏板",
+      "group": "踏板",
+      "image": "images/sym/HUSKY_ADV_150_26_d41d8cd9_e71a588d8e.png",
+      "pageUrl": "https://www.xsmt.com/product/show-13054.html",
+      "sourceImageUrl": "https://www.xsmt.com/upload/202603/24/202603241332520899.png",
+      "status": "在售",
+      "color": "海水蓝",
+      "colors": [
+        {
+          "name": "海水蓝",
+          "image": "images/sym/HUSKY_ADV_150_26_d41d8cd9_e71a588d8e.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/24/202603241332520899.png"
+        },
+        {
+          "name": "黑曜紫",
+          "image": "images/sym/HUSKY_ADV_150_26_d41d8cd9_1bad56ab82.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/24/202603241332560000.png"
+        },
+        {
+          "name": "琉璃棕",
+          "image": "images/sym/HUSKY_ADV_150_26_d41d8cd9_21615a055e.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/24/202603241333000693.png"
+        },
+        {
+          "name": "稀钛银",
+          "image": "images/sym/HUSKY_ADV_150_26_d41d8cd9_6bb90892a9.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/24/202603241333033350.png"
+        },
+        {
+          "name": "钻石白",
+          "image": "images/sym/HUSKY_ADV_150_26_d41d8cd9_44a9ae9659.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/24/202603241333062774.png"
+        }
+      ]
+    },
+    {
+      "id": "HUSKY_ADV_300_26",
+      "name": "Husky adv 300（26款弯道版）",
+      "code": "HUSKY ADV 300",
+      "category": "踏板",
+      "group": "踏板",
+      "image": "images/sym/HUSKY_ADV_300_26_d41d8cd9_4b07d94ce7.png",
+      "pageUrl": "https://www.xsmt.com/product/show-23035.html",
+      "sourceImageUrl": "https://www.xsmt.com/upload/202604/23/202604231526315962.png",
+      "status": "在售",
+      "color": "幻光白",
+      "colors": [
+        {
+          "name": "幻光白",
+          "image": "images/sym/HUSKY_ADV_300_26_d41d8cd9_4b07d94ce7.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202604/23/202604231526315962.png"
+        },
+        {
+          "name": "曼巴绿",
+          "image": "images/sym/HUSKY_ADV_300_26_d41d8cd9_142c6c6693.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202604/23/202604231526350415.png"
+        },
+        {
+          "name": "太空灰",
+          "image": "images/sym/HUSKY_ADV_300_26_d41d8cd9_1501d660f4.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202604/23/202604231526387992.png"
+        },
+        {
+          "name": "消光黑",
+          "image": "images/sym/HUSKY_ADV_300_26_d41d8cd9_387568d8dd.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202604/23/202604231526413656.png"
+        }
+      ]
+    },
+    {
+      "id": "HUSKY_ADV_300_23",
+      "name": "HUSKY ADV 300（23款）",
+      "code": "HUSKY ADV 300",
+      "category": "踏板",
+      "group": "踏板",
+      "image": "images/sym/HUSKY_ADV_300_23_d41d8cd9_a747900928.png",
+      "pageUrl": "https://www.xsmt.com/product/show-4357.html",
+      "sourceImageUrl": "https://www.xsmt.com/upload/202308/24/202308241024040354.png",
+      "status": "在售",
+      "color": "梦幻白",
+      "colors": [
+        {
+          "name": "梦幻白",
+          "image": "images/sym/HUSKY_ADV_300_23_d41d8cd9_a747900928.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202308/24/202308241024040354.png"
+        },
+        {
+          "name": "水泥灰",
+          "image": "images/sym/HUSKY_ADV_300_23_d41d8cd9_8f8863bf49.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202308/24/202308241024477081.png"
+        },
+        {
+          "name": "太空灰",
+          "image": "images/sym/HUSKY_ADV_300_23_d41d8cd9_7bebccf887.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202308/24/202308241024586457.png"
+        }
+      ]
+    }
+  ]
+}

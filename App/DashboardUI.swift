@@ -791,6 +791,7 @@ enum DashboardVehicleStore {
     static func reset() {
         let store = UserDefaults.standard
         [brandKey, modelKey, colorKey, yearKey].forEach { store.removeObject(forKey: $0) }
+        VehicleCatalogSelectionStore.clear()
     }
 
     static var customImage: UIImage? {
@@ -800,6 +801,8 @@ enum DashboardVehicleStore {
 
     static func saveCustomImage(_ image: UIImage?) {
         let store = UserDefaults.standard
+        // A photo from the album replaces a pick from the official catalog.
+        VehicleCatalogSelectionStore.clear()
         guard let image else {
             store.removeObject(forKey: imageKey)
             return
@@ -816,5 +819,6 @@ enum DashboardVehicleStore {
         store.set(png, forKey: imageKey)
     }
 
-    static var heroImage: UIImage? { customImage }
+    /// Official catalog pick takes priority over an album photo; see VehicleCatalogSelectionStore.
+    static var heroImage: UIImage? { VehicleCatalogSelectionStore.heroImage }
 }

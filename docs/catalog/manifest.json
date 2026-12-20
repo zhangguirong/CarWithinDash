@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-21T01:30:00Z",
+  "brands": [
+    {
+      "id": "sym",
+      "name": "三阳 SYM",
+      "models": "sym/models.json"
+    }
+  ]
+}
