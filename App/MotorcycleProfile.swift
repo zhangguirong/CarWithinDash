@@ -14,6 +14,7 @@ enum MotorcycleProfile: String, CaseIterable {
     case cfmoto450MT, cfmoto450NK, cfmoto675NK, cfmoto800NKAdvanced
 
     case wuyangNWF150, storr500, vogeDS625X, wuyangNWZ150
+    case symHusky150, symHusky300
 
     enum Transport { case easyConn, yunmo, thinkerRide, shouqu, erya, kove24, kove450RRH264, kove800XEY }
     var transport: Transport {
@@ -52,7 +53,8 @@ enum MotorcycleProfile: String, CaseIterable {
             .cfmoto500SR: "春风 500SR", .vogeSR150C: "无极 SR150C",
             .kove800XHard: "凯越 800X 硬汉", .kove800XEasyConn: "凯越 800X（23 款旅行版）", .kove800XTravel24: "凯越 800X（24 款旅行版）",
             .kove450R: "凯越 450R（曼岛一代）", .kove450RR: "凯越 450RR（曼岛二代）",
-            .kove450RRHighPerf: "凯越 450RR 高性能版", .kove450RRManIsland2: "凯越 450RR 曼岛Ⅱ", .ufr150vvl: "豪爵 UFR150 VVL"]
+            .kove450RRHighPerf: "凯越 450RR 高性能版", .kove450RRManIsland2: "凯越 450RR 曼岛Ⅱ", .ufr150vvl: "豪爵 UFR150 VVL",
+            .symHusky150: "Husky 150", .symHusky300: "Husky ADV 300"]
         return CWL(names[self]!)
     }
     var isExperimental: Bool {
@@ -113,6 +115,8 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .cfmoto800MTX { return 672 }
         if self == .wuyangNWG150 || self == .nwt150Pro2025 || self == .wuyangNWZ150 { return 1024 }
         if self == .ufr150vvl { return 800 }
+        if self == .symHusky150 { return 800 }
+        if self == .symHusky300 { return 1600 }
         if self == .kove800XHard { return 592 }
         if self == .shouqu5JPEG { return 800 }
         if let shouquVideoSize { return shouquVideoSize.width }
@@ -131,6 +135,8 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .wuyangNWG150 || self == .wuyangNWZ150 { return 600 }
         if self == .nwt150Pro2025 { return 608 }
         if self == .ufr150vvl { return 384 }
+        if self == .symHusky150 { return 352 }
+        if self == .symHusky300 { return 704 }
         if self == .kove800XHard { return 800 }
         if self == .shouqu5JPEG { return 480 }
         if let shouquVideoSize { return shouquVideoSize.height }
@@ -152,6 +158,7 @@ enum MotorcycleProfile: String, CaseIterable {
     var defaultAddress: String {
         if [.benelli552X2024Test2, .benelli552X2025, .benelli552X2026].contains(self) { return "192.168.0.1" }
         if self == .zontes150D || self == .sundiroNS125LA || self == .kove450RRManIsland2 || self == .kove800XHard { return "192.168.13.1" }
+        if self == .symHusky150 || self == .symHusky300 { return "192.168.49.1" }
         if self == .zongshenRT150E { return "" }
         return transport == .yunmo ? "192.168.4.1" : ""
     }
@@ -161,6 +168,8 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .shouqu62 { return "H.264 · TCP 10920" }
         if self == .shouqu5JPEG { return "JPEG · TCP 10710" }
         if shouquVideoSize != nil { return CWL("H.264 · 跟随仪表尺寸") }
+        if self == .symHusky150 { return CWL("EasyConn · H.264 · 800×352 · 20 FPS · 1.5Mbps") }
+        if self == .symHusky300 { return CWL("EasyConn · H.264 · 1600×704 超采样 → 800×352 · 30 FPS · 4Mbps") }
         if self == .kove650 { return "ITY · H.264 · 1280×640 · 25 FPS" }
         switch transport {
         case .kove800XEY: return "592×800 · H.264 · 30 FPS"
@@ -206,6 +215,9 @@ enum MotorcycleProfile: String, CaseIterable {
         }
         if self == .voge250RR {
             return CWL("在仪表的手机互联页面选择苹果模式。在 iPhone「设置 → 无线局域网」加入仪表显示的 Wi-Fi，然后发送测试图案，或启动本机 CarPlay。仪表 IP 可留空自动查找。声音走 iPhone 或蓝牙。")
+        }
+        if self == .symHusky150 || self == .symHusky300 {
+            return CWL("加入车机热点 EASYCONN_5G-xxxx（默认密码 12345678），在『当前输出』选择本档位并点『使用当前 Wi-Fi 热点（AP）』，退出原厂 App 后启动 CarPlay。媒体/视频端口 10921/10920（150、300 实车均由此回连）；300 以 1600×704 超采样缩到车机协商的 800×352。")
         }
         var text = self == .shouqu ? CWL("首驱 480×208 已收到实车投屏成功反馈。先让 iPhone 加入仪表 Wi-Fi，启动仪表互联页面，再在这里启动 CarPlay。声音沿用 iPhone 或蓝牙。") : CWL("此车型尚未通过 CarWithin 实车验证。先让 iPhone 加入仪表 Wi-Fi，启动仪表互联页面，再在这里启动 CarPlay。声音沿用 iPhone 或蓝牙。")
         if self == .kove625X {
@@ -292,6 +304,22 @@ enum MotorcycleProfile: String, CaseIterable {
             // 实车：800×480，wantFps=0，按 24 FPS 编；bitRate 请求 4 194 304。
             return .init(width: 800, height: 480, fps: 24, bitrate: 4_194_304,
                          label: title, discoversEasyConn: true, pxcVariant: .ns125la)
+        }
+        if self == .symHusky150 {
+            // 150 已实车出画的参数，保持 800×352 / 20fps / 1.5Mbps（改动前实测可投屏）。
+            return .init(width: 800, height: 352, fps: 20, bitrate: 1_500_000,
+                         label: title, discoversEasyConn: true, pxcVariant: .symHusky150,
+                         packageOverride: "net.easyconn.carman.motofun")
+        }
+        if self == .symHusky300 {
+            // 300 与 150 共用已验证的端口与包名之外的协议（10921/10920），
+            // 但 800×352 直接渲染会被 CarPlay 判定为小屏导致图标挤压、放大发糊；
+            // 改用 2 倍整数超采样 1600×704（与 800×352 同宽高比），由 fittedImage
+            // 通过 vImage 精确缩到车机协商的 800×352。帧率对齐车机 reference=30，
+            // 码率同实测清晰的 NS150GX。
+            return .init(width: 1600, height: 704, fps: 30, bitrate: 4_000_000,
+                         label: title, discoversEasyConn: true, pxcVariant: .symHusky300,
+                         packageOverride: "com.yunpiansong.motofun")
         }
         switch self {
         case .kove800XEasyConn:

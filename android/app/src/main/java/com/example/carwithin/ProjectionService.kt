@@ -978,7 +978,7 @@ class ProjectionService : Service() {
         } else null
         val fullAmap = Build.VERSION.SDK_INT >= 29 &&
             getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false)
-        val usesPortraitDefault = state.value.model == InstrumentModel.CFMOTO_800MTX
+        val usesPortraitDefault = state.value.model == InstrumentModel.CFMOTO_800MTX || state.value.model.isSymHusky
         val (preferredWidth, preferredHeight) = if (fullAmap || usesPortraitDefault) {
             resolvedCanvasFor(state.value.resolutionMode)
         } else if (state.value.model.isInstrument) {

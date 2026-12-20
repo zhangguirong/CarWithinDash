@@ -1,0 +1,87 @@
+# Codemagic 配置：云端编译 CarWithinDash（最新上游 + 三阳 HUSKY 150/300 + HondaDash 风格 UI）未签名 IPA
+# 用法：codemagic.io → 新建应用（指向本仓库）→ 选择本工作流 → Start new build
+# 产物：CarWithin-HUSKY-unsigned.ipa（未签名，已注入 MFi 配件身份，需自行用 Sideloadly 签名安装）
+
+workflows:
+  husky-unsigned-ipa:
+    name: CarWithinDash + 三阳 HUSKY 未签名 IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      vars:
+        # MFi 身份资源从上游公开未签名包中提取（源码仓库不含这些授权文件）
+        MFI_SOURCE_IPA: https://github.com/xmz28/CarWithin/releases/download/v1.0.10/CarWithin-1.0.10-unsigned.ipa
+
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+
+    scripts:
+      - name: 记录工具链版本
+        script: |+
+          sw_vers
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
+
+      - name: 编译（关闭代码签名）
+        script: |+
+          set -e
+          xcodebuild \
+            -project TDSCarKit.xcodeproj \
+            -scheme TDSCarKit \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$CM_BUILD_DIR/dd" \
+            PRODUCT_BUNDLE_IDENTIFIER=com.hanlinzhou.SameDeviceCarPlayPoC \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: 打包未签名 IPA
+        script: |+
+          set -e
+          cd "$CM_BUILD_DIR"
+          APP="$CM_BUILD_DIR/dd/Build/Products/Release-iphoneos/TDSCarKit.app"
+          if [ ! -d "$APP" ]; then
+            echo "找不到产物：$APP"
+            ls -R "$CM_BUILD_DIR/dd/Build/Products" || true
+            exit 1
+          fi
+          rm -rf Payload CarWithin-HUSKY-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry CarWithin-HUSKY-unsigned.ipa Payload
+          ls -lh CarWithin-HUSKY-unsigned.ipa
+
+      - name: 注入 MFi 身份资源
+        script: |+
+          set -e
+          cd "$CM_BUILD_DIR"
+          curl -fsSL --retry 3 --retry-all-errors -o /tmp/mfi-source.ipa "$MFI_SOURCE_IPA"
+          rm -rf /tmp/mfi-src && mkdir -p /tmp/mfi-src
+          unzip -qq /tmp/mfi-source.ipa -d /tmp/mfi-src
+          SRC_APP="/tmp/mfi-src/Payload/TDSCarKit.app"
+          for f in certificate.p7b leaf.cer private.x963; do
+            if [ ! -f "$SRC_APP/$f" ]; then
+              echo "上游包里没有 $f，MFi 注入失败"
+              exit 1
+            fi
+            cp "$SRC_APP/$f" Payload/TDSCarKit.app/
+            echo "已注入 $f"
+          done
+          rm -f CarWithin-HUSKY-unsigned.ipa
+          zip -qry CarWithin-HUSKY-unsigned.ipa Payload
+          echo "--- 产物校验 ---"
+          unzip -l CarWithin-HUSKY-unsigned.ipa | grep -E "certificate.p7b|leaf.cer|private.x963"
+          ls -lh CarWithin-HUSKY-unsigned.ipa
+
+    artifacts:
+      - CarWithin-HUSKY-unsigned.ipa

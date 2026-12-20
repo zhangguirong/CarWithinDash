@@ -9,15 +9,17 @@ import Foundation
 /// 4. 10921 上仪表下发采集配置与开流请求，10920 上仪表用 114 逐帧"拉"裸 H.264。
 final class PxcConnection: @unchecked Sendable {
     enum Variant: Equatable {
-        case standard, standardHeartbeat, storr500, ns150la, ns125la, ns150gx25, yilianTravel, qj600RS, ufr150vvl, easyConnLegacy, zontes150D, cfmoto800MTX, voge250RR, nwt150Pro2025
+        case standard, standardHeartbeat, storr500, ns150la, ns125la, ns150gx25, yilianTravel, qj600RS, ufr150vvl, easyConnLegacy, zontes150D, cfmoto800MTX, voge250RR, nwt150Pro2025, symHusky150, symHusky300
 
         var packageName: String? { self == .ns125la || usesWakeProbe ? "com.sundirohonda.app" : nil }
+        /// 三阳 150/300 实车验证：CarWithin 的 PXC 路径下，车机回连的都是 10921（媒体）/10920（视频）。
+        /// 官方 motofun App 抓包里的 10711/10710 属于另一套会话，套到 CarWithin 会导致车机不回连、卡在“正在打开投屏”。
         var reverseMediaPorts: (media: UInt16, video: UInt16) { self == .zontes150D ? (10711, 10710) : (10921, 10920) }
         var skipsEasyConnDiscovery: Bool { self == .ns150la || self == .ns150gx25 || self == .nwt150Pro2025 || self == .zontes150D || self == .cfmoto800MTX || self == .storr500 }
         var usesWakeProbe: Bool { self == .ns150la || self == .ns150gx25 }
         var respondsToEveryPull: Bool { self == .ufr150vvl || self == .ns150la || self == .ns150gx25 || self == .zontes150D || self == .voge250RR }
         /// 800MT-X 需要主动保活。赛 600RS 多轮在开流后约 7 秒断线，复用相同的保活流程。
-        var sendsControlHeartbeat: Bool { self == .cfmoto800MTX || self == .qj600RS || self == .standardHeartbeat }
+        var sendsControlHeartbeat: Bool { self == .cfmoto800MTX || self == .qj600RS || self == .standardHeartbeat || self == .symHusky150 || self == .symHusky300 }
     }
 
     struct MediaSize: Equatable {
@@ -228,7 +230,7 @@ final class PxcConnection: @unchecked Sendable {
         let requestedExtension = body.count >= 30 ? body[body.startIndex + 29] : 0
         let extensionFlag: UInt8?
         switch variant {
-        case .easyConnLegacy, .standard, .standardHeartbeat, .storr500, .nwt150Pro2025, .qj600RS, .ns150gx25, .ufr150vvl, .cfmoto800MTX, .voge250RR: extensionFlag = requestedExtension
+        case .easyConnLegacy, .standard, .standardHeartbeat, .storr500, .nwt150Pro2025, .qj600RS, .ns150gx25, .ufr150vvl, .cfmoto800MTX, .voge250RR, .symHusky150, .symHusky300: extensionFlag = requestedExtension
         case .yilianTravel, .zontes150D: extensionFlag = nil
         case .ns150la: extensionFlag = nil
         case .ns125la: extensionFlag = requestedExtension == 0 ? nil : requestedExtension
@@ -240,7 +242,7 @@ final class PxcConnection: @unchecked Sendable {
             : MediaSize(width: width & ~1, height: evenHeight, fps: fps)
         let replyEncoder: UInt32
         switch variant {
-        case .easyConnLegacy, .standard, .standardHeartbeat, .storr500, .nwt150Pro2025, .qj600RS, .ns150gx25, .ufr150vvl, .cfmoto800MTX: replyEncoder = encoder == 0 ? 2 : encoder
+        case .easyConnLegacy, .standard, .standardHeartbeat, .storr500, .nwt150Pro2025, .qj600RS, .ns150gx25, .ufr150vvl, .cfmoto800MTX, .symHusky150, .symHusky300: replyEncoder = encoder == 0 ? 2 : encoder
         case .ns150la, .ns125la: replyEncoder = 3
         case .zontes150D: replyEncoder = 2
         case .yilianTravel: replyEncoder = 0
@@ -588,7 +590,7 @@ final class PxcConnection: @unchecked Sendable {
         case Command.syncTime where variant == .cfmoto800MTX:
             try travelClockReply(socket, request)
         case Command.queryTime where variant == .ns125la || variant == .nwt150Pro2025
-            || variant == .cfmoto800MTX || variant == .voge250RR:
+            || variant == .cfmoto800MTX || variant == .voge250RR || variant == .symHusky150 || variant == .symHusky300:
             log("\(dashboard) 仪表请求同步时间")
             try reply(socket, request, payload: try Self.queryTimeReply())
         case Command.heartbeat &+ 1 where variant == .voge250RR: break
@@ -620,7 +622,7 @@ final class PxcConnection: @unchecked Sendable {
         default:
             log(String(format: "\(dashboard) 控制通道未命名命令 0x%08x（%d 字节）",
                        request.command, request.payload.count))
-            if (variant == .ns125la || variant == .ns150gx25 || variant == .nwt150Pro2025 || variant == .qj600RS || variant == .yilianTravel || variant == .cfmoto800MTX), Self.needsGenericAck(request.command) {
+            if (variant == .ns125la || variant == .ns150gx25 || variant == .nwt150Pro2025 || variant == .qj600RS || variant == .yilianTravel || variant == .cfmoto800MTX || variant == .symHusky150 || variant == .symHusky300), Self.needsGenericAck(request.command) {
                 try reply(socket, request, payload: Data())
                 log(String(format: "\(dashboard) → 已回 0x%08x", request.command &+ 1))
             }
@@ -691,10 +693,12 @@ final class PxcConnection: @unchecked Sendable {
             "encryptedHUID": signature.base64EncodedString(),
             "bluetoothName": "CarWithin",
             "supportH264IFrame": true,
-            "supportFunction": variant == .cfmoto800MTX ? 128 : (variant == .ns125la ? supportFunction : 0),
+            "supportFunction": variant == .cfmoto800MTX ? 128 : ((variant == .ns125la || variant == .symHusky150 || variant == .symHusky300) ? supportFunction : 0),
             "appVersionFingerPrint": variant == .ns125la ? "1.0.0" : "carwithin"
         ]
         if variant == .cfmoto800MTX { replyObject["supportSyncCorrectTime"] = false }
+        // 300 官方 motofun 身份应答明确带此字段，150 fork 实测不需要。
+        if variant == .symHusky300 { replyObject["mirrorRequestReconnect"] = true }
         if variant.packageName != nil { replyObject["supportFunctionEx"] = 0 }
         // 声明支持仪表触屏回传：仅当用户开启开关时追加，键顺序放最后（与 CFDL26 家族一致）。
         if instrumentTouchEnabled {

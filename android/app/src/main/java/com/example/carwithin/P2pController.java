@@ -178,8 +178,14 @@ public final class P2pController {
 
     private boolean matchesGroup(WifiP2pGroup group) {
         WifiP2pDevice owner=group.getOwner();
-        return !group.isGroupOwner() && owner!=null &&
-                target.matchesOwner(owner.deviceName,group.getNetworkName(),owner.deviceAddress);
+        if (group.isGroupOwner() || owner==null) return false;
+        if (target.matchesOwner(owner.deviceName,group.getNetworkName(),owner.deviceAddress)) return true;
+        if (target.name().toUpperCase(Locale.ROOT).startsWith("EASYCONN")) {
+            String dev = owner.deviceName == null ? "" : owner.deviceName.toUpperCase(Locale.ROOT);
+            String net = group.getNetworkName() == null ? "" : group.getNetworkName().toUpperCase(Locale.ROOT);
+            return dev.contains("EASYCONN") || net.contains("EASYCONN");
+        }
+        return false;
     }
 
     private void updateStatus(String message) {
@@ -216,6 +222,11 @@ public final class P2pController {
                     return;
                 }
                 if(info.isGroupOwner||!matchesGroup(group)) {
+                    WifiP2pDevice owner = group.getOwner();
+                    listener.log("P2P 核对失败：isGO=" + info.isGroupOwner
+                            + " ownerName=" + (owner == null ? "null" : owner.deviceName)
+                            + " ownerMac=" + (owner == null ? "null" : owner.deviceAddress)
+                            + " net=" + group.getNetworkName());
                     fail("P2P 组主身份与所选仪表不符，连接未通过核对");
                     return;
                 }

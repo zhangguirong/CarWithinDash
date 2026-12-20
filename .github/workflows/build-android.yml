@@ -1,0 +1,106 @@
+name: Build CarWithin HUSKY Android APK
+
+# 零本地环境：直接从本仓库源码云端编译，产出可安装的 debug APK。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-android.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-dash-v1
+          restore-keys: |
+            gradle-${{ runner.os }}-dash-
+
+      - name: Relax Gradle repository timeouts
+        run: |
+          set -e
+          mkdir -p "$HOME/.gradle"
+          cat >> "$HOME/.gradle/gradle.properties" <<'EOF'
+          org.gradle.internal.http.connectionTimeout=60000
+          org.gradle.internal.http.socketTimeout=120000
+          org.gradle.internal.repository.max.retries=10
+          org.gradle.internal.repository.initial.backoff=1000
+          EOF
+
+      - name: Install Android SDK 37.0
+        run: |
+          set -e
+          # ubuntu-latest 镜像已自带 Android SDK / cmdline-tools。不要再调用
+          # 旧版 Android SDK setup action：它在新版 runner 上会尝试安装已废弃的
+          # `tools` 包，sdkmanager 直接 exit 1（与本项目代码无关）。
+          # AGP 9.x 对 API >= 37 的 compileSdk release(37) 会解析为 android-37.0，
+          # Google 仓库里不存在 platforms;android-37 这个包，必须带小版本安装。
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            for base in "$ANDROID_HOME" "$ANDROID_SDK_ROOT" "/usr/local/lib/android"; do
+              [ -z "$base" ] && continue
+              for candidate in "$base"/cmdline-tools/latest/bin/sdkmanager "$base"/cmdline-tools/*/bin/sdkmanager; do
+                if [ -x "$candidate" ]; then SDKMANAGER="$candidate"; break 2; fi
+              done
+            done
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::找不到 sdkmanager，请确认 runner 镜像包含 Android SDK"
+            exit 1
+          fi
+          echo "使用 sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;37.0.0"
+          "$SDKMANAGER" --list_installed | grep -E "platforms;android-37|build-tools;37" || true
+
+      - name: Build debug APK
+        run: |
+          set -e
+          cd android
+          # Maven Central / Gradle Plugin Portal 偶发限流时，Gradle 会把 403/429
+          # 当成 "Could not find <artifact>"（典型：一次报 50+ 个依赖缺失）。
+          # 首次失败后强制刷新依赖元数据重试一次；若是源码编译错误，重试仍会失败。
+          if ! ./gradlew --no-daemon assembleDebug --stacktrace; then
+            echo "::warning::首次构建失败，20 秒后强制刷新依赖重试一次"
+            sleep 20
+            ./gradlew --no-daemon --refresh-dependencies assembleDebug --stacktrace
+          fi
+
+      - name: Rename and checksum APK
+        run: |
+          set -e
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/CarWithin-HUSKY-debug.apk
+          sha256sum dist/CarWithin-HUSKY-debug.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarWithin-HUSKY-debug-apk
+          path: dist/CarWithin-HUSKY-debug.apk
+          retention-days: 30

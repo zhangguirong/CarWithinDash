@@ -95,7 +95,16 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     BENELLI_552X_2025("贝纳利 552X 25 款（实验）",
         StreamProfile.easyConn(800, 368, 30, 6000000, StreamProfile.Transport.PXC_552X_25)),
     BENELLI_552X_2026("贝纳利 552X 26 款（实验）",
-        StreamProfile.easyConn(800, 480, 30, 6000000, StreamProfile.Transport.PXC_LEGACY));
+        StreamProfile.easyConn(800, 480, 30, 6000000, StreamProfile.Transport.PXC_LEGACY)),
+    // CarPlay/投屏源画布对齐同车机实测清晰的 NS150GX：1600×700 超采样后再缩放到车机协商尺寸，
+    // 避免 800×352 直接渲染导致的图标挤压与模糊。码率/帧率同为 4Mbps/30fps。
+    SYM_HUSKY_150("Husky 150",
+        StreamProfile.easyConn(800, 352, 20, 1500000, StreamProfile.Transport.SYM_HUSKY_TCP)),
+    // 300 与 150 共用端口 10921/10920；仅官方包名不同。
+    // 源画布用 2 倍整数超采样 1600×704（与车机协商的 800×352 同宽高比），
+    // 帧率对齐车机 reference=30；150 保持已验证的 800×352/20fps/1.5M 不动。
+    SYM_HUSKY_300("Husky ADV 300",
+        StreamProfile.easyConn(1600, 704, 30, 4000000, StreamProfile.Transport.SYM_HUSKY_300_TCP));
 
     val isInstrument get() = profile != null
     val isShouqu get() = this == SHOUQU_43 || this == SHOUQU_FIVE || this == SHOUQU_FIVE_JPEG || this == SHOUQU_62
@@ -103,6 +112,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     val usesThinkerRide get() = profile?.transport() == StreamProfile.Transport.THINKERRIDE_TCP
     val usesEasyConnBle get() = profile?.easyConnBle() == true
     val is500rr get() = profile?.zxmoto500rr() == true
+    val isSymHusky get() = this == SYM_HUSKY_150 || this == SYM_HUSKY_300
     val preferGateway get() = this == VOGE_250RR || profile?.legacyPxc() == true || is500rr || this == GAOKIN_STORR500 || this == VOGE_DS625X_2026
     val usesManualGateway get() = preferGateway || this == HAOJUE_UFR150_VVL ||
         this == QJ_SAI_600_RS || this == KOVE_800X_TRAVEL_2023
@@ -118,7 +128,8 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
         StreamProfile.Transport.YUNMO_TCP -> "192.168.4.1"
         StreamProfile.Transport.KOVE_450RR_TCP, StreamProfile.Transport.KOVE_800X_EY_TCP,
         StreamProfile.Transport.ZONTES_150D_TCP -> "192.168.13.1"
-        StreamProfile.Transport.NWT150_PRO_2025_TCP -> "192.168.49.1"
+        StreamProfile.Transport.NWT150_PRO_2025_TCP, StreamProfile.Transport.SYM_HUSKY_TCP,
+        StreamProfile.Transport.SYM_HUSKY_300_TCP -> "192.168.49.1"
         else -> null
     }
 
@@ -153,6 +164,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
         ZXMOTO_820R -> name?.matches(Regex("(?i)(?:iteAP|ZXMOTO-[A-Za-z0-9-]+)")) == true
         HAOJUE_UFR150_VVL, QJ_SAI_600_RS, KOVE_800X_TRAVEL_2023 -> false
         IMPORTED -> !name.isNullOrBlank()
+        SYM_HUSKY_150, SYM_HUSKY_300 -> name?.startsWith("EASYCONN", ignoreCase = true) == true
         BROWSER, WUYANG_NWT150_PRO_2025 -> false
         else -> DeviceCatalog.ninebotCandidate(name)
     }
@@ -229,16 +241,21 @@ internal class VideoPreview {
         }
     }
 
-    fun source(profile: StreamProfile, displayArea: OutputDisplayArea): MirrorSession.FrameSource = object : MirrorSession.FrameSource {
+    fun source(profile: StreamProfile, displayArea: OutputDisplayArea, appContext: Context? = null): MirrorSession.FrameSource = object : MirrorSession.FrameSource {
         private var drawn = -1L
+        private var drawnBucket = -1L
         private var fresh = false
         private var updates = 0L
         private val area = RectF()
         private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val clockRect = RectF()
+        private val clockFormat = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
 
         override fun draw(canvas: Canvas, paint: Paint, frame: Int): Boolean = synchronized(this@VideoPreview) {
             val picture = bitmap ?: return@synchronized false
-            if (drawn != serial) {
+            val currentBucket = System.currentTimeMillis() / 15_000L
+            val statusTicked = profile.symHusky() && drawnBucket != currentBucket
+            if (drawn != serial || statusTicked) {
                 val displayArea = displayArea.bounded(canvas.width, canvas.height)
                 val usableWidth = canvas.width - displayArea.left - displayArea.right
                 val usableHeight = canvas.height - displayArea.top - displayArea.bottom
@@ -253,16 +270,111 @@ internal class VideoPreview {
                     drawBatteryCard(canvas, cardPaint, it, displayArea.left.toFloat(), displayArea.top.toFloat(),
                         usableWidth.toFloat(), usableHeight.toFloat())
                 }
+                if (profile.symHusky()) {
+                    drawStatusOverlay(canvas, displayArea.left.toFloat(), displayArea.top.toFloat(), usableWidth.toFloat())
+                }
                 canvas.restore()
                 drawn = serial
+                drawnBucket = currentBucket
                 fresh = true
                 updates++
             }
             true
         }
 
+                private fun readPhoneStatus(): Pair<String, Int> {
+            val ctx = appContext ?: return "" to Color.WHITE
+            var batteryPct = -1
+            var charging = false
+            runCatching {
+                val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as? android.os.BatteryManager
+                if (bm != null) {
+                    batteryPct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                    charging = bm.isCharging
+                }
+            }
+            var netLabel = ""
+            runCatching {
+                val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                val hasCell = cm?.allNetworks?.any {
+                    cm.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
+                } == true
+                if (hasCell) {
+                    val tm = ctx.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+                    val netType = if (ctx.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        @Suppress("DEPRECATION")
+                        tm?.dataNetworkType ?: 0
+                    } else 0
+                    netLabel = when (netType) {
+                        android.telephony.TelephonyManager.NETWORK_TYPE_NR -> "5G"
+                        android.telephony.TelephonyManager.NETWORK_TYPE_LTE -> "4G"
+                        else -> "移动网"
+                    }
+                }
+            }
+            val batText = if (batteryPct in 0..100) "${if (charging) "⚡" else ""}$batteryPct%" else ""
+            val subText = listOf(netLabel, batText).filter { it.isNotEmpty() }.joinToString(" · ")
+            val batColor = when {
+                charging || batteryPct >= 30 -> Color.rgb(110, 231, 183)
+                batteryPct >= 15 -> Color.rgb(252, 211, 77)
+                batteryPct >= 0 -> Color.rgb(252, 165, 165)
+                else -> Color.WHITE
+            }
+            return subText to batColor
+        }
+
+        private fun drawStatusOverlay(canvas: Canvas, left: Float, top: Float, usableWidth: Float) {
+            val timeText = clockFormat.format(java.util.Date())
+            val (subText, subColor) = readPhoneStatus()
+
+            cardPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            cardPaint.textSize = 50f
+            val timeW = cardPaint.measureText(timeText)
+            val timeFm = cardPaint.fontMetrics
+            val timeH = timeFm.descent - timeFm.ascent
+
+            cardPaint.textSize = 22f
+            val subW = if (subText.isNotEmpty()) cardPaint.measureText(subText) else 0f
+            val subFm = cardPaint.fontMetrics
+            val subH = if (subText.isNotEmpty()) (subFm.descent - subFm.ascent) else 0f
+
+            val padX = 20f
+            val padY = 10f
+            val gap = if (subText.isNotEmpty()) 4f else 0f
+            val boxW = maxOf(timeW, subW) + padX * 2
+            val boxH = timeH + gap + subH + padY * 2
+            val right = left + usableWidth - 10f
+            val boxTop = top + 120f
+            clockRect.set(right - boxW, boxTop, right, boxTop + boxH)
+
+            cardPaint.style = Paint.Style.FILL
+            cardPaint.color = Color.argb(220, 16, 20, 26)
+            canvas.drawRoundRect(clockRect, 16f, 16f, cardPaint)
+
+            cardPaint.style = Paint.Style.STROKE
+            cardPaint.strokeWidth = 1.8f
+            cardPaint.color = Color.argb(95, 255, 255, 255)
+            canvas.drawRoundRect(clockRect, 16f, 16f, cardPaint)
+
+            cardPaint.style = Paint.Style.FILL
+            cardPaint.textAlign = Paint.Align.CENTER
+            cardPaint.color = Color.WHITE
+            cardPaint.textSize = 50f
+            val timeBaseline = boxTop + padY - timeFm.ascent
+            canvas.drawText(timeText, clockRect.centerX(), timeBaseline, cardPaint)
+
+            if (subText.isNotEmpty()) {
+                cardPaint.color = subColor
+                cardPaint.textSize = 22f
+                val subBaseline = boxTop + padY + timeH + gap - subFm.ascent
+                canvas.drawText(subText, clockRect.centerX(), subBaseline, cardPaint)
+            }
+            cardPaint.textAlign = Paint.Align.LEFT
+        }
+
         override fun hasFreshFrame(): Boolean = synchronized(this@VideoPreview) {
-            bitmap != null && (drawn != serial || fresh)
+            val statusTicked = profile.symHusky() && drawnBucket != (System.currentTimeMillis() / 15_000L)
+            bitmap != null && (drawn != serial || fresh || statusTicked)
         }
         override fun freshFrame() = fresh
         override fun observeFrames(listener: Runnable?): Boolean = synchronized(this@VideoPreview) {
@@ -290,7 +402,7 @@ internal class InstrumentOutput(
     imported: VehicleProfile? = null,
     onInput: (Boolean, ByteArray) -> Unit = { _, _ -> },
 ) {
-    private val session = MirrorSession(context, route, null, false, profile, preview?.source(profile, displayArea), object : MirrorSession.Listener {
+    private val session = MirrorSession(context, route, null, false, profile, preview?.source(profile, displayArea, context.applicationContext), object : MirrorSession.Listener {
         override fun log(message: String) {
             if (!message.startsWith("FPS：") && !message.startsWith("手机耗时") &&
                 !message.startsWith("新来源帧") && !message.startsWith("封包/发送") &&

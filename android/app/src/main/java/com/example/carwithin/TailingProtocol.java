@@ -7,17 +7,48 @@ import java.nio.charset.StandardCharsets;
 /** Independently implemented from the Android TL-DASH-V2 wire capture. */
 public final class TailingProtocol {
     private TailingProtocol() {}
+
+    /* ===== 握手帧全量日志（抓包排障用，TAG=CW_FRAME）=====
+     * 默认开启。抓完日志后把 dumpFrames 改成 false 重新编译即可关闭。
+     * TX=手机发给车机，RX=车机发给手机。可 adb logcat -s CW_FRAME:I 单独抓取。
+     */
+    public static volatile boolean dumpFrames = true;
+    private static final String LOG_TAG = "CW_FRAME";
+    private static String preview(byte[] payload) {
+        if (payload == null || payload.length == 0) return "";
+        String raw = new String(payload, StandardCharsets.UTF_8);
+        boolean printable = true;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if ((c < 32 && c != '\n' && c != '\r' && c != '\t') || c == 65535) { printable = false; break; }
+        }
+        if (printable) return "json=" + raw;
+        StringBuilder sb = new StringBuilder("hex=");
+        for (int i = 0; i < Math.min(payload.length, 96); i++) sb.append(String.format("%02x", payload[i] & 255));
+        if (payload.length > 96) sb.append("...(").append(payload.length).append("B)");
+        return sb.toString();
+    }
+    private static void dump(String dir, String kind, int command, int id, byte[] payload) {
+        if (!dumpFrames) return;
+        try {
+            android.util.Log.i(LOG_TAG, dir + " " + kind + " cmd=0x" + Integer.toHexString(command)
+                    + " id=" + id + " len=" + (payload == null ? 0 : payload.length) + " " + preview(payload));
+        } catch (Throwable ignored) {}
+    }
     public record Message(int command,int id,byte[] payload) {}
     public record Auxiliary(int command,int token,byte[] payload) {}
     public static Auxiliary readAuxiliary(InputStream in)throws IOException {
         ByteBuffer b=ByteBuffer.wrap(exact(in,8)).order(ByteOrder.LITTLE_ENDIAN);
         int command=b.getShort()&65535,size=b.getShort()&65535,token=b.getInt();
         if(size>8192)throw new IOException("台铃配套帧超出支持长度");
-        return new Auxiliary(command,token,exact(in,size));
+        byte[] axPayload=exact(in,size);
+        dump("RX","AUX",command,token,axPayload);
+        return new Auxiliary(command,token,axPayload);
     }
     public static byte[] auxiliary(int command,int token,byte[] payload) {
         int size=payload==null?0:payload.length;
         if(size>8192)throw new IllegalArgumentException("配套帧过长");
+        dump("TX","AUX",command,token,payload);
         ByteBuffer b=ByteBuffer.allocate(8+size).order(ByteOrder.LITTLE_ENDIAN).putShort((short)command).putShort((short)size).putInt(token);
         if(size>0)b.put(payload);return b.array();
     }
@@ -30,6 +61,7 @@ public final class TailingProtocol {
     }
     static byte[] messageBytes(int command,int id,byte[] payload) {
         byte[] body=payload==null?new byte[0]:payload;
+        dump("TX","CTRL",command,id,body);
         int size=16+body.length;
         return ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN).putInt(command).putInt(size)
                 .putInt(command^size).putInt(id).put(body).array();
@@ -42,7 +74,9 @@ public final class TailingProtocol {
         int command=b.getInt(),size=b.getInt(),check=b.getInt(),reserved=b.getInt();
         if(size<16||size>65536||check!=(command^size)||(!allowInstrumentTag&&reserved!=0))
             throw new IOException("PXC 控制帧格式不匹配，命令 0x"+Integer.toHexString(command));
-        return new Message(command,reserved,exact(in,size-16));
+        byte[] ctlPayload=exact(in,size-16);
+        dump("RX","CTRL",command,reserved,ctlPayload);
+        return new Message(command,reserved,ctlPayload);
     }
     public static byte[] exact(InputStream in,int size)throws IOException {
         byte[] b=new byte[size];int offset=0;

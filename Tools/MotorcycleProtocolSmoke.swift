@@ -11,7 +11,15 @@ private final class Box<T>: @unchecked Sendable {
     func set(_ value: T) { lock.lock(); self.value = value; lock.unlock() }
 }
 enum PxcConnection {
-    enum Variant { case standard, standardHeartbeat, storr500, ns150la, ns125la, ns150gx25, yilianTravel, qj600RS, ufr150vvl, easyConnLegacy, zontes150D, cfmoto800MTX, voge250RR, nwt150Pro2025 }
+    enum Variant {
+        case standard, standardHeartbeat, storr500, ns150la, ns125la, ns150gx25, yilianTravel, qj600RS, ufr150vvl, easyConnLegacy, zontes150D, cfmoto800MTX, voge250RR, nwt150Pro2025, symHusky150, symHusky300
+
+        /// 与 App/PxcConnection.swift 保持一致：三阳 150/300 均回连 10921/10920。
+        var reverseMediaPorts: (media: UInt16, video: UInt16) {
+            if self == .zontes150D { return (10711, 10710) }
+            return (10921, 10920)
+        }
+    }
 }
 struct CfmotoProfile {
     let width: Int; let height: Int; let fps: Int; let bitrate: Int; let label: String
@@ -38,7 +46,7 @@ final class ThinkerRideBLE {
                          .zontes368E, .zontes368G, .zontes703RR, .qjSRT550, .ns150la, .sundiroNS125LA,
                          .ns150gx25, .wuyangNWG150, .wuyangNWZ150, .nwt150Pro2025, .zongshenRT150E, .ufr150vvl, .qjSaisai600RS, .cfmoto500SR, .vogeSR150C, .voge250RR,
                          .kove800XEasyConn, .kove450RRHighPerf, .benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .zontes150D,
-                         .cfmoto450MT, .cfmoto450NK, .cfmoto675NK, .cfmoto800NKAdvanced, .wuyangNWF150, .storr500, .vogeDS625X]),
+                         .cfmoto450MT, .cfmoto450NK, .cfmoto675NK, .cfmoto800NKAdvanced, .wuyangNWF150, .storr500, .vogeDS625X, .symHusky150, .symHusky300]),
             (.yunmo, [.kove625X, .moriniXCape1200]),
             (.thinkerRide, [.kove450Rally, .kove800X, .kove450R]),
             (.shouqu, [.shouqu, .shouqu5, .shouqu62, .shouqu5JPEG]),
@@ -136,9 +144,28 @@ final class ThinkerRideBLE {
         }
         let rt150e = MotorcycleProfile.zongshenRT150E.pxcProfile
         try expect(rt150e.width == 480 && rt150e.height == 720 && rt150e.fps == 24 && rt150e.pxcVariant == .ns125la && rt150e.packageOverride == "net.easyconn.carman.easyride", "RT150E portrait PXC settings")
-        try expect(MotorcycleProfile.allCases.filter { $0.pxcProfile.packageOverride != nil } == [.zongshenRT150E, .ufr150vvl, .zontes150D], "PXC package override limited to the designated profiles")
-        try expect(MotorcycleProfile.allCases.filter { $0.pxcProfile.pxcVariant != .standard } == [.cfmoto800MTX, .zontes368G, .ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150, .nwt150Pro2025, .zongshenRT150E, .ufr150vvl, .qjSaisai600RS, .cfmoto500SR, .kove800XEasyConn, .voge250RR, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .zontes150D] + motoplay + [.wuyangNWF150, .storr500, .vogeDS625X, .wuyangNWZ150],
+        try expect(MotorcycleProfile.allCases.filter { $0.pxcProfile.packageOverride != nil } == [.zongshenRT150E, .ufr150vvl, .zontes150D, .symHusky150, .symHusky300], "PXC package override limited to the designated profiles")
+        try expect(MotorcycleProfile.allCases.filter { $0.pxcProfile.pxcVariant != .standard } == [.cfmoto800MTX, .zontes368G, .ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150, .nwt150Pro2025, .zongshenRT150E, .ufr150vvl, .qjSaisai600RS, .cfmoto500SR, .kove800XEasyConn, .voge250RR, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .zontes150D] + motoplay + [.wuyangNWF150, .storr500, .vogeDS625X, .wuyangNWZ150, .symHusky150, .symHusky300],
                    "only known profiles use nonstandard PXC variants")
+        try expect(MotorcycleProfile.symHusky150.pxcProfile.pxcVariant == .symHusky150
+                   && MotorcycleProfile.symHusky150.pxcProfile.packageOverride == "net.easyconn.carman.motofun",
+                   "Husky 150 keeps the fork-verified package and variant")
+        try expect(MotorcycleProfile.symHusky300.pxcProfile.pxcVariant == .symHusky300
+                   && MotorcycleProfile.symHusky300.pxcProfile.packageOverride == "com.yunpiansong.motofun",
+                   "Husky 300 uses the official motofun package and variant")
+        try expect(PxcConnection.Variant.symHusky150.reverseMediaPorts.media == 10921
+                   && PxcConnection.Variant.symHusky150.reverseMediaPorts.video == 10920
+                   && PxcConnection.Variant.symHusky300.reverseMediaPorts.media == 10921
+                   && PxcConnection.Variant.symHusky300.reverseMediaPorts.video == 10920,
+                   "Husky 150/300 share the CarWithin-verified 10921/10920 ports")
+        try expect(MotorcycleProfile.symHusky150.width == 800 && MotorcycleProfile.symHusky150.height == 352
+                   && MotorcycleProfile.symHusky150.pxcProfile.fps == 20
+                   && MotorcycleProfile.symHusky150.pxcProfile.bitrate == 1_500_000,
+                   "Husky 150 keeps the fork-verified 800x352 / 20fps / 1.5Mbps output")
+        try expect(MotorcycleProfile.symHusky300.width == 1600 && MotorcycleProfile.symHusky300.height == 704
+                   && MotorcycleProfile.symHusky300.pxcProfile.fps == 30
+                   && MotorcycleProfile.symHusky300.pxcProfile.bitrate == 4_000_000,
+                   "Husky 300 renders at 1600x704 supersampling and outputs 800x352 / 30fps / 4Mbps")
         try expect(MotorcycleProfile.cfmoto700MT.autoStartPxcProfile != nil
                    && MotorcycleProfile.benelli552X2025.autoStartPxcProfile == nil
                    && MotorcycleProfile.kove450RR.autoStartPxcProfile == nil,

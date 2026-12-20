@@ -72,6 +72,7 @@ final class TailingConnection implements AutoCloseable {
     private boolean loggedMediaHeartbeat;
     private boolean zeeho(){return profile.isZeeho();}
     private boolean qj550Es(){return profile.qj550Es();}
+    // 三阳 150/300 均由车机回连 10920（视频）/ 10921（媒体），实车验证一致；10710/10711 仅 zontes150D 使用。
     private int videoPort(){return profile.zontes150D()?10710:10920;}
     private int mediaPort(){return profile.zontes150D()?10711:10921;}
     private volatile int mediaWidth,mediaHeight;
@@ -429,7 +430,8 @@ final class TailingConnection implements AutoCloseable {
             // Each control socket owns one heartbeat, even if its role is announced twice.
             boolean clockRequest = profile.binaryClock() && (command==0x10430 || command==0x10450);
             boolean startsKeepalive = profile.controlHeartbeat() && (command==0x10000 || command==0x20000)
-                || clockRequest;
+                || clockRequest
+                || profile.symHusky() && (command==0x10000 || command==0x20000 || command==0x70000000 || command==0x10030);
             if (startsKeepalive && !keepaliveStarted) {
                 keepaliveStarted = true;
                 threads.execute(() -> controlKeepalive(socket));
@@ -530,7 +532,7 @@ final class TailingConnection implements AutoCloseable {
                 }
                 case 0x10450 -> {
                     if (!profile.hondaWake() && !profile.hondaTft() && !profile.rc401() && !profile.easyConnBle() && !profile.usesMtxHandshake()
-                        && !profile.zontes150D() && !profile.nwt150Pro2025()) continue;
+                        && !profile.zontes150D() && !profile.nwt150Pro2025() && !profile.symHusky()) continue;
                     listener.log("EasyConn 10922 收到时间同步 0x10450");
                     long now=System.currentTimeMillis();
                     TimeZone zone=TimeZone.getDefault();
@@ -551,6 +553,7 @@ final class TailingConnection implements AutoCloseable {
                     rsa.init(Cipher.ENCRYPT_MODE,keys.getPrivate());
                     byte[] signed = rsa.doFinal(identity.getBytes(StandardCharsets.UTF_8));
                     if (profile.zontes150D()) signedIdentity = signed;
+                    listener.log("EasyConn 0x10010: pxc=" + info.optString("pxcVersion") + " fn=" + info.optInt("supportFunction") + " hu=" + info.optString("HUName"));
                     boolean easyRideLike = profile.hondaTft() || profile.easyConnBle();
                     JSONObject replyObj=new JSONObject().put("pxcVersion","1.0.2").put("phoneUUID",phoneId)
                         .put("phoneBrand",Build.BRAND).put("phoneModel",Build.MODEL).put("phoneOs","Android")
@@ -559,7 +562,7 @@ final class TailingConnection implements AutoCloseable {
                         .put("pubkey",Base64.encodeToString(keys.getPublic().getEncoded(),Base64.NO_WRAP))
                         .put("encryptedHUID",Base64.encodeToString(signed,Base64.NO_WRAP))
                         .put("bluetoothName","CarWithin").put("supportH264IFrame",true)
-                        .put("supportFunction",profile.usesMtxHandshake()?128:(easyRideLike?info.optInt("supportFunction"):0))
+                        .put("supportFunction",profile.usesMtxHandshake()?128:((easyRideLike||profile.symHusky())?info.optInt("supportFunction"):0))
                         .put("appVersionFingerPrint",easyRideLike?"1.0.0":"carwithin");
                     if (legacy != null) {
                         boolean advanced = profile.transport() == StreamProfile.Transport.PXC_NK_ADVANCED;
@@ -569,6 +572,8 @@ final class TailingConnection implements AutoCloseable {
                     }
                     if (profile.easyConnBle()) replyObj.put("supportFunctionEx", 0);
                     if (profile.usesMtxHandshake()) replyObj.put("supportSyncCorrectTime",false);
+                    // 300 官方 motofun 身份应答明确带此字段，150 fork 实测不需要。
+                    if (profile.symHusky300()) replyObj.put("mirrorRequestReconnect",true);
                     response=replyObj.toString();
                     sendControl(socket,command+1,replyId,response);
                     instrumentIdentity=identity;
@@ -606,13 +611,16 @@ final class TailingConnection implements AutoCloseable {
                     listener.log("EasyConn 10922 其他命令 0x" + Integer.toHexString(command) + " (" + request.payload().length + "B)");
                     int high=command & 0xff000000;
                     if ((!profile.hondaTft() && !profile.easyConnBle() && !profile.usesMtxHandshake() && !profile.qj600Rs() &&
-                        !profile.travel23() && !profile.nwt150Pro2025() && profile.transport()!=StreamProfile.Transport.NS150GX_TCP) ||
+                        !profile.travel23() && !profile.nwt150Pro2025() && !profile.symHusky() && profile.transport()!=StreamProfile.Transport.NS150GX_TCP) ||
                         (command & 1)!=0 || high==0x80000000 || high==0x60000000 ||
                         command==0x40010 || command==0x30020 || command==0x30030 ||
                         command==0x30040 || command==0x102b0) continue;
                 }
             }
             sendControl(socket,command+1,replyId,response);
+            if (profile.symHusky() && command != 0x70000000 && command != 0x10000) {
+                listener.log("EasyConn 10922 已回复 0x" + Integer.toHexString(command + 1));
+            }
         }
     }
 

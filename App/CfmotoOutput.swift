@@ -1,3 +1,4 @@
+import Accelerate
 import CoreImage
 import Foundation
 import VideoToolbox
@@ -125,8 +126,8 @@ final class CfmotoOutput {
         private var connection: PxcConnection?
         private var decoder: TailingH264Decoder?
         private var encoder: H264Encoder?
-        private var scaledBuffer: CVPixelBuffer?
-        private var scaledBufferSize = (0, 0)
+        private var fittedPool: CVPixelBufferPool?
+        private var fittedDimensions: (width: Int, height: Int)?
         private let testPattern: Bool
         private var testPatternBuffer: CVPixelBuffer?
         private var parameters = VideoParameterSets(codec: .h264)
@@ -772,22 +773,87 @@ final class CfmotoOutput {
             return true
         }
 
+        /// 把 CarPlay 解码帧缩放成仪表协商的编码尺寸。
+        ///
+        /// 正常路径（如 1600×704 超采样 → 800×352）宽高比一致，直接用 Accelerate
+        /// vImage 做半分辨率缩放，目标 buffer 从 CVPixelBufferPool 复用。
+        /// 旧实现每帧走 `useSoftwareRenderer` 的 CIContext（两次 transform + 黑底合成），
+        /// 30 FPS 下会占满 CPU 造成掉帧，因此对齐 EylinkOutput 改为 vImage + 池化。
         private func fittedImage(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
             let width = encodeWidth, height = encodeHeight
-            if CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
-            let buffer: CVPixelBuffer
-            if let existing = scaledBuffer, scaledBufferSize == (width, height) {
-                buffer = existing
-            } else {
-                var created: CVPixelBuffer?
-                let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
-                                                 [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &created)
-                guard status == kCVReturnSuccess, let created else {
-                    throw ConfigurationError("无法分配\(profile.label)缩放画面（\(status)）")
-                }
-                scaledBuffer = created
-                scaledBufferSize = (width, height)
-                buffer = created
+            let sourceWidth = CVPixelBufferGetWidth(image)
+            let sourceHeight = CVPixelBufferGetHeight(image)
+            if sourceWidth == width, sourceHeight == height { return image }
+            let sourceAspect = Double(sourceWidth) / Double(max(1, sourceHeight))
+            let targetAspect = Double(width) / Double(max(1, height))
+            if abs(sourceAspect - targetAspect) / targetAspect > 0.01 {
+                // 宽高比不一致（例如 CarPlay 拒绝画布后回落到其他尺寸）：
+                // 仍用 CoreImage 做等比缩放 + 黑边兜底，保证画面不变形。
+                return try fittedImageCompat(image, width: width, height: height)
+            }
+            let pool = try fittedBufferPool(width: width, height: height)
+            var destination: CVPixelBuffer?
+            let poolStatus = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &destination)
+            guard poolStatus == kCVReturnSuccess, let destination else {
+                throw ConfigurationError("无法分配\(profile.label)缩放画面（\(poolStatus)）")
+            }
+            guard CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess else {
+                throw ConfigurationError("无法锁定\(profile.label)源画面")
+            }
+            defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+            guard CVPixelBufferLockBaseAddress(destination, []) == kCVReturnSuccess else {
+                throw ConfigurationError("无法锁定\(profile.label)缩放画面")
+            }
+            defer { CVPixelBufferUnlockBaseAddress(destination, []) }
+            guard let sourceBase = CVPixelBufferGetBaseAddress(image),
+                  let destinationBase = CVPixelBufferGetBaseAddress(destination) else {
+                throw ConfigurationError("无法访问\(profile.label)缩放画面")
+            }
+            var sourceBuffer = vImage_Buffer(data: sourceBase,
+                                             height: vImagePixelCount(sourceHeight),
+                                             width: vImagePixelCount(sourceWidth),
+                                             rowBytes: CVPixelBufferGetBytesPerRow(image))
+            var destinationBuffer = vImage_Buffer(data: destinationBase,
+                                                  height: vImagePixelCount(height),
+                                                  width: vImagePixelCount(width),
+                                                  rowBytes: CVPixelBufferGetBytesPerRow(destination))
+            let scaleStatus = vImageScale_ARGB8888(&sourceBuffer, &destinationBuffer, nil,
+                                                    vImage_Flags(kvImageHighQualityResampling))
+            guard scaleStatus == kvImageNoError else {
+                throw ConfigurationError("\(profile.label)缩放失败（\(scaleStatus)）")
+            }
+            return destination
+        }
+
+        private func fittedBufferPool(width: Int, height: Int) throws -> CVPixelBufferPool {
+            if let pool = fittedPool, let dimensions = fittedDimensions,
+               dimensions.width == width, dimensions.height == height {
+                return pool
+            }
+            let attributes: [CFString: Any] = [
+                kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey: width,
+                kCVPixelBufferHeightKey: height,
+                kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+                kCVPixelBufferPoolMinimumBufferCountKey: 3,
+            ]
+            var pool: CVPixelBufferPool?
+            let status = CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &pool)
+            guard status == kCVReturnSuccess, let pool else {
+                throw ConfigurationError("无法创建\(profile.label)缩放缓冲池（\(status)）")
+            }
+            fittedPool = pool
+            fittedDimensions = (width: width, height: height)
+            return pool
+        }
+
+        /// 仅当 CarPlay 画布与仪表协商尺寸宽高比不一致时使用的兜底路径。
+        private func fittedImageCompat(_ image: CVPixelBuffer, width: Int, height: Int) throws -> CVPixelBuffer {
+            var buffer: CVPixelBuffer?
+            let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
+                                             [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
+            guard status == kCVReturnSuccess, let buffer else {
+                throw ConfigurationError("无法分配\(profile.label)缩放画面（\(status)）")
             }
             let source = CIImage(cvPixelBuffer: image)
             let fit = min(CGFloat(width) / source.extent.width, CGFloat(height) / source.extent.height)
@@ -833,8 +899,8 @@ final class CfmotoOutput {
             decoder = nil
             encoder?.invalidate()
             encoder = nil
-            scaledBuffer = nil
-            scaledBufferSize = (0, 0)
+            fittedPool = nil
+            fittedDimensions = nil
             latest = nil
         }
     }

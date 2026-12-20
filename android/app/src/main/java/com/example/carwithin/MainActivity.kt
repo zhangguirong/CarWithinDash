@@ -47,6 +47,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -112,6 +118,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -130,6 +137,8 @@ import androidx.compose.ui.graphics.Color as UiColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
@@ -137,6 +146,7 @@ import kotlinx.coroutines.launch
 
 // Keep supported brands and their presets in the order used by the iOS output menu.
 private val instrumentBrands = listOf(
+    "三阳" to listOf(InstrumentModel.SYM_HUSKY_150, InstrumentModel.SYM_HUSKY_300),
     "九号" to listOf(InstrumentModel.NINEBOT_JPEG, InstrumentModel.NINEBOT_FIVE, InstrumentModel.NINEBOT_SEVEN),
     "台铃" to listOf(InstrumentModel.TAILING, InstrumentModel.TAILING_SEVEN),
     "极核" to listOf(InstrumentModel.ZEEHO, InstrumentModel.ZEEHO_AE5I, InstrumentModel.ZEEHO_SEPLUS, InstrumentModel.ZEEHO_AE2, InstrumentModel.ZEEHO_AE4I, InstrumentModel.ZEEHO_AE6, InstrumentModel.ZEEHO_AE3),
@@ -156,6 +166,13 @@ private val instrumentBrands = listOf(
     "张雪" to listOf(InstrumentModel.ZXMOTO_820R, InstrumentModel.ZXMOTO_500RR_2025, InstrumentModel.ZXMOTO_500RR_2026),
     "凯越" to listOf(InstrumentModel.KOVE_625X, InstrumentModel.KOVE_450RR_MAN_ISLAND_1, InstrumentModel.KOVE_450R_2024, InstrumentModel.KOVE_450RR_MAN_ISLAND_2, InstrumentModel.KOVE_450RR_HP, InstrumentModel.KOVE_450R, InstrumentModel.KOVE_450_RALLY, InstrumentModel.KOVE_800X, InstrumentModel.KOVE_800X_HARD, InstrumentModel.KOVE_800X_TRAVEL_2023),
     "摩托莫里尼" to listOf(InstrumentModel.MORINI_XCAPE_1200),
+)
+
+private data class DashboardVehicle(
+    val brand: String = "",
+    val model: String = "",
+    val color: String = "",
+    val year: String = "",
 )
 
 class MainActivity : ComponentActivity() {
@@ -390,6 +407,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private enum class Page { HOME, SETTINGS, OUTPUT, VEHICLES, VEHICLE_NAME, BATTERY, BATTERY_DEVICE, BATTERY_SUPPORT, BATTERY_CARD, BATTERY_FIELDS, BATTERY_RECORDS, BATTERY_DETAILS, SOUND, ABOUT, HISTORY, DIAGNOSTICS, COFFEE, THANKS, SUPPORT_INFO, FULLSCREEN }
+    private enum class Tab { HOME, WIFI, SETTINGS }
 
     @Composable
     private fun Interface() {
@@ -399,12 +417,16 @@ class MainActivity : ComponentActivity() {
             pairingParent = page
             page = Page.VEHICLES
         }
+        var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
         var outputParent by rememberSaveable { mutableStateOf(Page.HOME) }
+        var vehicleProfile by remember { mutableStateOf(loadDashboardVehicle()) }
+        var editingDashboardVehicle by remember { mutableStateOf(false) }
         var coffeeFromSettings by rememberSaveable { mutableStateOf(false) }
         var supportRoot by rememberSaveable { mutableStateOf(Page.COFFEE) }
         fun showOutput(parent: Page) {
             outputParent = parent
             page = Page.OUTPUT
+            tab = Tab.SETTINGS
         }
         fun depth(destination: Page) = when (destination) {
             Page.HOME -> 0
@@ -448,7 +470,7 @@ class MainActivity : ComponentActivity() {
                     AndroidUpdates.markChecked(this@MainActivity)
                     val current = projection?.state?.value
                     val stillIdle = current != null && !current.carLifeRunning && !current.outputRunning && !current.connecting
-                    if (manual || (resumed && stillIdle && page == Page.HOME &&
+                    if (manual || (resumed && stillIdle && tab == Tab.HOME &&
                             releaseDetails == null && result == null && update != null &&
                             update.build > BuildConfig.VERSION_CODE && update.minSdk <= Build.VERSION.SDK_INT &&
                             !AndroidUpdates.isIgnored(this@MainActivity, update.build))) {
@@ -469,12 +491,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         val canAutoCheck = resumed && idle && !checking && downloadingUpdate == null &&
-            releaseDetails == null && result == null && page == Page.HOME
+            releaseDetails == null && result == null && tab == Tab.HOME
         LaunchedEffect(canAutoCheck, service, state.model, selectedHost) {
             if (canAutoCheck && service != null && service.automatic(state.model) && selectedHost != null) {
                 while (true) {
                     delay(2500)
-                    if (service.instrumentReady(hasWifiPermission()) && resumed && page == Page.HOME) {
+                    if (service.instrumentReady(hasWifiPermission()) && resumed && tab == Tab.HOME) {
                         startLocalCarLife(service)
                         break
                     }
@@ -500,7 +522,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         fun back() {
-            page = when (page) {
+            val next = when (page) {
                 Page.VEHICLES -> pairingParent
                 Page.ABOUT, Page.DIAGNOSTICS, Page.VEHICLE_NAME, Page.BATTERY, Page.SOUND -> Page.SETTINGS
                 Page.BATTERY_FIELDS -> Page.BATTERY_CARD
@@ -512,11 +534,19 @@ class MainActivity : ComponentActivity() {
                 Page.OUTPUT -> outputParent
                 else -> Page.HOME
             }
+            page = next
+            tab = if (next == Page.HOME) Tab.HOME else Tab.SETTINGS
         }
-        BackHandler(page != Page.HOME) { back() }
+        BackHandler(tab != Tab.HOME || page != Page.HOME) {
+            if (tab == Tab.SETTINGS && page != Page.SETTINGS) back()
+            else {
+                tab = Tab.HOME
+                page = Page.HOME
+            }
+        }
         val inFullscreen = (page == Page.FULLSCREEN || floatingPreview) && service != null
         val previewVisible = inFullscreen ||
-            (page == Page.HOME && service != null && state.carLifeRunning && state.pictureReady)
+            (tab == Tab.HOME && service != null && state.carLifeRunning && state.pictureReady)
         val hasModal = result != null || releaseDetails != null || downloadingUpdate != null
         val preserveVirtualIme = previewVisible && fullAmapEnabled && !hasModal
         // Keep Home eligible for Back while the preview's input method belongs to the virtual display.
@@ -567,10 +597,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         } else {
+            DashboardBackground {
+              Box(Modifier.fillMaxSize()) {
+                if (tab == Tab.SETTINGS) {
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = UiColor.Transparent,
                 topBar = {
-                    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+                    Box(Modifier.fillMaxWidth().background(UiColor.Transparent)
                         .statusBarsPadding().heightIn(min = 58.dp).padding(horizontal = 16.dp)) {
                         val title = when (page) {
                             Page.HOME -> "CarWithin"
@@ -602,8 +635,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.align(Alignment.CenterStart), onClick = ::back)
                         }
                         when (page) {
-                            Page.HOME -> NavigationButton(Icons.Outlined.Settings, "设置",
-                                Modifier.align(Alignment.CenterEnd)) { page = Page.SETTINGS }
+                            Page.HOME -> Unit
                             Page.SETTINGS -> NavigationButton(Icons.Outlined.Check, "完成",
                                 Modifier.align(Alignment.CenterEnd), primary = true, onClick = ::back)
                             Page.COFFEE, Page.THANKS -> NavigationButton(Icons.Outlined.Info, "名单说明",
@@ -627,22 +659,21 @@ class MainActivity : ComponentActivity() {
                 ) { visiblePage ->
                     pageState.SaveableStateProvider(visiblePage.name) {
                         if (visiblePage == Page.COFFEE || visiblePage == Page.THANKS) {
-                            SupportContent(
-                                coffee = visiblePage == Page.COFFEE,
-                                autoOpenAlipay = page == Page.COFFEE && visiblePage == page && coffeeFromSettings,
-                            )
+                            Box(Modifier.fillMaxSize().padding(bottom = 96.dp)) {
+                                SupportContent(
+                                    coffee = visiblePage == Page.COFFEE,
+                                    autoOpenAlipay = page == Page.COFFEE && visiblePage == page && coffeeFromSettings,
+                                )
+                            }
                             return@SaveableStateProvider
                         }
                         Column(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                                .padding(horizontal = 20.dp, vertical = 18.dp),
+                                .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 108.dp),
                             verticalArrangement = Arrangement.spacedBy(22.dp),
                         ) {
                             when (visiblePage) {
-                                Page.HOME -> {
-                                    if (service == null) Text("正在启动投屏服务…")
-                                    else Home(service, state, { showOutput(Page.HOME) }, ::showPairing, { page = Page.FULLSCREEN }, visiblePage == page)
-                                }
+                                Page.HOME -> Unit
                                 Page.OUTPUT -> if (service != null) Output(service, state, ::showPairing)
                                 Page.VEHICLES -> if (service != null) VehiclePairing(service, state)
                                 Page.VEHICLE_NAME -> if (service != null) VehicleName(service, state)
@@ -757,7 +788,7 @@ class MainActivity : ComponentActivity() {
                                                     navigationPreferences.edit().putBoolean("full_amap", enabled).apply()
                                                 })
                                             })
-                                            if ((fullAmapEnabled || state.model == InstrumentModel.CFMOTO_800MTX) &&
+                                            if ((fullAmapEnabled || state.model == InstrumentModel.CFMOTO_800MTX || state.model.isSymHusky) &&
                                                 state.model != InstrumentModel.BROWSER) {
                                                 Rule()
                                                 var resolutionExpanded by remember { mutableStateOf(false) }
@@ -896,6 +927,52 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+                } else {
+                    if (tab == Tab.HOME) {
+                        DashboardHome(
+                            service = service, state = state,
+                            showOutput = { showOutput(Page.HOME) },
+                            fullScreen = { page = Page.FULLSCREEN },
+                            showLiveSurface = true,
+                            vehicleProfile = vehicleProfile,
+                            editVehicle = { editingDashboardVehicle = true },
+                        )
+                    } else {
+                        DashboardWifi(service, state)
+                    }
+                }
+                DashboardTabBar(
+                    selectedIndex = tab.ordinal,
+                    items = listOf(
+                        DashboardTab("显示设置", Icons.Outlined.Home),
+                        DashboardTab("WiFi 设置", ImageVector.vectorResource(R.drawable.ic_dashboard_wifi)),
+                        DashboardTab("设置", Icons.Outlined.Settings),
+                    ),
+                    onSelect = { index ->
+                        val target = Tab.entries[index]
+                        if (target != tab) {
+                            tab = target
+                            page = if (target == Tab.SETTINGS) Page.SETTINGS else Page.HOME
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                        .padding(horizontal = 18.dp).padding(bottom = 8.dp),
+                )
+              }
+            }
+        }
+        editingDashboardVehicle.let { editing ->
+            if (editing) {
+                DashboardVehicleDialog(
+                    profile = vehicleProfile,
+                    defaults = defaultDashboardVehicle(state),
+                    dismiss = { editingDashboardVehicle = false },
+                ) { updated ->
+                    vehicleProfile = updated
+                    saveDashboardVehicle(updated)
+                    editingDashboardVehicle = false
+                }
+            }
         }
         result?.let { detail ->
             AlertDialog(
@@ -1030,66 +1107,181 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Home(
-        service: ProjectionService, state: ProjectionState, showOutput: () -> Unit, showPairing: () -> Unit, fullScreen: () -> Unit, showLiveSurface: Boolean,
-    ) {
-        val colors = MaterialTheme.colorScheme
-        Group {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(ImageVector.vectorResource(R.drawable.ic_output_screen), null, tint = colors.primary,
-                        modifier = Modifier.size(32.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("本机 CarLife", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("版本 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant)
+    private fun DashboardHeader() {
+        val today = remember {
+            java.text.SimpleDateFormat("M月d日 · EEE", java.util.Locale.CHINA).format(java.util.Date())
+        }
+        val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+        val greeting = when (hour) {
+            in 5..10 -> "早上好，骑士。"
+            in 11..12 -> "中午好，骑士。"
+            in 13..17 -> "下午好，骑士。"
+            else -> "晚上好，骑士。"
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    buildAnnotatedString {
+                        append("CarWithin")
+                        withStyle(SpanStyle(color = DashboardPalette.accent)) { append(".") }
+                    },
+                    color = DashboardPalette.primaryText,
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier.clip(RoundedCornerShape(15.dp)).background(DashboardPalette.pillBackground)
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(today, color = DashboardPalette.secondaryText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            Text(
+                greeting,
+                color = DashboardPalette.greeting,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+
+    @Composable
+    private fun DashboardLivePreview(service: ProjectionService, state: ProjectionState, fullScreen: () -> Unit) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(state.width.toFloat() / state.height.coerceAtLeast(1))
+                    .clip(RoundedCornerShape(28.dp)).background(UiColor(0xFF080F24))
+            ) {
+                AndroidView(modifier = Modifier.fillMaxSize(), factory = { previewView(it, service) })
+                val card by service.batteryCard.frame.collectAsState()
+                BatteryOverlay(card, Modifier.fillMaxSize())
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                PrimaryPillButton("全屏显示", modifier = Modifier.weight(1f), icon = Icons.Outlined.PlayArrow, onClick = fullScreen)
+                if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                    SecondaryPillButton("悬浮窗", modifier = Modifier.weight(1f).height(60.dp)) {
+                        openFloatingWindow(state)
                     }
                 }
-                Text(when {
-                    !state.model.isInstrument -> "可先启动本机预览。接收设备连接本机热点或同一 Wi-Fi 后，打开下方地址。"
-                    state.model.p2pOnly -> "本机可独立预览。投到仪表需连接 P2P，无需加入普通 Wi-Fi。"
-                    else -> "可先启动并在手机预览。仪表投屏还需连接车辆，当前方式为 " + state.model.connectionMethod + "。"
-                },
-                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                Surface(color = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
-                    shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).background(colors.primary, CircleShape))
+            }
+        }
+    }
+
+    @Composable
+    private fun DashboardVehicleCard(profile: DashboardVehicle, state: ProjectionState, onEdit: () -> Unit) {
+        val statusColor = dashboardStatusColor(state)
+        GlassCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onEdit), cornerRadius = 28.dp) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (profile.color.isBlank()) "当前车型" else "当前车型 · ${profile.color}",
+                        color = DashboardPalette.secondaryText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        Modifier.clip(RoundedCornerShape(15.dp)).background(DashboardPalette.pillBackground)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
                         Text(
-                            when {
-                                state.carLifeRunning -> state.source
-                                selectedHost != null -> selectedHost?.title.orEmpty()
-                                LocalCarLifeHost.HONOR in installedHosts -> "请在设置中选择荣耀车联（实验）"
-                                honorAdapterNeedsHost -> "荣耀内置转换盒不支持同机连接"
-                                else -> "需要兼容车联组件"
-                            },
-                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                            "${state.fps} FPS",
+                            color = DashboardPalette.primaryText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
+                }
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(profile.brand, color = DashboardPalette.secondaryText, fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        profile.model,
+                        color = DashboardPalette.primaryText,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (profile.year.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        Text("| ${profile.year}", color = DashboardPalette.tertiaryText, fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DashboardStatusDot(statusColor)
+                    Text(dashboardStatusText(state), color = DashboardPalette.primaryText, fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    DashboardStatusRow("Wi-Fi", dashboardWifiValue(state))
+                    DashboardStatusRow("仪表", dashboardInstrumentValue(state))
+                    DashboardStatusRow("投屏", dashboardPlaybackValue(state))
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun DashboardConnectCard(service: ProjectionService?, state: ProjectionState, showOutput: () -> Unit) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("本机 CarLife", color = DashboardPalette.primaryText, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                Text(
+                    if (state.carLifeRunning) "在车机画面查看，或点击下方按钮停止" else "使用兼容的车联组件运行 CarLife",
+                    color = DashboardPalette.secondaryText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(DashboardPalette.pillBackground).padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    DashboardStatusDot(dashboardStatusColor(state))
+                    Text(
+                        when {
+                            state.carLifeRunning -> state.source
+                            selectedHost != null -> selectedHost?.title.orEmpty()
+                            LocalCarLifeHost.HONOR in installedHosts -> "请在设置中选择荣耀车联（实验）"
+                            honorAdapterNeedsHost -> "荣耀内置转换盒不支持同机连接"
+                            else -> "需要兼容车联组件"
+                        },
+                        color = DashboardPalette.primaryText,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
                 if (!state.carLifeRunning && selectedHost == null && honorAdapterNeedsHost) {
                     Text(
                         if (LocalCarLifeHost.HONOR in installedHosts) "可手动选择荣耀车联，也可安装独立百度 CarLife+。"
                         else "请在荣耀应用市场安装独立百度 CarLife+（包名 com.baidu.carlife），再返回重试。",
-                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                        color = DashboardPalette.secondaryText,
+                        fontSize = 12.sp,
                     )
                 }
-                ModelSelector(service, state)
-                Button(
-                    onClick = {
-                        if (state.carLifeRunning) service.stopCarLife()
-                        else startLocalCarLife(service)
-                    },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    shape = RoundedCornerShape(15.dp),
+                PrimaryPillButton(
+                    text = if (state.carLifeRunning) "停止 CarLife" else "启动本机 CarLife",
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = service != null,
+                    icon = if (state.carLifeRunning) Icons.Outlined.Close else Icons.Outlined.PlayArrow,
                 ) {
-                    Icon(if (state.carLifeRunning) ImageVector.vectorResource(R.drawable.ic_stop_screen)
-                        else Icons.Outlined.PlayArrow, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (state.carLifeRunning) "停止 CarLife" else "启动本机 CarLife", textAlign = TextAlign.Center)
+                    if (service != null) {
+                        if (state.carLifeRunning) service.stopCarLife() else startLocalCarLife(service)
+                    }
                 }
-                if (fullAmapEnabled && state.carLifeRunning) {
+                if (fullAmapEnabled && state.carLifeRunning && service != null) {
                     // The car host may bring its own desktop back; this returns to the phone map without ending guidance.
                     FilledTonalButton(
                         onClick = { lifecycleScope.launch { openFullAmap(service, state.width, state.height, resumeExisting = true) } },
@@ -1098,81 +1290,188 @@ class MainActivity : ComponentActivity() {
                         shape = RoundedCornerShape(15.dp),
                     ) { Text("在车机画面打开高德完整地图") }
                     if (selectedHost == LocalCarLifeHost.XIAOMI) {
-                        Text("若导航无语音或没有退出键，请在 CarWith 中将其他地图排在高德前面。无法打开时，先在手机上启动一次高德再试。",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "若导航无语音或没有退出键，请在 CarWith 中将其他地图排在高德前面。无法打开时，先在手机上启动一次高德再试。",
+                            color = DashboardPalette.secondaryText,
+                            fontSize = 12.sp,
+                        )
                     }
                     if (!unrestricted) {
                         TextButton(onClick = ::openAppDetails, modifier = Modifier.fillMaxWidth()) {
-                            Text("锁屏会断流 · 把省电策略设为「无限制」", color = Orange)
+                            Text("锁屏会断流 · 把省电策略设为「无限制」", color = DashboardPalette.statusOrange)
                         }
                     }
                 }
             }
         }
-        if (state.model == InstrumentModel.BROWSER) {
-            val address = state.browserUrl ?: remember(state.browserUrl, state.carLifeRunning, resumed) {
-                service.browserAddress()?.let { "http://${it.hostAddress}:9888/" }
-            }
-            Group {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(ImageVector.vectorResource(R.drawable.ic_lan_browser), null, tint = Green)
-                        Text("局域网浏览器访问", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                    Text("兼容模式（HTTP）", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    if (address != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.weight(1f)) {
-                                androidx.compose.foundation.text.selection.SelectionContainer {
-                                    Text(address.removeSuffix("/"), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                            FilledTonalButton(onClick = {
-                                getSystemService(android.content.ClipboardManager::class.java)
-                                    .setPrimaryClip(android.content.ClipData.newPlainText("局域网浏览器地址", address))
-                            }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) {
-                                Icon(ImageVector.vectorResource(R.drawable.ic_copy_address), null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("复制")
+    }
+
+    @Composable
+    private fun DashboardBrowserCard(service: ProjectionService?, state: ProjectionState) {
+        if (state.model != InstrumentModel.BROWSER) return
+        val address = state.browserUrl ?: remember(state.browserUrl, state.carLifeRunning, resumed) {
+            service?.browserAddress()?.let { "http://${it.hostAddress}:9888/" }
+        }
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CardEyebrow("局域网浏览器访问")
+                Text("兼容模式（HTTP）", color = DashboardPalette.secondaryText, fontSize = 12.sp)
+                if (address != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) {
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(
+                                    address.removeSuffix("/"),
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    color = DashboardPalette.primaryText,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
                             }
                         }
+                        SecondaryPillButton("复制") {
+                            getSystemService(android.content.ClipboardManager::class.java)
+                                .setPrimaryClip(android.content.ClipData.newPlainText("局域网浏览器地址", address))
+                        }
                     }
-                    Text(if (address == null) "可开启手机热点，或加入 Wi-Fi" else if (state.browserUrl == null) "启动 CarLife 后可访问" else "接收设备请连接本机热点或同一 Wi-Fi",
-                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    if (state.carLifeRunning && state.browserUrl == null && state.output.contains("启动失败")) {
-                        Text(state.output, style = MaterialTheme.typography.bodySmall, color = colors.error)
-                    }
+                }
+                Text(
+                    if (address == null) "请先连接 Wi-Fi" else if (state.browserUrl == null) "启动 CarLife 后可访问" else "接收设备需与手机连接同一 Wi-Fi",
+                    color = DashboardPalette.secondaryText,
+                    fontSize = 12.sp,
+                )
+                if (state.carLifeRunning && state.browserUrl == null) {
+                    Text(state.output, color = DashboardPalette.secondaryText, fontSize = 12.sp)
+                    TextButton(onClick = { service?.startBrowser() }) { Text("重试") }
                 }
             }
         }
-        if (state.model.isInstrument) Group {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(state.vehicleLabel.ifBlank { (state.imported?.name ?: state.model.title) },
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                InstrumentStatus(service, state, showPairing, onHome = true)
-                FilledTonalButton(onClick = showOutput, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text(when {
-                        state.connected -> "连接设置与测试"
-                        state.model.p2pOnly -> "连接 P2P 仪表"
-                        else -> "连接设置"
-                    })
-                }
+    }
+
+    @Composable
+    private fun DashboardInstrumentCard(state: ProjectionState, showOutput: () -> Unit) {
+        if (!state.model.isInstrument) return
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CardEyebrow(state.vehicleLabel.ifBlank { "摩托车仪表连接" })
+                Text(
+                    when {
+                        state.connecting -> "连接期间请保持仪表在投屏页面。"
+                        state.connected -> state.output
+                        state.model.is500rr -> "退出原厂投屏，手机加入仪表 Wi-Fi，再到连接设置核对网关。"
+                        state.model == InstrumentModel.ZONGSHEN_RC401 -> "让仪表加入手机热点，再到连接设置填写仪表 IP。"
+                        else -> "让仪表进入投屏模式，再到连接设置扫描并选择仪表。"
+                    },
+                    color = DashboardPalette.primaryText,
+                    fontSize = 14.sp,
+                )
+                Text(state.connection, color = DashboardPalette.secondaryText, fontSize = 12.sp)
+                SecondaryPillButton("连接设置", modifier = Modifier.fillMaxWidth(), onClick = showOutput)
             }
         }
-        if (state.carLifeRunning && showLiveSurface) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.fillMaxWidth().aspectRatio(state.width.toFloat() / state.height)
-                    .clip(RoundedCornerShape(14.dp)).background(UiColor(0xFF080F24))) {
-                    AndroidView(modifier = Modifier.fillMaxSize(), factory = { previewView(it, service) })
-                    val card by service.batteryCard.frame.collectAsState()
-                    BatteryOverlay(card, Modifier.fillMaxSize())
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = fullScreen, modifier = Modifier.weight(1f)) { Text("全屏显示") }
-                    if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-                        FilledTonalButton(onClick = { openFloatingWindow(state) }, modifier = Modifier.weight(1f)) { Text("悬浮窗") }
+    }
+
+    @Composable
+    private fun DashboardDisplaySettingsCard(
+        state: ProjectionState,
+        profile: DashboardVehicle,
+        showOutput: () -> Unit,
+        editVehicle: () -> Unit,
+    ) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                CardEyebrow("显示设置")
+                Spacer(Modifier.height(6.dp))
+                DashboardInfoRow("车机画面", "${state.width}×${state.height} · ${state.fps} FPS",
+                    Icons.Outlined.Build, onClick = showOutput)
+                DashboardInfoRow("当前输出", state.model.title, Icons.Outlined.Share, onClick = showOutput)
+                DashboardInfoRow("首页车辆", "${profile.brand} ${profile.model}".trim(),
+                    Icons.Outlined.Home, onClick = editVehicle)
+            }
+        }
+    }
+
+    @Composable
+    private fun DashboardHome(
+        service: ProjectionService?,
+        state: ProjectionState,
+        showOutput: () -> Unit,
+        fullScreen: () -> Unit,
+        showLiveSurface: Boolean,
+        vehicleProfile: DashboardVehicle,
+        editVehicle: () -> Unit,
+    ) {
+        val profile = resolveDashboardVehicle(vehicleProfile, state)
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .safeDrawingPadding()
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            DashboardHeader()
+            if (service != null && state.carLifeRunning && showLiveSurface) {
+                DashboardLivePreview(service, state, fullScreen)
+            }
+            DashboardVehicleCard(profile, state) { editVehicle() }
+            DashboardConnectCard(service, state, showOutput)
+            DashboardBrowserCard(service, state)
+            DashboardInstrumentCard(state, showOutput)
+            DashboardDisplaySettingsCard(state, profile, showOutput) { editVehicle() }
+        }
+    }
+
+    @Composable
+    private fun DashboardWifi(service: ProjectionService?, state: ProjectionState) {
+        var refreshKey by remember { mutableStateOf(0) }
+        val snapshot = remember(refreshKey, state.browserUrl, state.carLifeRunning, resumed) {
+            wifiSnapshot(service)
+        }
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .safeDrawingPadding()
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("WiFi 设置", color = DashboardPalette.primaryText, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                Text("加入仪表热点，保持连接稳定", color = DashboardPalette.secondaryText, fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium)
+            }
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CardEyebrow("当前网络")
+                    Text(
+                        snapshot.first,
+                        color = DashboardPalette.primaryText,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text("本机 ${snapshot.second}", color = DashboardPalette.secondaryText, fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SecondaryPillButton("打开 Wi-Fi 设置", modifier = Modifier.weight(1f),
+                            icon = Icons.Outlined.Settings) {
+                            open("", android.provider.Settings.ACTION_WIFI_SETTINGS)
+                        }
+                        SecondaryPillButton("刷新", modifier = Modifier.weight(1f), icon = Icons.Outlined.Refresh) {
+                            refreshKey++
+                        }
                     }
+                }
+            }
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CardEyebrow("连接步骤")
+                    Text(
+                        "1. 在系统 Wi-Fi 中加入仪表热点或与车机相同的 Wi-Fi\n" +
+                            "2. 回到「显示设置」选择当前输出并启动本机 CarLife\n" +
+                            "3. 仪表模式下在「设置 → 输出设置」扫描并连接仪表",
+                        color = DashboardPalette.secondaryText,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
                 }
             }
         }
@@ -1235,6 +1534,141 @@ class MainActivity : ComponentActivity() {
                 TextButton(onClick = { expanded = true }) { Text("没有画面？查看九号车辆配对方法") }
             }
         }
+    }
+
+    @Composable
+    private fun DashboardVehicleDialog(
+        profile: DashboardVehicle,
+        defaults: DashboardVehicle,
+        dismiss: () -> Unit,
+        save: (DashboardVehicle) -> Unit,
+    ) {
+        var brand by remember { mutableStateOf(profile.brand) }
+        var model by remember { mutableStateOf(profile.model) }
+        var color by remember { mutableStateOf(profile.color) }
+        var year by remember { mutableStateOf(profile.year) }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text("首页车辆") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedTextField(brand, { brand = it.take(24) },
+                        singleLine = true, label = { Text("品牌 / 车系（默认 ${defaults.brand}）") })
+                    androidx.compose.material3.OutlinedTextField(model, { model = it.take(24) },
+                        singleLine = true, label = { Text("车型（默认 ${defaults.model}）") })
+                    androidx.compose.material3.OutlinedTextField(color, { color = it.take(16) },
+                        singleLine = true, label = { Text("颜色（默认 ${defaults.color}）") })
+                    androidx.compose.material3.OutlinedTextField(year, { year = it.take(6) },
+                        singleLine = true, label = { Text("年份（默认 ${defaults.year}）") })
+                    Text("仅用于首页车辆卡片展示，不影响实际投屏和仪表连接。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    save(DashboardVehicle(brand.trim(), model.trim(), color.trim(), year.trim()))
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { save(DashboardVehicle()) }) { Text("恢复默认") }
+            },
+        )
+    }
+
+    private fun dashboardPrefs() = getSharedPreferences("dashboard_vehicle", MODE_PRIVATE)
+
+    private fun loadDashboardVehicle(): DashboardVehicle {
+        val prefs = dashboardPrefs()
+        return DashboardVehicle(
+            prefs.getString("brand", "").orEmpty(),
+            prefs.getString("model", "").orEmpty(),
+            prefs.getString("color", "").orEmpty(),
+            prefs.getString("year", "").orEmpty(),
+        )
+    }
+
+    private fun saveDashboardVehicle(vehicle: DashboardVehicle) {
+        dashboardPrefs().edit()
+            .putString("brand", vehicle.brand)
+            .putString("model", vehicle.model)
+            .putString("color", vehicle.color)
+            .putString("year", vehicle.year)
+            .apply()
+    }
+
+    private fun defaultDashboardVehicle(state: ProjectionState): DashboardVehicle =
+        if (state.model == InstrumentModel.BROWSER) DashboardVehicle("CarPlay", "浏览器", "局域网", "2026")
+        else DashboardVehicle("仪表", state.model.title, "深海蓝", "2026")
+
+    private fun resolveDashboardVehicle(profile: DashboardVehicle, state: ProjectionState): DashboardVehicle {
+        val fallback = defaultDashboardVehicle(state)
+        return DashboardVehicle(
+            profile.brand.ifBlank { fallback.brand },
+            profile.model.ifBlank { fallback.model },
+            profile.color.ifBlank { fallback.color },
+            profile.year.ifBlank { fallback.year },
+        )
+    }
+
+    private fun dashboardStatusText(state: ProjectionState): String = when {
+        state.carLifeRunning -> if (state.pictureReady) "运行中" else "连接中"
+        state.outputRunning -> "运行中"
+        state.connecting -> "连接中"
+        else -> "准备就绪"
+    }
+
+    @Composable
+    private fun dashboardStatusColor(state: ProjectionState): UiColor = when {
+        state.carLifeRunning || state.outputRunning || state.connecting -> DashboardPalette.accentStrong
+        else -> DashboardPalette.statusGreen
+    }
+
+    private fun dashboardLocalAddress(state: ProjectionState): String? {
+        val fromBrowser = state.browserUrl?.let { runCatching { android.net.Uri.parse(it).host }.getOrNull() }
+        if (!fromBrowser.isNullOrBlank()) return fromBrowser
+        return runCatching {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java)
+            val lp = cm?.getLinkProperties(cm.activeNetwork)
+            lp?.linkAddresses?.firstOrNull { it.address is java.net.Inet4Address && !it.address.isLoopbackAddress }
+                ?.address?.hostAddress
+        }.getOrNull()
+    }
+
+    private fun dashboardWifiValue(state: ProjectionState): String {
+        val host = dashboardLocalAddress(state)
+        return host ?: if (state.connected) "已连接" else "未连接"
+    }
+
+    private fun dashboardInstrumentValue(state: ProjectionState): String = when {
+        !state.model.isInstrument -> "不适用"
+        state.connected -> "已连接"
+        state.connecting -> "连接中…"
+        else -> "未连接"
+    }
+
+    private fun dashboardPlaybackValue(state: ProjectionState): String = when {
+        state.outputRunning -> if (state.pictureReady) "正在投屏" else "等待画面"
+        state.carLifeRunning -> if (state.pictureReady) "正在投屏" else "等待画面"
+        state.connecting -> "连接中…"
+        else -> "未启动"
+    }
+
+    /** 读取当前 Wi-Fi 名称与本机 IPv4；无权限时退回系统地址。 */
+    private fun wifiSnapshot(service: ProjectionService?): Pair<String, String> {
+        val rawSsid = runCatching {
+            @Suppress("DEPRECATION")
+            getSystemService(android.net.wifi.WifiManager::class.java)?.connectionInfo?.ssid
+        }.getOrNull()?.removeSurrounding("\"")
+        val ssid = rawSsid?.takeIf { it.isNotBlank() && !it.contains("<unknown") && it != "0x" }
+        val ip = runCatching {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java)
+            val lp = cm?.getLinkProperties(cm.activeNetwork)
+            lp?.linkAddresses?.firstOrNull { it.address is java.net.Inet4Address && !it.address.isLoopbackAddress }
+                ?.address?.hostAddress
+        }.getOrNull() ?: runCatching { service?.browserAddress()?.hostAddress }.getOrNull()
+        val name = ssid ?: if (ip != null) "已连接 Wi-Fi" else "未连接 Wi-Fi"
+        return name to (ip ?: "未获取到地址")
     }
 
     @Composable
