@@ -183,6 +183,25 @@
           "sourceImageUrl": "https://www.xsmt.com/upload/202504/25/202504251615362781.png"
         }
       ]
+    },
+    {
+      "id": "HUSKY_ADV_150_23",
+      "name": "HUSKY ADV 150（23款）",
+      "code": "HUSKY ADV",
+      "category": "踏板",
+      "group": "踏板",
+      "image": "images/sym/HUSKY_ADV_150_23_00343d4e_6ad4ed8e43.png",
+      "pageUrl": "https://www.xsmt.com/news/show-4341.html",
+      "sourceImageUrl": "https://car2.autoimg.cn/cardfs/motobike/g24/M07/0B/E9/autohomecar__Chtk3WS2uV2ALTjrABFjgG_rTNc030.jpg",
+      "status": "停产",
+      "color": "太空灰",
+      "colors": [
+        {
+          "name": "太空灰",
+          "image": "images/sym/HUSKY_ADV_150_23_00343d4e_6ad4ed8e43.png",
+          "sourceImageUrl": "https://car2.autoimg.cn/cardfs/motobike/g24/M07/0B/E9/autohomecar__Chtk3WS2uV2ALTjrABFjgG_rTNc030.jpg"
+        }
+      ]
     }
   ]
 }

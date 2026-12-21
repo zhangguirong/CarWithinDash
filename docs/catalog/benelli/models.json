@@ -27,6 +27,54 @@
           "sourceImageUrl": "https://cdn.keeway.com/benelli-3-0/media/17127/2560x2180-1.png"
         }
       ]
+    },
+    {
+      "id": "TRK_552X_24",
+      "name": "贝纳利 TRK 552X（2024款 越野款）",
+      "code": "TRK 552X",
+      "category": "跨骑",
+      "group": "拉力",
+      "image": "images/benelli/TRK_552X_24_9db714ce_6c4977f7dd.png",
+      "pageUrl": "https://www.benelli.com/in-en/products/trk-552x-3",
+      "sourceImageUrl": "https://cdn.keeway.com/benelli-3-0/media/17196/2560x2180.png",
+      "status": "停产",
+      "color": "哑光银灰/星夜黑",
+      "colors": [
+        {
+          "name": "哑光银灰/星夜黑",
+          "image": "images/benelli/TRK_552X_24_9db714ce_6c4977f7dd.png",
+          "sourceImageUrl": "https://cdn.keeway.com/benelli-3-0/media/17196/2560x2180.png"
+        },
+        {
+          "name": "星夜黑",
+          "image": "images/benelli/TRK_552X_24_919853d0_34a6169d12.png",
+          "sourceImageUrl": "https://cdn.keeway.com/benelli-3-0/media/17204/2560x2180.png"
+        }
+      ]
+    },
+    {
+      "id": "TRK_552_24",
+      "name": "贝纳利 TRK 552（2024款 公路款）",
+      "code": "TRK 552",
+      "category": "跨骑",
+      "group": "拉力",
+      "image": "images/benelli/TRK_552_24_41910970_6c4977f7dd.png",
+      "pageUrl": "https://www.benelli.com/in-en/products/trk-552-2",
+      "sourceImageUrl": "https://cdn.keeway.com/benelli-3-0/media/17190/2560x2180.png",
+      "status": "停产",
+      "color": "哑光银灰/星夜黑",
+      "colors": [
+        {
+          "name": "哑光银灰/星夜黑",
+          "image": "images/benelli/TRK_552_24_41910970_6c4977f7dd.png",
+          "sourceImageUrl": "https://cdn.keeway.com/benelli-3-0/media/17190/2560x2180.png"
+        },
+        {
+          "name": "星夜黑",
+          "image": "images/benelli/TRK_552_24_0badc873_34a6169d12.png",
+          "sourceImageUrl": "https://cdn.keeway.com/benelli-3-0/media/17192/2560x2180-1.png"
+        }
+      ]
     }
   ]
 }
