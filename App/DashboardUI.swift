@@ -728,16 +728,16 @@ final class DashboardInfoRow: UIControl {
         titleLabel.textColor = DashboardPalette.secondaryText
         titleLabel.numberOfLines = 1
         titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        // 标题必须完整显示，不能被右侧长文本挤压/遮挡。
+        titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         valueLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         valueLabel.textColor = DashboardPalette.primaryText
         valueLabel.textAlignment = .right
         valueLabel.numberOfLines = 2
         valueLabel.lineBreakMode = .byTruncatingTail
-        valueLabel.adjustsFontSizeToFitWidth = true
-        valueLabel.minimumScaleFactor = 0.75
-        valueLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        // 多行标签不使用 adjustsFontSizeToFitWidth（该属性仅对单行可靠，多行会缩放异常导致文字重叠）。
+        valueLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         valueLabel.translatesAutoresizingMaskIntoConstraints = false
         chevron.contentMode = .scaleAspectFit
         chevron.tintColor = DashboardPalette.tertiaryText
