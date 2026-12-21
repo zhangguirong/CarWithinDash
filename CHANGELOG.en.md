@@ -2,7 +2,16 @@
 
 **English** · [简体中文](CHANGELOG.md) · [Back to Project Home](README.en.md)
 
-For release packages, checksums, and full release assets, see [GitHub Releases](https://github.com/xmz28/CarWithin/releases).
+For release packages, checksums, and full release assets, see [GitHub Releases](https://github.com/zhangguirong/CarWithinDash/releases).
+
+## Fork v1.2.2 (iOS 31 / Android 14)
+
+- Update checks and downloads now target the fork repository (zhangguirong/CarWithinDash); builds only move forward, following the upstream version policy.
+- Multi-mirror fallback for downloads: jsDelivr CDN → GitHub raw → gh-proxy → GitHub Pages, switching sources automatically on timeout.
+- Vehicle catalog loading mirrors reordered the same way (jsDelivr first); JSON timeout 15s→8s, image timeout 20s→12s.
+- Added the release pipeline doc and the Android manifest generator (Tools/make_android_update.py).
+- Support page customization: removed the tip jar, feedback entry and supporter list; payment QR codes and the "Follow the author" Douyin link now point to the fork maintainer.
+- Vehicle catalog added SYM 2026 Cruisym 250/400 and Fiddle 5 (TFT dash models).
 
 ## 1.2.2 Updates
 

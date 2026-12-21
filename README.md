@@ -1,8 +1,8 @@
 ![CarWithin · iOS / Android](docs/images/carwithin-banner.webp)
 
-[English](README.en.md) · **简体中文** · [官网](https://www.carwithin.top/) · [下载](#下载与安装) · [查车型](#兼容车型与仪表速查) · [快速开始](#快速开始) · [反馈问题](https://github.com/xmz28/CarWithin/issues)
+[English](README.en.md) · **简体中文** · [官网](https://www.carwithin.top/) · [下载](#下载与安装) · [查车型](#兼容车型与仪表速查) · [快速开始](#快速开始) · [反馈问题](https://github.com/zhangguirong/CarWithinDash/issues)
 
-[![Platform: iOS 16.0+](https://img.shields.io/badge/iOS-16.0%2B-blue)](#下载与安装) [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3d9966)](#下载与安装) [![Status: released](https://img.shields.io/badge/status-released-brightgreen)](#快速开始) [![iOS 1.2.2](https://img.shields.io/badge/iOS-v1.2.2-3366cc)](https://github.com/xmz28/CarWithin/releases/tag/v1.2.2) [![Android 1.2.1](https://img.shields.io/badge/Android-v1.2.1-278461)](https://github.com/xmz28/CarWithin/releases/tag/android-v1.2.1) [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-7357ac)](LICENSE)
+[![Platform: iOS 16.0+](https://img.shields.io/badge/iOS-16.0%2B-blue)](#下载与安装) [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3d9966)](#下载与安装) [![Status: released](https://img.shields.io/badge/status-released-brightgreen)](#快速开始) [![iOS 1.2.2](https://img.shields.io/badge/iOS-v1.2.2-3366cc)](https://github.com/zhangguirong/CarWithinDash/releases/tag/v1.2.2) [![Android 1.2.1](https://img.shields.io/badge/Android-v1.2.1-278461)](https://github.com/zhangguirong/CarWithinDash/releases/tag/android-v1.2.1) [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-7357ac)](LICENSE)
 
 **CarWithin 让你在手机上使用车载导航和音乐，也能把画面投到兼容的仪表。** iPhone 可直接运行 CarPlay，还能投到浏览器和无线 CarLife 车机。Android 可接收本机 CarLife 画面，支持触控回传和 Wi-Fi Direct 仪表投屏。
 
@@ -10,12 +10,12 @@
 
 | 平台 | 安装包 | 版本说明 | 源码 |
 | --- | --- | --- | --- |
-| iOS / iPadOS 16+ | [IPA](https://github.com/xmz28/CarWithin/releases/download/v1.2.2/CarWithin-1.2.2-unsigned.ipa) | [1.2.2 (30)](https://github.com/xmz28/CarWithin/releases/tag/v1.2.2) | [tar.gz](https://github.com/xmz28/CarWithin/releases/download/v1.2.2/CarWithin-1.2.2-source.tar.gz) |
-| Android 8+ | [APK](https://github.com/xmz28/CarWithin/releases/download/android-v1.2.1/CarWithin-Android-1.2.1.apk) | [1.2.1 (13)](https://github.com/xmz28/CarWithin/releases/tag/android-v1.2.1) | [ZIP](https://github.com/xmz28/CarWithin/releases/download/android-v1.2.1/CarWithin-Android-1.2.1-source.zip) |
+| iOS / iPadOS 16+ | [IPA](https://github.com/zhangguirong/CarWithinDash/releases/download/v1.2.2/CarWithin-1.2.2-unsigned.ipa) | [1.2.2 (30)](https://github.com/zhangguirong/CarWithinDash/releases/tag/v1.2.2) | [tar.gz](https://github.com/zhangguirong/CarWithinDash/releases/download/v1.2.2/CarWithin-1.2.2-source.tar.gz) |
+| Android 8+ | [APK](https://github.com/zhangguirong/CarWithinDash/releases/download/android-v1.2.1/CarWithin-Android-1.2.1.apk) | [1.2.1 (13)](https://github.com/zhangguirong/CarWithinDash/releases/tag/android-v1.2.1) | [ZIP](https://github.com/zhangguirong/CarWithinDash/releases/download/android-v1.2.1/CarWithin-Android-1.2.1-source.zip) |
 
 **iOS** 需自行签名，覆盖安装请沿用原 Bundle ID 和兼容签名。**Android** 需兼容的车联组件，如小米 CarWith 或百度 CarLife+。
 
-[官网下载](https://www.carwithin.top/#download) · [夸克网盘备用下载（Android APK / iOS IPA）](https://pan.quark.cn/s/4672153beb39) · [全部版本](https://github.com/xmz28/CarWithin/releases)
+[官网下载](https://www.carwithin.top/#download) · [夸克网盘备用下载（Android APK / iOS IPA）](https://pan.quark.cn/s/4672153beb39) · [全部版本](https://github.com/zhangguirong/CarWithinDash/releases)
 
 <details>
 <summary>安装、覆盖升级与版本变化</summary>
@@ -31,7 +31,7 @@
 
 **Android 1.2.1** 支持导入车型预设、相机扫码、复制与导出日志，新增无极 250RR 和台铃 7 寸实验档。
 
-[![Release](https://img.shields.io/github/v/release/xmz28/CarWithin?label=release)](https://github.com/xmz28/CarWithin/releases/latest)
+[![Release](https://img.shields.io/github/v/release/zhangguirong/CarWithinDash?label=release)](https://github.com/zhangguirong/CarWithinDash/releases/latest)
 
 **iOS 1.2.2**
 
@@ -175,7 +175,7 @@ iPhone 和接收设备连同一 Wi-Fi。在「当前输出」选择浏览器，�
 
 ## 常见问题与检查更新
 
-[按现象排障](https://www.carwithin.top/#troubleshoot) · [提交问题](https://github.com/xmz28/CarWithin/issues)
+[按现象排障](https://www.carwithin.top/#troubleshoot) · [提交问题](https://github.com/zhangguirong/CarWithinDash/issues)
 
 <details>
 <summary>一直停在「正在连接 CarPlay」</summary>
@@ -215,7 +215,7 @@ iPhone 和接收设备连同一 Wi-Fi。在「当前输出」选择浏览器，�
 <details>
 <summary>检查更新与反馈问题</summary>
 
-「设置 → 关于 → 检查更新」支持查看更新、下载校验 IPA 并通过系统分享交给签名工具覆盖安装（App 前台空闲每 24 小时自动检查，CarPlay 运行期间自动延后）。反馈可通过「设置 → 反馈与建议」填写[问卷星问卷](https://v.wjx.cn/vm/e5IX6eZ.aspx)或提交 [GitHub Issues](https://github.com/xmz28/CarWithin/issues)，请附设备型号、系统版本、输出方式与「诊断与实验 → 日志」相关片段（提交前自行遮挡无关个人信息）。
+「设置 → 关于 → 检查更新」支持查看更新、下载校验 IPA 并通过系统分享交给签名工具覆盖安装（App 前台空闲每 24 小时自动检查，CarPlay 运行期间自动延后）。反馈可通过「设置 → 反馈与建议」填写[问卷星问卷](https://v.wjx.cn/vm/e5IX6eZ.aspx)或提交 [GitHub Issues](https://github.com/zhangguirong/CarWithinDash/issues)，请附设备型号、系统版本、输出方式与「诊断与实验 → 日志」相关片段（提交前自行遮挡无关个人信息）。
 
 </details>
 
@@ -260,7 +260,7 @@ CarWithin 最初是我出于兴趣做的小工具。感谢大家分享自己的�
 | 支付宝收款码 | 微信赞赏码 | 抖音关注码 |
 | :---: | :---: | :---: |
 | <img src="docs/support/alipay.png" alt="支付宝收款码" width="200"> | <img src="docs/support/wechat.png" alt="微信赞赏码" width="200"> | <img src="docs/support/douyin.png" alt="抖音关注码" width="200"> |
-| [打开支付宝链接](https://qr.alipay.com/fkx16608y1puemmltuocze0) | [查看微信赞赏码大图](docs/support/wechat.png) | [关注作者（抖音）](https://v.douyin.com/x64M2NbYj0A/) |
+| [打开支付宝链接](https://qr.alipay.com/fkx17592wjeisgsesyjxlfe) | [查看微信赞赏码大图](docs/support/wechat.png) | [关注作者（抖音）](https://www.douyin.com/user/MS4wLjABAAAAIXBWNmEamA6K3v_eVAd4YpEQLUzwePTK2xFnhGfSc14) |
 
 赞赏完全自愿，下载、使用和更新照常。点个 Star、分享项目或反馈问题，也都是支持。
 

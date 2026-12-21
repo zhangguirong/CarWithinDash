@@ -680,7 +680,8 @@ class MainActivity : ComponentActivity() {
                             Page.HOME -> Unit
                             Page.SETTINGS -> NavigationButton(Icons.Outlined.Check, "完成",
                                 Modifier.align(Alignment.CenterEnd), primary = true, onClick = ::back)
-                            Page.COFFEE, Page.THANKS -> NavigationButton(Icons.Outlined.Info, "名单说明",
+                            // fork 侧定制：咖啡页名单已隐藏，「名单说明」仅在原赞赏页出现。
+                            Page.THANKS -> NavigationButton(Icons.Outlined.Info, "名单说明",
                                 Modifier.align(Alignment.CenterEnd)) { page = Page.SUPPORT_INFO }
                             else -> Unit
                         }
@@ -907,7 +908,8 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     Group("支持") {
-                                        Setting(Icons.Outlined.FavoriteBorder, Red, "关注作者", "抖音", external = true) { open("https://v.douyin.com/x64M2NbYj0A/") }
+                                        // fork 侧定制：作者本人的抖音主页（由短链 v.douyin.com/Xqq0I6fh0fY 解析出 sec_uid，永久有效）。合并上游时保留 fork 侧取值。
+                                        Setting(Icons.Outlined.FavoriteBorder, Red, "关注作者", "抖音", external = true) { open("https://www.douyin.com/user/MS4wLjABAAAAIXBWNmEamA6K3v_eVAd4YpEQLUzwePTK2xFnhGfSc14") }
                                         Rule()
                                         Setting(ImageVector.vectorResource(R.drawable.ic_support_coffee), Orange, "请我喝杯咖啡", "支付宝") {
                                             supportRoot = Page.COFFEE
@@ -917,10 +919,7 @@ class MainActivity : ComponentActivity() {
                                         Rule()
                                         Setting(Icons.Outlined.Build, Indigo, "诊断与实验") { page = Page.DIAGNOSTICS }
                                         Rule()
-                                        Setting(Icons.Outlined.Share, Indigo, "反馈与建议", "车型实测问卷", external = true) {
-                                            open("https://v.wjx.cn/vm/e5IX6eZ.aspx")
-                                        }
-                                        Rule()
+                                        // fork 侧定制：屏蔽「反馈与建议」（上游问卷）。合并上游时保留 fork 侧取值。
                                         Setting(Icons.Outlined.Info, Blue, "关于", BuildConfig.VERSION_NAME) { page = Page.ABOUT }
                                     }
                                 }
@@ -948,13 +947,8 @@ class MainActivity : ComponentActivity() {
                                                 enabled = !checking, chevron = false) { check(true) }
                                             Rule()
                                             Setting(Icons.Outlined.DateRange, Purple, "版本记录", chevron = false) { page = Page.HISTORY }
-                                            Rule()
-                                            Setting(Icons.Outlined.FavoriteBorder, Orange, "赞赏与支持") {
-                                                supportRoot = Page.THANKS
-                                                coffeeFromSettings = false
-                                                page = Page.THANKS
-                                            }
-                                        }
+                                        // fork 侧定制：屏蔽「赞赏与支持」（上游赞赏页对本仓库用户无意义）。合并上游时保留 fork 侧取值。
+                                    }
                                         Text("Copyright © 2026 xmz28", Modifier.padding(horizontal = 18.dp),
                                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         TextButton(onClick = {

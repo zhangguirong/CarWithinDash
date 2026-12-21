@@ -19,8 +19,8 @@ final class UpdateStub: URLProtocol {
 @main
 struct UpdateSmoke {
     static func main() async throws {
-        let base = "https://github.com/xmz28/CarWithin/releases/download/v1.0.1/"
-        let api = "https://api.github.com/repos/xmz28/CarWithin/releases/latest"
+        let base = "https://github.com/zhangguirong/CarWithinDash/releases/download/v1.0.1/"
+        let api = "https://api.github.com/repos/zhangguirong/CarWithinDash/releases/latest"
         let checksum = String(repeating: "a", count: 64)
         var manifest: [String: Any] = ["schemaVersion": 1, "product": "CarWithin", "platform": "ios",
             "version": "1.0.1", "build": 13, "minimumOSVersion": "16.4", "releaseTag": "v1.0.1",
@@ -88,6 +88,30 @@ struct UpdateSmoke {
         try publish()
         do { _ = try await service.latest(); fatalError("Missing manifest accepted") }
         catch ReleaseError.missingMetadata {}
+
+        // Static-manifest fallback: API failure falls back to the main-branch manifest, same schema.
+        manifest["size"] = 100
+        release["assets"] = [["id": 2, "name": "CarWithin.ipa", "size": 100, "browser_download_url": base + "CarWithin.ipa"],
+                             ["id": 3, "name": "ios-update.json", "size": 800, "browser_download_url": base + "ios-update.json"]]
+        try publish()
+        UpdateStub.responses[api] = (500, Data())
+        let staticURL = "https://cdn.jsdelivr.net/gh/\(AppRelease.repoSlug)@main/updates/ios-update.json"
+        UpdateStub.responses[staticURL] = (200, try JSONSerialization.data(withJSONObject: manifest))
+        let fallback = try await service.latest()
+        assert(fallback.update?.build == 13 && fallback.body.isEmpty, "Static manifest fallback works")
+
+        // Download candidates: canonical first, then mirror prefixes; custom https prefixes override defaults.
+        let mirrorSuite = "CarWithin.UpdateSmoke.Mirror." + UUID().uuidString
+        let mirrorDefaults = UserDefaults(suiteName: mirrorSuite)!
+        defer { mirrorDefaults.removePersistentDomain(forName: mirrorSuite) }
+        let canonical = URL(string: "https://github.com/\(AppRelease.repoSlug)/releases/download/v1.0.1/CarWithin.ipa")!
+        let defaultCandidates = AppReleaseService.downloadCandidates(for: canonical, defaults: mirrorDefaults)
+        assert(defaultCandidates.first == canonical && defaultCandidates.count == 3, "Canonical URL stays first")
+        mirrorDefaults.set("https://mirror.example/, not-a-scheme", forKey: "releaseMirrorPrefixes")
+        let customCandidates = AppReleaseService.downloadCandidates(for: canonical, defaults: mirrorDefaults)
+        assert(customCandidates == [canonical, URL(string: "https://mirror.example/" + canonical.absoluteString)!],
+               "Custom mirror prefixes override defaults and reject non-https entries")
         print("JSON discovery, strict validation, build-only ordering, ignore and fetch-count checks passed")
+        print("Static-manifest fallback and mirror download candidates passed")
     }
 }

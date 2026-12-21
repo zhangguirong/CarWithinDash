@@ -1,8 +1,8 @@
 ![CarWithin · iOS / Android](docs/images/carwithin-banner.webp)
 
-**English** · [简体中文](README.md) · [Website](https://www.carwithin.top/) · [Download](#download-and-install) · [Check compatibility](#dashboard-compatibility) · [Quick start](#quick-start) · [Report an issue](https://github.com/xmz28/CarWithin/issues)
+**English** · [简体中文](README.md) · [Website](https://www.carwithin.top/) · [Download](#download-and-install) · [Check compatibility](#dashboard-compatibility) · [Quick start](#quick-start) · [Report an issue](https://github.com/zhangguirong/CarWithinDash/issues)
 
-[![Platform: iOS 16.0+](https://img.shields.io/badge/iOS-16.0%2B-blue)](#download-and-install) [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3d9966)](#download-and-install) [![Status: released](https://img.shields.io/badge/status-released-brightgreen)](#quick-start) [![iOS 1.2.2](https://img.shields.io/badge/iOS-v1.2.2-3366cc)](https://github.com/xmz28/CarWithin/releases/tag/v1.2.2) [![Android 1.2.1](https://img.shields.io/badge/Android-v1.2.1-278461)](https://github.com/xmz28/CarWithin/releases/tag/android-v1.2.1) [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-7357ac)](LICENSE)
+[![Platform: iOS 16.0+](https://img.shields.io/badge/iOS-16.0%2B-blue)](#download-and-install) [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3d9966)](#download-and-install) [![Status: released](https://img.shields.io/badge/status-released-brightgreen)](#quick-start) [![iOS 1.2.2](https://img.shields.io/badge/iOS-v1.2.2-3366cc)](https://github.com/zhangguirong/CarWithinDash/releases/tag/v1.2.2) [![Android 1.2.1](https://img.shields.io/badge/Android-v1.2.1-278461)](https://github.com/zhangguirong/CarWithinDash/releases/tag/android-v1.2.1) [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-7357ac)](LICENSE)
 
 **CarWithin brings navigation and music to your phone or a compatible dashboard.** Run CarPlay on your iPhone, in a browser or on a wireless CarLife head unit. Android receives CarLife on the same phone and supports touch input and Wi-Fi Direct dashboard streaming.
 
@@ -10,12 +10,12 @@
 
 | Platform | Package | Release notes | Source |
 | --- | --- | --- | --- |
-| iOS / iPadOS 16+ | [IPA](https://github.com/xmz28/CarWithin/releases/download/v1.2.2/CarWithin-1.2.2-unsigned.ipa) | [1.2.2 (30)](https://github.com/xmz28/CarWithin/releases/tag/v1.2.2) | [tar.gz](https://github.com/xmz28/CarWithin/releases/download/v1.2.2/CarWithin-1.2.2-source.tar.gz) |
-| Android 8+ | [APK](https://github.com/xmz28/CarWithin/releases/download/android-v1.2.1/CarWithin-Android-1.2.1.apk) | [1.2.1 (13)](https://github.com/xmz28/CarWithin/releases/tag/android-v1.2.1) | [ZIP](https://github.com/xmz28/CarWithin/releases/download/android-v1.2.1/CarWithin-Android-1.2.1-source.zip) |
+| iOS / iPadOS 16+ | [IPA](https://github.com/zhangguirong/CarWithinDash/releases/download/v1.2.2/CarWithin-1.2.2-unsigned.ipa) | [1.2.2 (30)](https://github.com/zhangguirong/CarWithinDash/releases/tag/v1.2.2) | [tar.gz](https://github.com/zhangguirong/CarWithinDash/releases/download/v1.2.2/CarWithin-1.2.2-source.tar.gz) |
+| Android 8+ | [APK](https://github.com/zhangguirong/CarWithinDash/releases/download/android-v1.2.1/CarWithin-Android-1.2.1.apk) | [1.2.1 (13)](https://github.com/zhangguirong/CarWithinDash/releases/tag/android-v1.2.1) | [ZIP](https://github.com/zhangguirong/CarWithinDash/releases/download/android-v1.2.1/CarWithin-Android-1.2.1-source.zip) |
 
 **iOS** requires signing. Reuse your bundle ID and compatible signing credentials for upgrades. **Android** needs a compatible provider such as Xiaomi CarWith or Baidu CarLife+.
 
-[Download page](https://www.carwithin.top/#download) · [Quark backup download (Android APK / iOS IPA)](https://pan.quark.cn/s/4672153beb39) · [All releases](https://github.com/xmz28/CarWithin/releases)
+[Download page](https://www.carwithin.top/#download) · [Quark backup download (Android APK / iOS IPA)](https://pan.quark.cn/s/4672153beb39) · [All releases](https://github.com/zhangguirong/CarWithinDash/releases)
 
 <details>
 <summary>Installation, upgrades and changes</summary>
@@ -31,7 +31,7 @@
 
 **Android 1.2.1** adds vehicle preset import, camera scanning, log export and experimental Voge 250RR and Tailing 7-inch support.
 
-[![Release](https://img.shields.io/github/v/release/xmz28/CarWithin?label=release)](https://github.com/xmz28/CarWithin/releases/latest)
+[![Release](https://img.shields.io/github/v/release/zhangguirong/CarWithinDash?label=release)](https://github.com/zhangguirong/CarWithinDash/releases/latest)
 
 **iOS 1.2.2**
 
@@ -175,7 +175,7 @@ Connect the iPhone and receiver to the same Wi-Fi. Select Browser, enable the LA
 
 ## Troubleshooting and updates
 
-[Troubleshooting (Chinese)](https://www.carwithin.top/#troubleshoot) · [Report an issue](https://github.com/xmz28/CarWithin/issues)
+[Troubleshooting (Chinese)](https://www.carwithin.top/#troubleshoot) · [Report an issue](https://github.com/zhangguirong/CarWithinDash/issues)
 
 <details>
 <summary>Stuck on Connecting CarPlay</summary>
@@ -215,7 +215,7 @@ A local port is occupied. Stop CarWithin, quit Ninebot navigation casting and ot
 <details>
 <summary>Updates & bug reports</summary>
 
-Check for updates under **Settings → About → Check for updates** (verifies downloaded IPAs and opens the share sheet for your signing tool; auto-checks every 24h while idle). Submit feedback via the [survey](https://v.wjx.cn/vm/e5IX6eZ.aspx) or [GitHub Issues](https://github.com/xmz28/CarWithin/issues) with device models, OS versions, output settings, and redacted snippets from **Diagnostics & Experiments → Logs**.
+Check for updates under **Settings → About → Check for updates** (verifies downloaded IPAs and opens the share sheet for your signing tool; auto-checks every 24h while idle). Submit feedback via the [survey](https://v.wjx.cn/vm/e5IX6eZ.aspx) or [GitHub Issues](https://github.com/zhangguirong/CarWithinDash/issues) with device models, OS versions, output settings, and redacted snippets from **Diagnostics & Experiments → Logs**.
 
 </details>
 
@@ -258,7 +258,7 @@ CarWithin started as a small side project. Thank you to everyone who shared thei
 | Alipay QR code | WeChat appreciation code | Douyin QR code |
 | :---: | :---: | :---: |
 | <img src="docs/support/alipay.png" alt="Alipay QR code" width="200"> | <img src="docs/support/wechat.png" alt="WeChat appreciation code" width="200"> | <img src="docs/support/douyin.png" alt="Douyin QR code" width="200"> |
-| [Open the Alipay link](https://qr.alipay.com/fkx16608y1puemmltuocze0) | [View the full-size WeChat code](docs/support/wechat.png) | [Follow on Douyin](https://v.douyin.com/x64M2NbYj0A/) |
+| [Open the Alipay link](https://qr.alipay.com/fkx17592wjeisgsesyjxlfe) | [View the full-size WeChat code](docs/support/wechat.png) | [Follow on Douyin](https://www.douyin.com/user/MS4wLjABAAAAIXBWNmEamA6K3v_eVAd4YpEQLUzwePTK2xFnhGfSc14) |
 
 Contributions are entirely optional. Downloads, features, and updates are available to everyone. Starring the project, sharing it, and reporting issues are also ways to help.
 

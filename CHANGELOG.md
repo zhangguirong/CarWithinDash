@@ -2,7 +2,16 @@
 
 [English](CHANGELOG.en.md) · **简体中文** · [返回项目首页](README.md)
 
-完整安装包、校验文件与各版详细发布附件请见 [GitHub Releases](https://github.com/xmz28/CarWithin/releases)。
+完整安装包、校验文件与各版详细发布附件请见 [GitHub Releases](https://github.com/zhangguirong/CarWithinDash/releases)。
+
+## Fork v1.2.2（iOS 31 / Android 14）
+
+- 更新检查与下载走 fork 仓库（zhangguirong/CarWithinDash），build 只增不降，跟随上游版本策略。
+- 下载源多级镜像回退：jsDelivr CDN → GitHub raw → gh-proxy → GitHub Pages，直连超时自动换源。
+- 官方车型库加载源同序优化（jsDelivr 优先），JSON 超时 15s→8s、图片 20s→12s。
+- 新增发版流水线文档与 Android 清单生成工具（Tools/make_android_update.py）。
+- 支持页定制：屏蔽「赞赏与支持」「反馈与建议」与支持者名单，收款码与「关注作者」抖音改为本仓库维护者。
+- 车型库新增三阳 26 款巡弋 250/400、飞度 5 小提琴（TFT 仪表车型）。
 
 ## 1.2.2 更新
 

@@ -53,7 +53,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 private const val EMAIL = "hl8380@qq.com"
-private const val ALIPAY_URL = "https://qr.alipay.com/fkx16608y1puemmltuocze0"
+// fork 侧定制：作者本人的支付宝收款码（从收款码图片解码所得）。合并上游时保留 fork 侧取值。
+private const val ALIPAY_URL = "https://qr.alipay.com/fkx17592wjeisgsesyjxlfe"
 private const val SHARED_DIRECTORY = "作者旗下多个项目共用这份赞赏名单，感谢大家对开发与维护的支持。"
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -205,6 +206,8 @@ internal fun SupportContent(
                 }
             }
 
+            // fork 侧定制：咖啡页屏蔽支持者名单（名单仅保留在原赞赏页逻辑里）。合并上游时保留 fork 侧取值。
+            if (!coffee) {
             Group("感谢赞赏支持", titleStyle = MaterialTheme.typography.titleMedium) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val current = directory
@@ -229,6 +232,7 @@ internal fun SupportContent(
                 }
             }
             SupportFooter(SHARED_DIRECTORY)
+            }
             if (!coffee) {
                 Group {
                     SupportDescription("联系作者", EMAIL, Modifier.clickable(role = Role.Button) { contact = true })

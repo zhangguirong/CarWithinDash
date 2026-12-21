@@ -3,7 +3,8 @@ import Photos
 
 enum DeveloperSupport {
     static let email = "hl8380@qq.com"
-    static let alipay = URL(string: "https://qr.alipay.com/fkx16608y1puemmltuocze0")!
+    // fork 侧定制：作者本人的支付宝收款码（从收款码图片解码所得）。合并上游时保留 fork 侧取值。
+    static let alipay = URL(string: "https://qr.alipay.com/fkx17592wjeisgsesyjxlfe")!
 
     static func groups(in directory: SupporterDirectory?) -> [(tier: Int, people: [SupporterDirectory.Supporter])] {
         guard let directory else { return [] }
@@ -386,13 +387,11 @@ final class SupportInformationViewController: UITableViewController {
     }
 }
 
-/// Offline payment cards and the same compact list used by the About page.
+/// Offline payment cards only; the supporter list lives in the About page.
 final class DeveloperSupportViewController: UITableViewController {
     private var savingQRCode = false
     private let openAlipayOnEntry: Bool
     private static let didAutoOpenAlipayKey = "DeveloperSupport.didAutoOpenAlipay"
-    private let store = SupporterDirectoryStore()
-    private var refreshTask: Task<Void, Never>?
 
     init(openAlipayOnEntry: Bool = true) {
         self.openAlipayOnEntry = openAlipayOnEntry
@@ -400,20 +399,12 @@ final class DeveloperSupportViewController: UITableViewController {
         title = CWL("请我喝杯咖啡")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-    deinit { refreshTask?.cancel() }
     override func viewDidLoad() {
         super.viewDidLoad()
         navigationItem.largeTitleDisplayMode = .never
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 180
-        navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "info.circle"), style: .plain,
-            target: self, action: #selector(showInformation))
-        navigationItem.rightBarButtonItem?.accessibilityLabel = CWL("名单说明")
-        refreshTask = Task { [weak self] in
-            guard let self else { return }
-            if await store.refresh() { tableView.reloadData() }
-            refreshTask = nil
-        }
+        // fork 侧定制：名单已移除，「名单说明」按钮与名单刷新任务一并去掉。
     }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -423,15 +414,9 @@ final class DeveloperSupportViewController: UITableViewController {
             openAlipay()
         }
     }
-    @objc private func showInformation() { navigationController?.pushViewController(SupportInformationViewController(), animated: true) }
-    override func numberOfSections(in tableView: UITableView) -> Int { 3 }
+    // fork 侧定制：屏蔽支持者名单（原 3 段：说明/收款码/名单 → 2 段）。合并上游时保留 fork 侧取值。
+    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { 1 }
-    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        section == 2 ? CWL("感谢赞赏支持") : nil
-    }
-    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        section == 2 ? CWL("作者旗下多个项目共用这份赞赏名单，感谢大家对开发与维护的支持。") : nil
-    }
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory ||
@@ -456,7 +441,10 @@ final class DeveloperSupportViewController: UITableViewController {
             cards.axis = .horizontal; cards.spacing = 12; cards.distribution = .fillEqually
             custom = cards
             cell.backgroundColor = .clear
-        } else { custom = DeveloperSupport.namesView(DeveloperSupport.groups(in: store.directory)) }
+        } else {
+            // fork 侧定制：名单段已移除，此分支不再可达，返回空视图兜底。
+            custom = UIView()
+        }
         custom.translatesAutoresizingMaskIntoConstraints = false
         cell.contentView.addSubview(custom)
         let inset: CGFloat = indexPath.section == 1 ? 0 : 20

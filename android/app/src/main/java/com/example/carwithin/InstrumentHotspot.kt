@@ -30,8 +30,11 @@ internal fun hotspotIdentity(ssid: String?, bssid: String?, gateway: String): St
 
 internal fun InstrumentModel.acceptsHotspot(ssid: String?, gateway: String, requested: String?): Boolean =
     supportsAp && (!usesNamedAp || matches(ssid)) && gateway.isNotBlank() &&
-        (if (usesManualGateway) !requested.isNullOrBlank() && gateway == requested
-         else apGateway == null || gateway == apGateway)
+        // 三阳 26 款 Yunmo 车机不同批次子网不同（巡弋 400 实测 192.168.4.1，飞度 5 实测 10.7.63.x），
+        // 网关一律以当前热点的实际默认路由为准，不做固定值校验。
+        (isSymYunmo ||
+         (if (usesManualGateway) !requested.isNullOrBlank() && gateway == requested
+          else apGateway == null || gateway == apGateway))
 
 // A local-only instrument network need not advertise a default route.
 internal fun instrumentEndpoint(

@@ -76,7 +76,8 @@ data class CatalogSelection(
 
 /**
  * 远程车型库：读取 CarWithinDash 仓库 `docs/catalog`，按
- * raw.githubusercontent → jsDelivr → GitHub Pages 顺序回退。
+ * jsDelivr → raw.githubusercontent → gh-proxy 镜像 → GitHub Pages 顺序回退（合并上游时保留
+ * fork 侧取值：国内 raw 直连经常超时，jsDelivr 最快放首位；Pages 作第四级兜底）。
  * 文本快照缓存 6 小时，图片按需下载并缓存到 cacheDir。
  */
 object VehicleCatalogService {
@@ -88,8 +89,9 @@ object VehicleCatalogService {
     private const val MAX_IMAGE_BYTES = 8 * 1024 * 1024
     private const val CACHE_TTL_MS = 6 * 3600 * 1000L
     private val defaultBaseUrls = listOf(
-        "https://raw.githubusercontent.com/zhangguirong/CarWithinDash/main/docs/catalog/",
         "https://cdn.jsdelivr.net/gh/zhangguirong/CarWithinDash@main/docs/catalog/",
+        "https://raw.githubusercontent.com/zhangguirong/CarWithinDash/main/docs/catalog/",
+        "https://gh-proxy.com/https://raw.githubusercontent.com/zhangguirong/CarWithinDash/main/docs/catalog/",
         "https://zhangguirong.github.io/CarWithinDash/catalog/",
     )
 
@@ -146,7 +148,7 @@ object VehicleCatalogService {
         var lastError: Exception? = null
         for (base in baseUrls(context)) {
             try {
-                val manifestJson = JSONObject(String(fetchBytes(context, base + "manifest.json", 15_000, MAX_JSON_BYTES), Charsets.UTF_8))
+                val manifestJson = JSONObject(String(fetchBytes(context, base + "manifest.json", 8_000, MAX_JSON_BYTES), Charsets.UTF_8))
                 val schemaVersion = manifestJson.optInt("schemaVersion", -1)
                 if (schemaVersion != 1) throw CatalogException("车型库数据版本不兼容")
                 val updatedAt = manifestJson.optString("updatedAt", "")
@@ -158,7 +160,7 @@ object VehicleCatalogService {
                     val name = ref.optString("name", "")
                     val path = ref.optString("models", "")
                     if (id.isBlank() || path.isBlank()) continue
-                    val brandJson = JSONObject(String(fetchBytes(context, base + path, 15_000, MAX_JSON_BYTES), Charsets.UTF_8))
+                    val brandJson = JSONObject(String(fetchBytes(context, base + path, 8_000, MAX_JSON_BYTES), Charsets.UTF_8))
                     brands += CatalogBrand(id, name, parseModels(brandJson.optJSONArray("models")))
                 }
                 val snapshot = CatalogSnapshot(updatedAt, brands)
@@ -183,7 +185,7 @@ object VehicleCatalogService {
         cachedImage(context, relativePath)?.let { return it }
         for (base in baseUrls(context)) {
             try {
-                val bytes = fetchBytes(context, base + relativePath, 20_000, MAX_IMAGE_BYTES)
+                val bytes = fetchBytes(context, base + relativePath, 12_000, MAX_IMAGE_BYTES)
                 val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: continue
                 val file = imageFile(context, relativePath)
                 val tmp = File(file.parentFile, file.name + ".tmp")

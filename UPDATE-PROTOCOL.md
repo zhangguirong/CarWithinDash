@@ -1,10 +1,28 @@
 # CarWithin iOS 更新协议
 
+> **本仓库发布通道（fork，2026-12-21 起）**：检查更新与安装包下载均指向 `zhangguirong/CarWithinDash` 的 GitHub Releases（iOS 见 `App/AppReleaseService.swift` 的 `repoSlug`，Android 见 `AndroidUpdates.kt` 的 `REPO`，冒烟 stub 见 `Tools/UpdateSmoke.swift`）。合并上游 `xmz28/CarWithin` 时：上述三处与本节保留 fork 侧取值，上游其余改动正常接受；`repoSlug`/`REPO` 若出现冲突，以 fork 侧为准。
+>
+> 版本与构建号跟随上游发布节奏：不在上游之外单独递增版本。上游发新 Release（更高 build）→ 合并进本仓库 → 在本仓库发布对应版本（build 与上游一致或跟随 `App/Info.plist` / `android/app/build.gradle` 当前值）。基线为上游公开版 iOS 1.2.2（30）、Android 1.2.1（13）。**仅代码小修复时版本号不变、构建号 +1**（如 `1.2.2 (31)`）——构建号是客户端唯一的比较键，相同构建号重传新代码对已装用户不可见；远程数据（车型库、车型预设）与文档不需要发版。构建号永不回退；修复版之后合并上游时继续取较大值。从上游公开版切换到本通道的设备，需等待本仓库 Release 的 build 大于上游 latest 才会收到更新提示。
+
+## 国内镜像与静态清单（2026-12-21）
+
+国内直连 GitHub 时好时坏，客户端按层回退；**内容校验（大小 + SHA-256 + 包名/签名）与下载来源无关**，镜像被篡改会被校验拦下：
+
+| 层 | 顺序 | 实现 |
+| --- | --- | --- |
+| 更新发现（iOS） | Releases API → jsDelivr 静态清单 → raw 静态清单 | `AppReleaseService.latest()` 回退 `staticLatest()` |
+| 更新发现（Android） | Releases API → jsDelivr / raw 静态清单 | `AndroidUpdates.inspect()` 回退 `staticUpdate()` |
+| 清单/附件读取（Android） | 直连 → `gh-proxy.com` → `gh-proxy.net` | `AndroidUpdates.read()`，API 域名不加前缀 |
+| IPA 下载（iOS） | 直连 → 镜像前缀依次尝试 | `ReleaseDownload` 多候选，前缀可用 UserDefaults `releaseMirrorPrefixes`（逗号分隔，仅 https）覆盖默认列表 |
+| APK 下载（Android） | 直连 → 镜像前缀依次尝试 | `AndroidUpdateInstaller.download` |
+
+静态清单是仓库 main 分支上的 `updates/ios-update.json` 与 `updates/android-update.json`，与对应 Release 附件内容相同（同 schema）；它们只提供最新版本（历史记录仍走 Releases API）。**发布流程新增一步**：附件上传 Release 后，把同一份 JSON 提交进仓库 `updates/` 目录（生成方式见 `updates/README.md`）。客户端无法区分镜像与直链的可用性差异时按顺序尝试，全部失败才报错；默认镜像列表是公共免费服务，可能限速或失效，必要时更新客户端常量或让用户设置覆盖值。
+
 本协议于开发版 1.0.1（12）接入，已随正式版 1.0.1（13）发布，并提供配套 ios-update.json。日常开发保持应用版本号和构建号不变。准备正式发布时，未指定版本则末位版本号与构建号各加 1；用户指定版本号时按要求设置，构建号仍保持全局递增。先更新本地 `App/Info.plist`，再从同一份源码打包并生成清单。同一轮发布重打包或重试上传不重复递增；已公开的版本不覆盖、不回退。详细规则见 [AGENTS.md](AGENTS.md)。
 
 ## 发现与比较
 
-读取 `https://api.github.com/repos/xmz28/CarWithin/releases/latest`，再下载该正式发布中的 `ios-update.json`。每次实际检查都会读取 JSON，即使本机已是最新版。自动检查沿用前台空闲、成功后间隔 24 小时、失败 15 分钟后再试的策略。
+读取 `https://api.github.com/repos/zhangguirong/CarWithinDash/releases/latest`，再下载该正式发布中的 `ios-update.json`。每次实际检查都会读取 JSON，即使本机已是最新版。自动检查沿用前台空闲、成功后间隔 24 小时、失败 15 分钟后再试的策略。
 
 只比较 JSON 的整数 `build` 与本机 `CFBundleVersion`；远端更大才自动提示。`version` 用于展示，并须与 Release 的数字标签一致。忽略按构建号记录。所有公开构建号必须全局递增，不重复、不归零；旧分支补发也必须由发布者确认不会把用户引向更旧的产品版本。
 

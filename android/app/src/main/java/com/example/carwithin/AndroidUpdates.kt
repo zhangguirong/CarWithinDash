@@ -10,14 +10,22 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
 internal object AndroidUpdates {
-    const val REPO = "https://github.com/xmz28/CarWithin"
-    private const val API = "https://api.github.com/repos/xmz28/CarWithin/releases"
+    // 本仓库发布通道（fork）：合并上游时保留 fork 侧取值，其余 URL 均由此派生。
+    const val REPO = "https://github.com/zhangguirong/CarWithinDash"
+    private const val API = "https://api.github.com/repos/zhangguirong/CarWithinDash/releases"
     private const val MANIFEST = "update.json"
     private const val DAY = 24 * 60 * 60 * 1000L
     private val safeTag = Regex("(?:android-)?v[0-9]+(?:\\.[0-9]+){1,2}")
     private val safeVersion = Regex("[0-9]+(?:\\.[0-9]+){1,2}")
     private val safeApk = Regex("[a-zA-Z0-9._-]+\\.apk")
     private val digest = Regex("[a-fA-F0-9]{64}")
+
+    // 国内网络下 GitHub 直连不稳定：下载与清单读取失败时依次尝试镜像前缀（只换请求前缀，SHA-256 校验不变）。
+    // API（api.github.com）不走镜像，发现失败时回退仓库 main 分支静态清单（见 inspect）。
+    internal val MIRROR_PREFIXES = listOf("https://gh-proxy.com/", "https://gh-proxy.net/")
+
+    internal fun downloadCandidates(address: String): List<String> =
+        listOf(address) + MIRROR_PREFIXES.map { it + address }
 
     data class Release(
         val tag: String, val name: String, val notes: String, val published: String,
@@ -81,7 +89,46 @@ internal object AndroidUpdates {
     }
 
     suspend fun inspect(): Update? = withContext(Dispatchers.IO) {
-        inspectWith(::read)
+        try {
+            inspectWith(::read)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            staticUpdate() ?: throw failure
+        }
+    }
+
+    // GitHub API 不可达时的发现回退：仓库 main 分支静态清单，与 Release 附件 update.json 同 schema。
+    // 静态清单无法列出历史发布，只提供最新版本；APK 最终校验（SHA-256 / 包名 / 签名）不变。
+    private fun staticUpdate(): Update? {
+        val slug = REPO.removePrefix("https://github.com/")
+        val bases = listOf(
+            "https://cdn.jsdelivr.net/gh/$slug@main/updates/android-update.json",
+            "https://raw.githubusercontent.com/$slug/main/updates/android-update.json",
+        )
+        for (base in bases) {
+            try {
+                val json = JSONObject(read(base, 131_072))
+                val version = json.getString("versionName")
+                val build = json.getInt("versionCode")
+                val minSdk = json.optInt("minSdk", 26)
+                val apk = json.getString("apkName")
+                val sha256 = json.getString("sha256")
+                val tag = json.getString("releaseTag")
+                val notes = json.optString("notes")
+                val size = json.optLong("size", 0L)
+                check(safeTag.matches(tag) && safeVersion.matches(version) &&
+                    tag == (if (tag.startsWith("android-")) "android-v$version" else "v$version") &&
+                    build > 0 && minSdk >= 26 && safeApk.matches(apk) && digest.matches(sha256) && size > 0
+                ) { "静态更新清单无效" }
+                val release = Release(tag, tag, notes, "", size, true)
+                return Update(release, version, build, minSdk, notes,
+                    "$REPO/releases/download/$tag/$apk", size, sha256)
+            } catch (failure: Exception) {
+                // 换下一个镜像源
+            }
+        }
+        return null
     }
 
     // Android releases use monotonically increasing version tags. Never hide a failed
@@ -156,6 +203,25 @@ internal object AndroidUpdates {
         (0 until length()).map { getJSONObject(it) }.singleOrNull { it.optString("name") == name }
 
     private fun read(address: String, limit: Int): String {
+        if (address.startsWith("https://api.github.com/")) return readOnce(address, limit)
+        return try {
+            readOnce(address, limit)
+        } catch (failure: Exception) {
+            var last: Exception = failure
+            var recovered: String? = null
+            for (prefix in MIRROR_PREFIXES) {
+                try {
+                    recovered = readOnce(prefix + address, limit)
+                    break
+                } catch (e: Exception) {
+                    last = e
+                }
+            }
+            recovered ?: throw last
+        }
+    }
+
+    private fun readOnce(address: String, limit: Int): String {
         val connection = URL(address).openConnection() as HttpsURLConnection
         connection.connectTimeout = 7000
         connection.readTimeout = 7000

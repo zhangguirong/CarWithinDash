@@ -10,6 +10,8 @@ final class ReleaseDownload: NSObject, ObservableObject, URLSessionDownloadDeleg
     private var session: URLSession?
     private var task: URLSessionDownloadTask?
     private var requestID: String?
+    private var candidateURLs: [URL] = []
+    private var candidateIndex = 0
     nonisolated let asset: AppRelease.Asset
 
     init(asset: AppRelease.Asset) { self.asset = asset }
@@ -27,12 +29,44 @@ final class ReleaseDownload: NSObject, ObservableObject, URLSessionDownloadDeleg
         configuration.timeoutIntervalForResource = 10 * 60
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         self.session = session
-        var request = URLRequest(url: asset.browser_download_url)
+        candidateURLs = AppReleaseService.downloadCandidates(for: asset.browser_download_url)
+        candidateIndex = 0
+        launchCandidate(identifier: identifier)
+    }
+
+    // 直连失败（连接错误 / 非 200 / 校验失败）时依次尝试镜像候选；内容校验与来源无关，镜像被篡改会被 SHA-256 拦下。
+    private func launchCandidate(identifier: String) {
+        guard candidateIndex < candidateURLs.count else { return }
+        var request = URLRequest(url: candidateURLs[candidateIndex])
         request.setValue("CarWithin-iOS", forHTTPHeaderField: "User-Agent")
-        let task = session.downloadTask(with: request)
-        task.taskDescription = identifier
+        let task = session?.downloadTask(with: request)
+        task?.taskDescription = identifier
         self.task = task
-        task.resume()
+        task?.resume()
+    }
+
+    private func handleFailure(identifier: String, message: String) {
+        guard requestID == identifier else { return }
+        candidateIndex += 1
+        guard candidateIndex < candidateURLs.count else {
+            error = message
+            isDownloading = false
+            task = nil
+            session?.finishTasksAndInvalidate()
+            session = nil
+            return
+        }
+        progress = nil
+        launchCandidate(identifier: identifier)
+    }
+
+    private func finishSuccess(file: URL) {
+        self.file = file
+        progress = 1
+        isDownloading = false
+        task = nil
+        session?.finishTasksAndInvalidate()
+        session = nil
     }
 
     func cancel() {
@@ -83,31 +117,24 @@ final class ReleaseDownload: NSObject, ObservableObject, URLSessionDownloadDeleg
                     try? FileManager.default.removeItem(at: folder)
                     return
                 }
-                self.file = destination
-                self.progress = 1
-                self.isDownloading = false
+                self.finishSuccess(file: destination)
             }
         } catch {
-            let message = error.localizedDescription
+            try? FileManager.default.removeItem(at: location)
             Task { @MainActor [weak self] in
                 guard let self, self.requestID == identifier else { return }
-                self.error = message
-                self.isDownloading = false
+                self.handleFailure(identifier: identifier, message: error.localizedDescription)
             }
         }
     }
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask,
                                 didCompleteWithError error: Error?) {
-        session.finishTasksAndInvalidate()
+        guard let error else { return }  // 成功完成的清理在 finishSuccess；失败走镜像重试
         let identifier = task.taskDescription
-        let message = error?.localizedDescription
         Task { @MainActor [weak self] in
             guard let self, self.requestID == identifier else { return }
-            self.isDownloading = false
-            self.task = nil
-            self.session = nil
-            if let message { self.error = message }
+            self.handleFailure(identifier: identifier, message: error.localizedDescription)
         }
     }
 }

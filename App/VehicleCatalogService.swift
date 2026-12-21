@@ -97,8 +97,11 @@ enum VehicleCatalogService {
             urls.append(url)
         }
         urls += [
-            URL(string: "https://raw.githubusercontent.com/zhangguirong/CarWithinDash/main/docs/catalog/")!,
+            // 合并上游时保留 fork 侧取值：国内 raw.githubusercontent.com 直连经常超时，
+            // jsDelivr 最快最稳放首位；gh-proxy 镜像兜底；GitHub Pages 作第四级兜底。
             URL(string: "https://cdn.jsdelivr.net/gh/zhangguirong/CarWithinDash@main/docs/catalog/")!,
+            URL(string: "https://raw.githubusercontent.com/zhangguirong/CarWithinDash/main/docs/catalog/")!,
+            URL(string: "https://gh-proxy.com/https://raw.githubusercontent.com/zhangguirong/CarWithinDash/main/docs/catalog/")!,
             URL(string: "https://zhangguirong.github.io/CarWithinDash/catalog/")!
         ]
         return urls
@@ -193,7 +196,7 @@ enum VehicleCatalogService {
         for base in baseURLs {
             guard let url = URL(string: relativePath, relativeTo: base)?.absoluteURL else { continue }
             do {
-                let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+                let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
                 let (data, response) = try await URLSession.shared.data(for: request)
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                       data.count > 0, data.count <= maxImageBytes,
@@ -210,7 +213,8 @@ enum VehicleCatalogService {
     }
 
     private static func fetchJSON<T: Decodable>(_ type: T.Type, from url: URL) async throws -> T {
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        // 首选源失败要尽快回退，超时不宜过长；jsDelivr 国内实测 <1s，8s 足够覆盖慢网络。
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
               data.count > 0, data.count <= maxJSONBytes else {

@@ -31,43 +31,60 @@ internal object AndroidUpdateInstaller {
             directory.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
 
             val temporary = File.createTempFile("carwithin-update-", ".apk", context.cacheDir)
+            var lastFailure: Exception? = null
+            var completed = false
             try {
-                val connection = URL(update.download).openConnection() as HttpsURLConnection
-                try {
-                    connection.connectTimeout = 12_000
-                    connection.readTimeout = 15_000
-                    connection.setRequestProperty("Accept-Encoding", "identity")
-                    check(connection.responseCode == 200) { "GitHub 下载失败（HTTP ${connection.responseCode}）" }
-                    val length = connection.contentLengthLong
-                    check(length < 0 || length == update.size) { "APK 下载大小与更新信息不一致" }
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    var total = 0L
-                    var reported = 0
-                    connection.inputStream.use { input ->
-                        temporary.outputStream().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                coroutineContext.ensureActive()
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                total += count
-                                check(total <= update.size) { "APK 下载大小与更新信息不一致" }
-                                output.write(buffer, 0, count)
-                                digest.update(buffer, 0, count)
-                                val percent = (100 * total / update.size).toInt()
-                                if (percent != reported) {
-                                    reported = percent
-                                    progress(percent)
+                // 直连失败时依次尝试镜像前缀；SHA-256 / 包名 / 签名校验与来源无关，镜像被篡改会被拦下。
+                suspend fun downloadOnce(address: String) {
+                    val connection = URL(address).openConnection() as HttpsURLConnection
+                    try {
+                        connection.connectTimeout = 12_000
+                        connection.readTimeout = 15_000
+                        connection.setRequestProperty("Accept-Encoding", "identity")
+                        check(connection.responseCode == 200) { "GitHub 下载失败（HTTP ${connection.responseCode}）" }
+                        val length = connection.contentLengthLong
+                        check(length < 0 || length == update.size) { "APK 下载大小与更新信息不一致" }
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        var total = 0L
+                        var reported = -1
+                        connection.inputStream.use { input ->
+                            temporary.outputStream().use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    coroutineContext.ensureActive()
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    total += count
+                                    check(total <= update.size) { "APK 下载大小与更新信息不一致" }
+                                    output.write(buffer, 0, count)
+                                    digest.update(buffer, 0, count)
+                                    val percent = (100 * total / update.size).toInt()
+                                    if (percent != reported) {
+                                        reported = percent
+                                        progress(percent)
+                                    }
                                 }
                             }
                         }
+                        check(total == update.size) { "APK 下载不完整，请重试" }
+                        val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                        check(sha256.equals(update.sha256, ignoreCase = true)) { "APK 的 SHA-256 校验失败，请重试" }
+                    } finally {
+                        connection.disconnect()
                     }
-                    check(total == update.size) { "APK 下载不完整，请重试" }
-                    val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
-                    check(sha256.equals(update.sha256, ignoreCase = true)) { "APK 的 SHA-256 校验失败，请重试" }
-                } finally {
-                    connection.disconnect()
                 }
+                for (candidate in AndroidUpdates.downloadCandidates(update.download)) {
+                    try {
+                        downloadOnce(candidate)
+                        completed = true
+                        break
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        lastFailure = failure
+                    }
+                }
+                check(completed) { lastFailure?.message ?: "APK 下载失败，请重试" }
                 coroutineContext.ensureActive()
                 verifyPackage(context, update, temporary, forInstall)
                 coroutineContext.ensureActive()

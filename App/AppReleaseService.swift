@@ -28,7 +28,10 @@ struct AppRelease: Decodable, Identifiable, Sendable {
     let assets: [Asset]
     var update: IOSUpdateMetadata?
 
-    static let repository = URL(string: "https://github.com/xmz28/CarWithin")!
+    // 本仓库发布通道：检查更新与下载均走 fork 仓库的 Releases。
+    // 合并上游 xmz28/CarWithin 时，仅此 slug 与下方两处 API URL 需保留 fork 侧取值。
+    static let repoSlug = "zhangguirong/CarWithinDash"
+    static let repository = URL(string: "https://github.com/" + repoSlug)!
     var version: String { tag_name.hasPrefix("v") ? String(tag_name.dropFirst()) : tag_name }
     var pageURL: URL { Self.repository.appendingPathComponent("releases/tag").appendingPathComponent(tag_name) }
     var isStable: Bool { !draft && !prerelease && ReleaseVersion(version) != nil }
@@ -112,10 +115,39 @@ struct AppReleaseService {
         let releases: [AppRelease]
         let hasNext: Bool
     }
+    // 发现回退：GitHub API 不可达时改读仓库 main 分支的静态清单（发布时与 Release 附件同步更新，同 schema）。
+    static let staticManifestURLs: [URL] = [
+        URL(string: "https://cdn.jsdelivr.net/gh/\(AppRelease.repoSlug)@main/updates/ios-update.json")!,
+        URL(string: "https://raw.githubusercontent.com/\(AppRelease.repoSlug)/main/updates/ios-update.json")!,
+    ]
+    // 下载镜像：canonical 附件地址放首位；镜像只换请求前缀，落盘校验（大小 + SHA-256 + ZIP 头）不变。
+    static let defaultMirrorPrefixes = ["https://gh-proxy.com/", "https://gh-proxy.net/"]
+
+    static func downloadCandidates(for url: URL, defaults: UserDefaults = .standard) -> [URL] {
+        var prefixes = defaultMirrorPrefixes
+        if let saved = defaults.string(forKey: "releaseMirrorPrefixes") {
+            let custom = saved.split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { $0.hasPrefix("https://") }
+            if !custom.isEmpty { prefixes = custom }
+        }
+        return [url] + prefixes.compactMap { URL(string: $0 + url.absoluteString) }
+    }
     let session: URLSession
     init(session: URLSession = .shared) { self.session = session }
 
+    // GitHub API 或其清单不可达时回退仓库静态清单；静态回退仍走完整 validate，失败则抛出原始错误。
     func latest() async throws -> AppRelease {
+        do {
+            return try await apiLatest()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return try await staticLatest(previousError: error)
+        }
+    }
+
+    private func apiLatest() async throws -> AppRelease {
         var release = try await publishedLatest()
         let manifests = release.assets.filter { $0.name == "ios-update.json" }
         guard !manifests.isEmpty else { throw ReleaseError.missingMetadata }
@@ -142,18 +174,43 @@ struct AppReleaseService {
         return release
     }
 
+    private func staticLatest(previousError: Error) async throws -> AppRelease {
+        for address in Self.staticManifestURLs {
+            do {
+                let (data, _) = try await read(address.absoluteString)
+                let metadata = try Self.decoder().decode(IOSUpdateMetadata.self, from: data)
+                let ipaURL = Self.repository.appendingPathComponent("releases/download")
+                    .appendingPathComponent(metadata.releaseTag).appendingPathComponent(metadata.ipaName)
+                var release = AppRelease(id: 0, tag_name: metadata.releaseTag, name: nil, body: "",
+                                         published_at: nil, draft: false, prerelease: false,
+                                         assets: [AppRelease.Asset(id: 0, name: metadata.ipaName, size: metadata.size,
+                                                                   browser_download_url: ipaURL,
+                                                                   digest: "sha256:" + metadata.sha256)],
+                                         update: nil)
+                try metadata.validate(for: release)
+                release.update = metadata
+                return release
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                continue
+            }
+        }
+        throw previousError
+    }
+
     // Browsing history must not download the manifest or inflate its check-count proxy.
     func latestTag() async throws -> String { try await publishedLatest().tag_name }
 
     private func publishedLatest() async throws -> AppRelease {
-        let (data, _) = try await read("https://api.github.com/repos/xmz28/CarWithin/releases/latest")
+        let (data, _) = try await read("https://api.github.com/repos/\(Self.repoSlug)/releases/latest")
         let release = try Self.decoder().decode(AppRelease.self, from: data)
         guard release.isStable else { throw ReleaseError.invalid }
         return release
     }
 
     func history(page: Int) async throws -> Page {
-        let (data, response) = try await read("https://api.github.com/repos/xmz28/CarWithin/releases?per_page=30&page=\(page)")
+        let (data, response) = try await read("https://api.github.com/repos/\(Self.repoSlug)/releases?per_page=30&page=\(page)")
         let releases = try Self.decoder().decode([AppRelease].self, from: data).filter(\.isStable)
         return Page(releases: releases, hasNext: response.value(forHTTPHeaderField: "Link")?.contains("rel=\"next\"") == true)
     }
