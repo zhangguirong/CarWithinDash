@@ -2355,7 +2355,23 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         vehicleYearLabel.text = profile.year.isEmpty ? "" : "| \(profile.year)"
         let plan = planDisplay(for: targetScreen)
         fpsBadgeLabel.text = "\(plan.fps) FPS"
-        vehicleArtView.setImage(DashboardVehicleStore.heroImage)
+        if let heroImage = DashboardVehicleStore.heroImage {
+            vehicleArtView.setImage(heroImage)
+        } else if let logo = Self.brandLogoImage(for: "\(vehicleBrandLabel.text ?? "") \(vehicleModelLabel.text ?? "")") {
+            // fork 侧定制：车辆图未加载时按品牌显示官方 logo 占位。
+            vehicleArtView.setImage(logo)
+        } else {
+            vehicleArtView.setImage(nil)
+        }
+    }
+
+    // fork 侧定制：按品牌文本模糊匹配官方 logo（SYM / Benelli），其他品牌不占位。
+    private static func brandLogoImage(for text: String) -> UIImage? {
+        if text.range(of: "SYM", options: .caseInsensitive) != nil ||
+            text.contains("三阳") || text.contains("夏杏") { return UIImage(named: "brand_sym.png") }
+        if text.range(of: "Benelli", options: .caseInsensitive) != nil ||
+            text.contains("贝纳利") { return UIImage(named: "brand_benelli.png") }
+        return nil
     }
 
     private func refreshQuickConnectUI() {

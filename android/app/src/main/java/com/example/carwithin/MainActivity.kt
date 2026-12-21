@@ -1347,9 +1347,29 @@ class MainActivity : ComponentActivity() {
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.size(width = 146.dp, height = 108.dp),
                         )
+                    } else {
+                        // fork 侧定制：车辆图未加载时按品牌显示官方 logo 占位，占位尺寸与车辆图一致避免布局跳动。
+                        dashboardBrandLogoRes(profile)?.let { logo ->
+                            Image(
+                                painter = painterResource(logo),
+                                contentDescription = "品牌标志",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(width = 146.dp, height = 108.dp),
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+
+    // fork 侧定制：按品牌文本模糊匹配官方 logo（SYM / Benelli），其他品牌不占位。
+    private fun dashboardBrandLogoRes(vehicle: DashboardVehicle): Int? {
+        val text = "${vehicle.brand} ${vehicle.model}"
+        return when {
+            text.contains("SYM", ignoreCase = true) || "三阳" in text || "夏杏" in text -> R.drawable.brand_sym
+            text.contains("Benelli", ignoreCase = true) || "贝纳利" in text -> R.drawable.brand_benelli
+            else -> null
         }
     }
 
@@ -1960,7 +1980,13 @@ class MainActivity : ComponentActivity() {
         var gateway by remember(model, ap?.gateway) {
             mutableStateOf(service.instrumentGateway().ifBlank { ap?.gateway.orEmpty() })
         }
-        var confirming by remember(model, ap) { mutableStateOf(false) }
+        // fork 侧修复：Wi-Fi 重扫每次生成新 Hotspot（ssid/bssid/gateway 可见性变化都会改变相等性），
+        // confirming 不能以 ap 为 key，否则确认弹窗出现后随下次重扫立即消失。
+        // confirming 只随车型重置；保留最近一次非空热点供弹窗展示，确认连接时以当前值为准（连接服务会再次校验）。
+        var confirming by remember(model) { mutableStateOf(false) }
+        var lastAp by remember { mutableStateOf<Hotspot?>(null) }
+        SideEffect { if (ap != null) lastAp = ap }
+        val dialogAp = ap ?: lastAp
         if (model.usesManualGateway) {
             androidx.compose.material3.OutlinedTextField(
                 value = gateway, singleLine = true,
@@ -1979,13 +2005,14 @@ class MainActivity : ComponentActivity() {
                     confirming = true
                 }
             }
-            if (confirming) AlertDialog(
+            if (dialogAp != null && confirming) AlertDialog(
                 onDismissRequest = { confirming = false },
                 title = { Text("确认这是仪表热点？") },
-                text = { Text(ap.label + "\n请确认手机已连接自己的仪表热点。连接后可能立即投屏，切勿选择家庭或办公网络。") },
+                text = { Text(dialogAp.label + "\n请确认手机已连接自己的仪表热点。连接后可能立即投屏，切勿选择家庭或办公网络。") },
                 confirmButton = { TextButton(onClick = {
                     confirming = false
-                    service.connectInstrumentAp(ap, gateway)
+                    val target = ap ?: dialogAp
+                    if (target != null) service.connectInstrumentAp(target, gateway)
                 }) { Text("确认连接") } },
                 dismissButton = { TextButton(onClick = { confirming = false }) { Text("取消") } })
         }
