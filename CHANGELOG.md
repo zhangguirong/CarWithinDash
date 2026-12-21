@@ -4,6 +4,12 @@
 
 完整安装包、校验文件与各版详细发布附件请见 [GitHub Releases](https://github.com/zhangguirong/CarWithinDash/releases)。
 
+## Fork v1.2.3（iOS 32 / Android 15）
+
+- 微信赞赏码换为作者本人赞赏码（516×516 方码），支付宝收款码方码同步至 iOS/docs；App 内保存赞赏码与扫码流程不变。
+- Android 修复「使用当前热点」确认弹窗出现后随 Wi-Fi 重扫立即消失的问题（弹窗状态不再绑定热点实例）。
+- 首页车辆卡片：车辆图未加载且品牌为 SYM（三阳/夏杏）或 Benelli（贝纳利）时显示官方品牌 logo 占位，其他品牌不变（iOS/Android 双端）。
+
 ## Fork v1.2.2（iOS 31 / Android 14）
 
 - 更新检查与下载走 fork 仓库（zhangguirong/CarWithinDash），build 只增不降，跟随上游版本策略。
