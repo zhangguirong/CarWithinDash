@@ -54,14 +54,15 @@ enum MotorcycleProfile: String, CaseIterable {
             .kove800XHard: "凯越 800X 硬汉", .kove800XEasyConn: "凯越 800X（23 款旅行版）", .kove800XTravel24: "凯越 800X（24 款旅行版）",
             .kove450R: "凯越 450R（曼岛一代）", .kove450RR: "凯越 450RR（曼岛二代）",
             .kove450RRHighPerf: "凯越 450RR 高性能版", .kove450RRManIsland2: "凯越 450RR 曼岛Ⅱ", .ufr150vvl: "豪爵 UFR150 VVL",
-            .symHusky150: "Husky 150", .symHusky300: "Husky ADV 300"]
+            .symHusky150: "Husky 150", .symHusky300: "Husky ADV 300（2023 款）"]
         return CWL(names[self]!)
     }
     var isExperimental: Bool {
         switch self {
         // On-dashboard video confirmed by the maintainer, a contributor, or a public test report.
         case .kove625X, .kove800XHard, .kove450RRManIsland2, .qjSaisai600RS,
-             .ns150la, .sundiroNS125LA, .ns150gx25, .zongshenRT150E:
+             .ns150la, .sundiroNS125LA, .ns150gx25, .zongshenRT150E,
+             .symHusky150, .symHusky300:
             return false
         default:
             return true

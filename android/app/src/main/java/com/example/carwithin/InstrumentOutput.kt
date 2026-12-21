@@ -103,7 +103,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     // 300 与 150 共用端口 10921/10920；仅官方包名不同。
     // 源画布用 2 倍整数超采样 1600×704（与车机协商的 800×352 同宽高比），
     // 帧率对齐车机 reference=30；150 保持已验证的 800×352/20fps/1.5M 不动。
-    SYM_HUSKY_300("Husky ADV 300",
+    SYM_HUSKY_300("Husky ADV 300（2023 款）",
         StreamProfile.easyConn(1600, 704, 30, 4000000, StreamProfile.Transport.SYM_HUSKY_300_TCP));
 
     val isInstrument get() = profile != null
