@@ -278,12 +278,12 @@ fun DashboardTabBar(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(35.dp)
-    val tabShape = RoundedCornerShape(21.dp)
+    // 选中项胶囊与外层 35dp 胶囊同心：35 − 上下留白 5 = 30dp，去掉描边只留柔和底色。
+    val tabShape = RoundedCornerShape(30.dp)
     val top = DashboardPalette.cardTop.copy(alpha = 1f)
     val bottom = DashboardPalette.cardBottom.copy(alpha = 1f)
     val border = DashboardPalette.cardBorder
     val selectedBg = DashboardPalette.tabSelectedBackground
-    val selectedBorder = DashboardPalette.tabSelectedBorder
     val accent = DashboardPalette.accent
     val primaryText = DashboardPalette.primaryText
     val secondaryText = DashboardPalette.secondaryText
@@ -307,9 +307,6 @@ fun DashboardTabBar(
                     .fillMaxHeight()
                     .clip(tabShape)
                     .background(if (selected) selectedBg else Color.Transparent, tabShape)
-                    .then(
-                        if (selected) Modifier.border(1.dp, selectedBorder, tabShape) else Modifier
-                    )
                     .clickable { onSelect(index) },
                 contentAlignment = Alignment.Center,
             ) {

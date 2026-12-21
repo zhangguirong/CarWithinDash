@@ -391,9 +391,9 @@ private final class DashboardTabItem: UIControl {
         translatesAutoresizingMaskIntoConstraints = false
         pill.translatesAutoresizingMaskIntoConstraints = false
         pill.isUserInteractionEnabled = false
-        pill.layer.cornerRadius = 21
+        // 与外层 35pt 胶囊同心：35 − 上下留白 5 = 30pt，无描边只留柔和底色。
+        pill.layer.cornerRadius = 30
         pill.layer.cornerCurve = .continuous
-        pill.layer.borderWidth = 1
         addSubview(pill)
 
         iconView.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
@@ -458,13 +458,11 @@ private final class DashboardTabItem: UIControl {
         let trait = traitCollection
         if isSelected {
             pill.backgroundColor = DashboardPalette.tabSelectedBackground.resolvedColor(with: trait)
-            pill.layer.borderColor = DashboardPalette.tabSelectedBorder.resolvedColor(with: trait).cgColor
             iconView.tintColor = DashboardPalette.accent.resolvedColor(with: trait)
             titleLabel.textColor = DashboardPalette.primaryText.resolvedColor(with: trait)
             accessibilityTraits.insert(.selected)
         } else {
             pill.backgroundColor = .clear
-            pill.layer.borderColor = UIColor.clear.cgColor
             iconView.tintColor = DashboardPalette.secondaryText.resolvedColor(with: trait)
             titleLabel.textColor = DashboardPalette.secondaryText.resolvedColor(with: trait)
             accessibilityTraits.remove(.selected)
