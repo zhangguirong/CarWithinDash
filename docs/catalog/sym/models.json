@@ -105,6 +105,84 @@
           "sourceImageUrl": "https://www.xsmt.com/upload/202308/24/202308241024586457.png"
         }
       ]
+    },
+    {
+      "id": "HUSKY_ADV_150_22",
+      "name": "HUSKY ADV 150（22款）",
+      "code": "HUSKY ADV",
+      "category": "踏板",
+      "group": "踏板",
+      "image": "images/sym/HUSKY_ADV_150_22_6686e78e_8f31b85c0e.png",
+      "pageUrl": "https://www.xsmt.com/product/show-4267.html",
+      "sourceImageUrl": "https://www.xsmt.com/upload/202207/27/202207271502199366.jpg",
+      "status": "停产",
+      "color": "矿石白",
+      "colors": [
+        {
+          "name": "矿石白",
+          "image": "images/sym/HUSKY_ADV_150_22_6686e78e_8f31b85c0e.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202207/27/202207271502199366.jpg"
+        },
+        {
+          "name": "雾蒙绿",
+          "image": "images/sym/HUSKY_ADV_150_22_c2f293a6_c2a5ca9801.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202207/27/202207271535549024.jpg"
+        },
+        {
+          "name": "变色绿",
+          "image": "images/sym/HUSKY_ADV_150_22_ccf5c0a9_343d9ddc65.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202207/27/202207271503123733.jpg"
+        },
+        {
+          "name": "水泥灰",
+          "image": "images/sym/HUSKY_ADV_150_22_89cc7f37_eef6b23785.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202207/27/202207271504167473.jpg"
+        },
+        {
+          "name": "变色蓝",
+          "image": "images/sym/HUSKY_ADV_150_22_33daf75b_ae1917f2c7.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202209/27/202209271651435432.png"
+        }
+      ]
+    },
+    {
+      "id": "HUSKY_ADV_150_24",
+      "name": "HUSKY ADV 150（24款青春版）",
+      "code": "HUSKY ADV",
+      "category": "踏板",
+      "group": "踏板",
+      "image": "images/sym/HUSKY_ADV_150_24_345b3760_4a7b38aa62.png",
+      "pageUrl": "https://www.xsmt.com/product/show-4403.html",
+      "sourceImageUrl": "https://www.xsmt.com/upload/202404/01/202404011025095483.png",
+      "status": "停产",
+      "color": "幻光白",
+      "colors": [
+        {
+          "name": "幻光白",
+          "image": "images/sym/HUSKY_ADV_150_24_345b3760_4a7b38aa62.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202404/01/202404011025095483.png"
+        },
+        {
+          "name": "水泥灰",
+          "image": "images/sym/HUSKY_ADV_150_24_7e39c667_eef6b23785.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202404/01/202404011025140796.png"
+        },
+        {
+          "name": "太空灰",
+          "image": "images/sym/HUSKY_ADV_150_24_cb8828cd_6ad4ed8e43.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202404/01/202404011025189546.png"
+        },
+        {
+          "name": "曼巴绿",
+          "image": "images/sym/HUSKY_ADV_150_24_3f58131e_696af710e9.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202504/25/202504251614493876.png"
+        },
+        {
+          "name": "烟茶黑",
+          "image": "images/sym/HUSKY_ADV_150_24_10ec043b_6e5309d661.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202504/25/202504251615362781.png"
+        }
+      ]
     }
   ]
 }

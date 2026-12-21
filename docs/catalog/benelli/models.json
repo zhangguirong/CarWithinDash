@@ -1,0 +1,32 @@
+{
+  "brand": {
+    "id": "benelli",
+    "name": "贝纳利 Benelli"
+  },
+  "models": [
+    {
+      "id": "TRK_552X_26",
+      "name": "贝纳利 TRK 552X（2026款）",
+      "code": "TRK 552X",
+      "category": "跨骑",
+      "group": "拉力",
+      "image": "images/benelli/TRK_552X_26_6834855a_1a00c3fbc1.png",
+      "pageUrl": "https://www.benelli.com/int-en/products/trk-552x-2",
+      "sourceImageUrl": "https://cdn.keeway.com/benelli-3-0/media/17124/2560x2180.png",
+      "status": "在售",
+      "color": "意满白",
+      "colors": [
+        {
+          "name": "意满白",
+          "image": "images/benelli/TRK_552X_26_6834855a_1a00c3fbc1.png",
+          "sourceImageUrl": "https://cdn.keeway.com/benelli-3-0/media/17124/2560x2180.png"
+        },
+        {
+          "name": "星夜黑",
+          "image": "images/benelli/TRK_552X_26_835aef63_34a6169d12.png",
+          "sourceImageUrl": "https://cdn.keeway.com/benelli-3-0/media/17127/2560x2180-1.png"
+        }
+      ]
+    }
+  ]
+}
