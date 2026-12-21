@@ -13,6 +13,12 @@ on:
       - 'Vendor/**'
       - 'TDSCarKit.xcodeproj/**'
       - 'Package.swift'
+      - 'Tools/build_carlink_direct.sh'
+      - 'Tools/build_carlink_vehicle.sh'
+      - 'Tools/patch_carlink_*.py'
+      - 'Tools/CarLinkPlaceholder.swift'
+      - 'Native/CarLinkDirect/**'
+      - 'Native/CarLinkVehicle/**'
       - '.github/workflows/build-ios.yml'
 
 permissions:
@@ -36,6 +42,29 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .local/carlink-direct/target
+            .local/carlink-vehicle/target
+          key: carlink-rust-${{ runner.os }}-${{ hashFiles('Native/CarLinkDirect/Cargo.lock', 'Native/CarLinkDirect/Cargo.toml', 'Native/CarLinkVehicle/Cargo.lock', 'Native/CarLinkVehicle/Cargo.toml') }}
+
+      - name: Build CarLink native libraries
+        run: |
+          set -e
+          rustup target add aarch64-apple-ios
+          bash Tools/build_carlink_direct.sh
+          bash Tools/build_carlink_vehicle.sh
+          test -f .local/carlink-direct/output.xcconfig
+          test -f .local/carlink-direct/target/aarch64-apple-ios/release/libcarwithin_carlink.a
+          test -f .local/carlink-vehicle/output.xcconfig
+          test -f .local/carlink-vehicle/target/aarch64-apple-ios/release/libcarwithin_carlink_vehicle.a
+          cat .local/carlink-direct/output.xcconfig
+          cat .local/carlink-vehicle/output.xcconfig
+
       - name: Build unsigned app
         run: |
           set -e
@@ -48,6 +77,26 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" DEVELOPMENT_TEAM="" \
             build
+
+      - name: Verify CarLink native integration
+        run: |
+          set -e
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/TDSCarKit.app"
+          python3 - "$APP/TDSCarKit" <<'PY'
+          import sys
+          data = open(sys.argv[1], 'rb').read()
+          checks = {
+              "vehicle": "CarLink 未启动：本机 Wi-Fi 地址已改变".encode(),
+              "direct": "首个实际 H.264 访问单元已交给媒体发送端".encode(),
+          }
+          for name, needle in checks.items():
+              found = needle in data
+              print(name, "compiled-in:", found)
+              if not found:
+                  raise SystemExit(f"{name} CarLink code missing from binary")
+          for symbol in (b"cw_vehicle_open", b"cw_clink_open"):
+              print(symbol.decode(), "symbol:", symbol in data)
+          PY
 
       - name: Package and inject MFi identity
         run: |
