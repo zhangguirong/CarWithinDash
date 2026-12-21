@@ -3032,7 +3032,7 @@ private class PreviewView(
 }
 
 /**
- * fork 侧定制（SymDash）：自定义车机尺寸对话框。宽松解析（x/×/*/，/,/空格 均可分隔），
+ * fork 侧定制（SymDash）：自定义车机尺寸对话框。宽松解析（x、星号、全角逗号、空格均可分隔），
  * 校验 64–1920 偶数宽高且总像素不超过 1920×1080（与 StreamProfile 紧凑构造器约束一致）。
  */
 @Composable
