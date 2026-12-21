@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "product": "CarWithin",
   "platform": "android",
-  "versionName": "1.2.2",
-  "versionCode": 14,
+  "versionName": "1.2.3",
+  "versionCode": 15,
   "minSdk": 26,
-  "releaseTag": "v1.2.2",
+  "releaseTag": "v1.2.3",
   "apkName": "CarWithin-HUSKY-release.apk",
-  "size": 3393831,
-  "sha256": "479d13c60d44f5231160ad99cbeaa6dec090c80ac02d51bda05012cb23e40547",
-  "notes": "本 fork 首个正式版（1.2.2 (14)）：\n- 更新检查与下载支持 jsDelivr/raw/gh-proxy/Pages 多级镜像回退，直连超时自动换源\n- 官方车型库加载提速（jsDelivr 优先），新增三阳 26 款巡弋 250/400、飞度 5 小提琴\n- 支持页定制：收款码与「关注作者」改为维护者本人\n- 屏蔽赞赏入口、反馈入口与支持者名单"
+  "size": 2791375,
+  "sha256": "e60d02080318b68f56d946e835839cc120b8ae30399a1f942c879563173583ea",
+  "notes": "- 微信赞赏码换为作者本人赞赏码（516×516 方码），支付宝收款码方码同步至 iOS/docs；App 内保存赞赏码与扫码流程不变。\n- Android 修复「使用当前热点」确认弹窗出现后随 Wi-Fi 重扫立即消失的问题（弹窗状态不再绑定热点实例）。\n- 首页车辆卡片：车辆图未加载且品牌为 SYM（三阳/夏杏）或 Benelli（贝纳利）时显示官方品牌 logo 占位，其他品牌不变（iOS/Android 双端）。"
 }
