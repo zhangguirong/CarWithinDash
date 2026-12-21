@@ -13,9 +13,11 @@ final class YunmoConnection: @unchecked Sendable {
     private var acked: Int64 = -1
     private var lastAck = ProcessInfo.processInfo.systemUptime
     private let kove625X: Bool
+    private let allowsUnconfirmedMode: Bool
     private let log: (String) -> Void
-    init(kove625X: Bool = false, log: @escaping (String) -> Void) {
+    init(kove625X: Bool = false, allowsUnconfirmedMode: Bool = false, log: @escaping (String) -> Void) {
         self.kove625X = kove625X
+        self.allowsUnconfirmedMode = allowsUnconfirmedMode
         self.log = log
     }
     func start(local: String, target: String) throws -> (Int, Int) {
@@ -44,11 +46,11 @@ final class YunmoConnection: @unchecked Sendable {
             while !closed && error == nil && size == nil { if !condition.wait(until: deadline) { break } }
             try checkLocked()
             log("Yunmo handshake state modeConfirmed=\(confirmed) dimensions=\(size.map { "\($0.0)×\($0.1)" } ?? "missing")")
-            guard let size, confirmed || kove625X else {
+            guard let size, confirmed || kove625X || allowsUnconfirmedMode else {
                 throw TailingError.timeout("Yunmo 仪表未确认显示模式或尺寸，请确认仪表处于互联页面")
             }
             if !confirmed {
-                log("Yunmo 625X 未收到显示模式确认，按仪表报告的 \(size.0)×\(size.1) 尝试发送 JPEG")
+                log("Yunmo 未收到显示模式确认，按仪表报告的 \(size.0)×\(size.1) 尝试发送 JPEG")
             }
             log("Yunmo 协商 \(size.0)×\(size.1)，JPEG，发送窗口2")
             return size

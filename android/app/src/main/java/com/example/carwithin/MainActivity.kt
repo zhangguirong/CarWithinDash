@@ -70,6 +70,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -134,6 +135,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color as UiColor
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -141,12 +145,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Keep supported brands and their presets in the order used by the iOS output menu.
 private val instrumentBrands = listOf(
-    "三阳" to listOf(InstrumentModel.SYM_HUSKY_150, InstrumentModel.SYM_HUSKY_300),
+    "三阳" to listOf(InstrumentModel.SYM_HUSKY_150, InstrumentModel.SYM_HUSKY_300, InstrumentModel.SYM_CRUISYM_250, InstrumentModel.SYM_CRUISYM_400, InstrumentModel.SYM_FIDDLE_5),
     "九号" to listOf(InstrumentModel.NINEBOT_JPEG, InstrumentModel.NINEBOT_FIVE, InstrumentModel.NINEBOT_SEVEN),
     "台铃" to listOf(InstrumentModel.TAILING, InstrumentModel.TAILING_SEVEN),
     "极核" to listOf(InstrumentModel.ZEEHO, InstrumentModel.ZEEHO_AE5I, InstrumentModel.ZEEHO_SEPLUS, InstrumentModel.ZEEHO_AE2, InstrumentModel.ZEEHO_AE4I, InstrumentModel.ZEEHO_AE6, InstrumentModel.ZEEHO_AE3),
@@ -445,6 +451,16 @@ class MainActivity : ComponentActivity() {
         var outputParent by rememberSaveable { mutableStateOf(Page.HOME) }
         var vehicleProfile by remember { mutableStateOf(loadDashboardVehicle()) }
         var editingDashboardVehicle by remember { mutableStateOf(false) }
+        var catalogSelection by remember { mutableStateOf(VehicleCatalogSelectionStore.selection(this@MainActivity)) }
+        var showCatalogPicker by remember { mutableStateOf(false) }
+        val heroBitmap by produceState<ImageBitmap?>(initialValue = null, catalogSelection?.imagePath) {
+            val selection = catalogSelection
+            value = withContext(Dispatchers.IO) {
+                selection?.let {
+                    VehicleCatalogService.heroBitmap(this@MainActivity.applicationContext, it.imagePath)
+                }?.asImageBitmap()
+            }
+        }
         var autoPip by remember { mutableStateOf(autoPipEnabled) }
         var coffeeFromSettings by rememberSaveable { mutableStateOf(false) }
         var supportRoot by rememberSaveable { mutableStateOf(Page.COFFEE) }
@@ -982,6 +998,7 @@ class MainActivity : ComponentActivity() {
                             fullScreen = { page = Page.FULLSCREEN },
                             showLiveSurface = true,
                             vehicleProfile = vehicleProfile,
+                            vehicleHero = heroBitmap,
                             editVehicle = { editingDashboardVehicle = true },
                             autoPip = autoPip,
                             onToggleAutoPip = { enabled ->
@@ -1022,12 +1039,50 @@ class MainActivity : ComponentActivity() {
                 DashboardVehicleDialog(
                     profile = vehicleProfile,
                     defaults = defaultDashboardVehicle(state),
+                    imageSource = VehicleCatalogSelectionStore.imageSourceDescription(this@MainActivity),
+                    hasCatalogImage = catalogSelection != null,
                     dismiss = { editingDashboardVehicle = false },
+                    pickCatalog = {
+                        editingDashboardVehicle = false
+                        showCatalogPicker = true
+                    },
+                    clearImage = {
+                        VehicleCatalogSelectionStore.clear(this@MainActivity)
+                        catalogSelection = null
+                    },
                 ) { updated ->
                     vehicleProfile = updated
                     saveDashboardVehicle(updated)
+                    if (updated.brand.isBlank() && updated.model.isBlank() &&
+                        updated.color.isBlank() && updated.year.isBlank()) {
+                        VehicleCatalogSelectionStore.clear(this@MainActivity)
+                        catalogSelection = null
+                    }
                     editingDashboardVehicle = false
                 }
+            }
+        }
+        if (showCatalogPicker) {
+            VehicleCatalogPickerDialog(
+                selectedBrandId = catalogSelection?.brandId,
+                selectedModelId = catalogSelection?.modelId,
+                onDismiss = { showCatalogPicker = false },
+            ) { brand, model, color ->
+                VehicleCatalogSelectionStore.save(this@MainActivity, brand, model, color)
+                catalogSelection = VehicleCatalogSelectionStore.selection(this@MainActivity)
+                val current = vehicleProfile
+                val year = Regex("20\\d{2}").find(model.name)?.value
+                    ?: Regex("（(\\d{2})款").find(model.name)?.groupValues?.getOrNull(1)?.let { "20$it" }
+                    ?: current.year
+                val updated = DashboardVehicle(
+                    brand = brand.name,
+                    model = model.name,
+                    color = color.name.ifBlank { current.color },
+                    year = year,
+                )
+                vehicleProfile = updated
+                saveDashboardVehicle(updated)
+                showCatalogPicker = false
             }
         }
         result?.let { detail ->
@@ -1229,7 +1284,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun DashboardVehicleCard(profile: DashboardVehicle, state: ProjectionState, onEdit: () -> Unit) {
+    private fun DashboardVehicleCard(profile: DashboardVehicle, state: ProjectionState, hero: ImageBitmap?, onEdit: () -> Unit) {
         val statusColor = dashboardStatusColor(state)
         GlassCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onEdit), cornerRadius = 28.dp) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1274,15 +1329,31 @@ class MainActivity : ComponentActivity() {
                             fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DashboardStatusDot(statusColor)
-                    Text(dashboardStatusText(state), color = DashboardPalette.primaryText, fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold)
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    DashboardStatusRow("Wi-Fi", dashboardWifiValue(state))
-                    DashboardStatusRow("仪表", dashboardInstrumentValue(state))
-                    DashboardStatusRow("投屏", dashboardPlaybackValue(state))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DashboardStatusDot(statusColor)
+                            Text(dashboardStatusText(state), color = DashboardPalette.primaryText, fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            DashboardStatusRow("Wi-Fi", dashboardWifiValue(state))
+                            DashboardStatusRow("仪表", dashboardInstrumentValue(state))
+                            DashboardStatusRow("投屏", dashboardPlaybackValue(state))
+                        }
+                    }
+                    if (hero != null) {
+                        Image(
+                            bitmap = hero,
+                            contentDescription = "首页车辆图片",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(width = 146.dp, height = 108.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1455,6 +1526,7 @@ class MainActivity : ComponentActivity() {
         fullScreen: () -> Unit,
         showLiveSurface: Boolean,
         vehicleProfile: DashboardVehicle,
+        vehicleHero: ImageBitmap?,
         editVehicle: () -> Unit,
         autoPip: Boolean,
         onToggleAutoPip: (Boolean) -> Unit,
@@ -1473,7 +1545,7 @@ class MainActivity : ComponentActivity() {
             if (service != null && state.carLifeRunning && showLiveSurface) {
                 DashboardLivePreview(service, state, fullScreen)
             }
-            DashboardVehicleCard(profile, state) { editVehicle() }
+            DashboardVehicleCard(profile, state, vehicleHero) { editVehicle() }
             DashboardConnectCard(service, state, showOutput)
             DashboardBrowserCard(service, state)
             DashboardInstrumentCard(state, showOutput)
@@ -1654,7 +1726,11 @@ class MainActivity : ComponentActivity() {
     private fun DashboardVehicleDialog(
         profile: DashboardVehicle,
         defaults: DashboardVehicle,
+        imageSource: String,
+        hasCatalogImage: Boolean,
         dismiss: () -> Unit,
+        pickCatalog: () -> Unit,
+        clearImage: () -> Unit,
         save: (DashboardVehicle) -> Unit,
     ) {
         var brand by remember { mutableStateOf(profile.brand) }
@@ -1665,7 +1741,23 @@ class MainActivity : ComponentActivity() {
             onDismissRequest = dismiss,
             title = { Text("首页车辆") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("车辆图片",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(imageSource,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = pickCatalog) { Text("从官方车型库选择") }
+                        if (hasCatalogImage) {
+                            TextButton(onClick = clearImage) { Text("使用默认外观") }
+                        }
+                    }
+                    HorizontalDivider()
                     androidx.compose.material3.OutlinedTextField(brand, { brand = it.take(24) },
                         singleLine = true, label = { Text("品牌 / 车系（默认 ${defaults.brand}）") })
                     androidx.compose.material3.OutlinedTextField(model, { model = it.take(24) },
@@ -1674,7 +1766,7 @@ class MainActivity : ComponentActivity() {
                         singleLine = true, label = { Text("颜色（默认 ${defaults.color}）") })
                     androidx.compose.material3.OutlinedTextField(year, { year = it.take(6) },
                         singleLine = true, label = { Text("年份（默认 ${defaults.year}）") })
-                    Text("仅用于首页车辆卡片展示，不影响实际投屏和仪表连接。",
+                    Text("仅用于首页车辆卡片展示，不影响实际投屏和仪表连接。官方车型库从 GitHub 远程读取，按需下载并缓存图片。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

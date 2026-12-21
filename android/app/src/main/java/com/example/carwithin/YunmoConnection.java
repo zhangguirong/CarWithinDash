@@ -19,7 +19,7 @@ final class YunmoConnection implements AutoCloseable {
     private IOException failure;
     private volatile boolean closed;
 
-    void start(P2pController.Route route, int expectedWidth, int expectedHeight) throws Exception {
+    void start(P2pController.Route route, int expectedWidth, int expectedHeight, boolean allowsUnconfirmedMode) throws Exception {
         if (route.network() != null) route.network().bindSocket(socket);
         socket.bind(new InetSocketAddress(route.local(), 0));
         socket.connect(new InetSocketAddress(route.remote(), 8200), 4_000);
@@ -38,9 +38,14 @@ final class YunmoConnection implements AutoCloseable {
         }
         synchronized (state) {
             await(() -> width > 0, 3_000);
+            if (width == 0) {
+                throw new IOException("仪表未上报画面尺寸，请打开互联页面");
+            }
+            if (!confirmed && !allowsUnconfirmedMode) {
+                throw new IOException("Yunmo 仪表未确认显示模式，请确认仪表处于互联页面");
+            }
             if (width != expectedWidth || height != expectedHeight) {
-                throw new IOException(width == 0 ? "仪表未上报画面尺寸，请打开互联页面"
-                    : "仪表尺寸为 " + width + "×" + height + "，与此实验档不符");
+                throw new IOException("仪表尺寸为 " + width + "×" + height + "，与此实验档不符");
             }
         }
     }

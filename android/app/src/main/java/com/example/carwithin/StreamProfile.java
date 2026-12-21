@@ -128,6 +128,17 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
     private static StreamProfile yunmo(int width,int height){
         return new StreamProfile(width,height,10,1500000,0,Scale.FIT,Codec.JPEG,80,Transport.YUNMO_TCP);
     }
+    /** 三阳 Yunmo 车机（巡弋 250/400 · 飞度 5，26 款）：共用同一套仪表实现——TCP 8200、JPEG、
+     *  仪表上报 800×352 且不回 A0/06。源画布按 2 倍 1600×704 超采样渲染，出画 0.5× 缩回发送；
+     *  发送帧率跟随「请求帧率」设置（由 ProjectionService 重建档位实现，不写死）。
+     *  新增车型只需在 InstrumentOutput 挂 symYunmo() 档位，其余行为由 yunmoSuperSample() 统一判定。 */
+    public static StreamProfile symYunmo(){return yunmo(1600,704);}
+    boolean yunmoSuperSample(){return transport==Transport.YUNMO_TCP && width==1600 && height==704;}
+    /** 凯越 625X 与三阳 Yunmo 车机实车都只上报 0x32 尺寸帧、不回 A0/06，允许按上报尺寸直接出画。 */
+    boolean yunmoAllowsUnconfirmedMode(){return yunmoSuperSample() || transport==Transport.YUNMO_TCP && width==640 && height==480;}
+    /** Yunmo 超采样档的实际发送尺寸（即仪表上报画布）。 */
+    int yunmoSendWidth(){return yunmoSuperSample()?width/2:width;}
+    int yunmoSendHeight(){return yunmoSuperSample()?height/2:height;}
     boolean isZeeho(){return transport==Transport.ZEEHO_TCP || adaptiveZeeho();}
     boolean adaptiveZeeho(){return transport==Transport.ZEEHO_SE_PLUS_TCP || transport==Transport.ZEEHO_AE2_TCP;}
     boolean usesNewZeehoMedia(){
@@ -179,8 +190,8 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
         int maxWidth=transport==Transport.ZEEHO_TCP?2048:1920;
         if(width<64||height<64||width>maxWidth||height>1920||(long)width*height>2073600||width%2!=0||height%2!=0)
             throw new IllegalArgumentException("宽高须为允许范围内的偶数，总像素不超过1920×1080");
-        if(fps<5||fps>30||bitrate<250000||bitrate>8000000||rotation%90!=0||rotation<0||rotation>270||scale==null||codec==null||transport==null||jpegQuality<30||jpegQuality>95)
-            throw new IllegalArgumentException("帧率5–30，码率250–8000kbps，旋转0/90/180/270度");
+        if(fps<5||fps>60||bitrate<250000||bitrate>8000000||rotation%90!=0||rotation<0||rotation>270||scale==null||codec==null||transport==null||jpegQuality<30||jpegQuality>95)
+            throw new IllegalArgumentException("帧率5–60，码率250–8000kbps，旋转0/90/180/270度");
     }
     /** Output placement in display coordinates, independent of Android so scaling can be tested. */
     public float[] rect(int sourceWidth,int sourceHeight) {

@@ -47,7 +47,7 @@ final class ThinkerRideBLE {
                          .ns150gx25, .wuyangNWG150, .wuyangNWZ150, .nwt150Pro2025, .zongshenRT150E, .ufr150vvl, .qjSaisai600RS, .cfmoto500SR, .vogeSR150C, .voge250RR,
                          .kove800XEasyConn, .kove450RRHighPerf, .benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .zontes150D,
                          .cfmoto450MT, .cfmoto450NK, .cfmoto675NK, .cfmoto800NKAdvanced, .wuyangNWF150, .storr500, .vogeDS625X, .symHusky150, .symHusky300]),
-            (.yunmo, [.kove625X, .moriniXCape1200]),
+            (.yunmo, [.kove625X, .moriniXCape1200, .symCruisym400, .symCruisym250, .symFiddle5]),
             (.thinkerRide, [.kove450Rally, .kove800X, .kove450R]),
             (.shouqu, [.shouqu, .shouqu5, .shouqu62, .shouqu5JPEG]),
             (.erya, [.koveInstrument, .kove650, .kove450RR]),
@@ -181,6 +181,22 @@ final class ThinkerRideBLE {
         try kove24Viewport()
         try expect(MotorcycleProfile.kove625X.transport == .yunmo && MotorcycleProfile.kove450Rally.transport == .thinkerRide, "KOVE transports isolated")
         try expect(MotorcycleProfile.kove625X.menuTitle == MotorcycleProfile.kove625X.title, "verified 625X menu title")
+        // 三阳 Yunmo 车机 26 款（巡弋 250/400 · 飞度 5）：Yunmo 仪表上报 800×352，CarPlay 按 2 倍
+        // 1600×704 宽屏渲染，仪表不回 A0/06 也能继续；JPEG 发送帧率跟随「CarPlay 帧率」设置。
+        for sym in [MotorcycleProfile.symCruisym400, .symCruisym250, .symFiddle5] {
+            try expect(sym.transport == .yunmo
+                       && sym.width == 1600 && sym.height == 704
+                       && sym.fps == 10
+                       && sym.isSymYunmo && [30, 45, 60].contains(sym.symYunmoSendFPS ?? 0)
+                       && sym.yunmoAllowsUnconfirmedMode
+                       && sym.defaultAddress == "192.168.4.1"
+                       && sym.menuTitle.hasSuffix(CWL("（实验）")),
+                       "SYM Yunmo models share the 1600x704 canvas for the 800x352 dash and stay experimental")
+        }
+        try expect(!MotorcycleProfile.kove625X.isSymYunmo && !MotorcycleProfile.moriniXCape1200.isSymYunmo,
+                   "isSymYunmo only covers the SYM Yunmo family")
+        try expect(MotorcycleProfile.allCases.filter { $0.yunmoAllowsUnconfirmedMode } == [.kove625X, .symCruisym400, .symCruisym250, .symFiddle5],
+                   "only dashes that omit the display-mode confirmation proceed without it")
         try expect(MotorcycleProfile.kove450RRManIsland2.menuTitle == MotorcycleProfile.kove450RRManIsland2.title, "road-tested 450RR H.264 omits experimental suffix")
         for profile in [MotorcycleProfile.shouqu, .shouqu5, .shouqu5JPEG, .shouqu62, .zontes368G] {
             try expect(profile.menuTitle.hasSuffix(CWL("（实验）")), "unverified or reproducibly unstable instrument remains experimental")

@@ -202,6 +202,113 @@
           "sourceImageUrl": "https://car2.autoimg.cn/cardfs/motobike/g24/M07/0B/E9/autohomecar__Chtk3WS2uV2ALTjrABFjgG_rTNc030.jpg"
         }
       ]
+    },
+    {
+      "id": "CRUISYM_250_26",
+      "name": "CRUISYM 250（26款）",
+      "code": "CRUISYM 250",
+      "category": "踏板",
+      "group": "踏板",
+      "image": "images/sym/CRUISYM_250_26_8939eb9e_8939eb9e02.png",
+      "pageUrl": "https://www.xsmt.com/product/show-24036.html",
+      "sourceImageUrl": "https://www.xsmt.com/upload/202604/28/202604280951233230.png",
+      "status": "在售",
+      "color": "幻光白",
+      "colors": [
+        {
+          "name": "幻光白",
+          "image": "images/sym/CRUISYM_250_26_8939eb9e_8939eb9e02.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202604/28/202604280951233230.png"
+        },
+        {
+          "name": "曼巴绿",
+          "image": "images/sym/CRUISYM_250_26_d919f779_d919f779ac.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202604/28/202604280951265467.png"
+        },
+        {
+          "name": "丝绒黑",
+          "image": "images/sym/CRUISYM_250_26_ecdce301_ecdce3015a.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202604/28/202604280951297468.png"
+        },
+        {
+          "name": "太空灰",
+          "image": "images/sym/CRUISYM_250_26_aa1b3c77_aa1b3c773c.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202604/28/202604280951328514.png"
+        }
+      ]
+    },
+    {
+      "id": "CRUISYM_400_26",
+      "name": "CRUISYM 400（26款）",
+      "code": "CRUISYM 400",
+      "category": "踏板",
+      "group": "踏板",
+      "image": "images/sym/CRUISYM_400_26_7183fae1_7183fae18f.png",
+      "pageUrl": "https://www.xsmt.com/product/show-13055.html",
+      "sourceImageUrl": "https://www.xsmt.com/upload/202603/24/202603241523514502.png",
+      "status": "在售",
+      "color": "暗夜紫",
+      "colors": [
+        {
+          "name": "暗夜紫",
+          "image": "images/sym/CRUISYM_400_26_7183fae1_7183fae18f.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/24/202603241523514502.png"
+        },
+        {
+          "name": "幻光白",
+          "image": "images/sym/CRUISYM_400_26_a4293260_a429326038.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/24/202603241524011455.png"
+        },
+        {
+          "name": "曼巴绿",
+          "image": "images/sym/CRUISYM_400_26_a8d47719_a8d477194e.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/24/202603241524048438.png"
+        },
+        {
+          "name": "太空灰",
+          "image": "images/sym/CRUISYM_400_26_896bf7c3_896bf7c350.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/24/202603241524077529.png"
+        }
+      ]
+    },
+    {
+      "id": "FIDDLE_150_26",
+      "name": "Fiddle 小提琴 150（26款）",
+      "code": "Fiddle 150",
+      "category": "踏板",
+      "group": "踏板",
+      "image": "images/sym/FIDDLE_150_26_0b58d816_0b58d816dd.png",
+      "pageUrl": "https://www.xsmt.com/product/show-13053.html",
+      "sourceImageUrl": "https://www.xsmt.com/upload/202603/19/202603191626267080.png",
+      "status": "在售",
+      "color": "机械灰",
+      "colors": [
+        {
+          "name": "机械灰",
+          "image": "images/sym/FIDDLE_150_26_0b58d816_0b58d816dd.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/19/202603191626267080.png"
+        },
+        {
+          "name": "咖啡棕",
+          "image": "images/sym/FIDDLE_150_26_d97a13a6_d97a13a60d.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/19/202603191626304785.png"
+        },
+        {
+          "name": "智能银",
+          "image": "images/sym/FIDDLE_150_26_34aa208e_34aa208e16.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/19/202603191626338701.png"
+        },
+        {
+          "name": "紫透蓝",
+          "image": "images/sym/FIDDLE_150_26_2f88d867_2f88d867f0.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/19/202603191626373994.png"
+        },
+        {
+          "name": "钻石白",
+          "image": "images/sym/FIDDLE_150_26_855b5a84_855b5a8404.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202603/19/202603191626404200.png"
+        }
+      ]
     }
   ]
 }

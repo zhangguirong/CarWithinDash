@@ -729,13 +729,15 @@ public final class MirrorSession {
     private void runYunmo() {
         Bitmap bitmap = null;
         String reason = null;
+        // 巡弋 400 以 1600×704 超采样渲染 CarLife，实际按仪表上报的 800×352 缩回发送。
+        int sendWidth = profile.yunmoSendWidth(), sendHeight = profile.yunmoSendHeight();
         try (YunmoConnection connection = new YunmoConnection()) {
             yunmo = connection;
             if (stopped) return;
             listener.stats("正在协商 Yunmo 仪表…");
-            connection.start(route, profile.width(), profile.height());
-            listener.stats("Yunmo 仪表已协商 "+profile.width()+"×"+profile.height()+"，等待画面");
-            bitmap = Bitmap.createBitmap(profile.width(), profile.height(), Bitmap.Config.ARGB_8888);
+            connection.start(route, sendWidth, sendHeight, profile.yunmoAllowsUnconfirmedMode());
+            listener.stats("Yunmo 仪表已协商 "+sendWidth+"×"+sendHeight+"，等待画面");
+            bitmap = Bitmap.createBitmap(sendWidth, sendHeight, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
             Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
             ByteArrayOutputStream jpeg = new ByteArrayOutputStream();

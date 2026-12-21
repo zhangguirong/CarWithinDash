@@ -107,7 +107,8 @@ final class MotorcycleOutput {
             self.encodeWidth = profile.width
             self.encodeHeight = profile.height
             self.localAddress = localAddress; self.targetAddress = targetAddress; self.device = device
-            self.yunmo = profile.transport == .yunmo ? YunmoConnection(kove625X: profile == .kove625X, log: onLog) : nil
+            self.yunmo = profile.transport == .yunmo ? YunmoConnection(kove625X: profile == .kove625X,
+                allowsUnconfirmedMode: profile.yunmoAllowsUnconfirmedMode, log: onLog) : nil
             self.thinker = profile.transport == .thinkerRide ? ThinkerRideConnection(profile: profile, log: onLog) : nil
             self.shouqu = profile.transport == .shouqu ? ShouquConnection(local: localAddress, target: targetAddress, videoSize: profile.shouquVideoSize, jpeg5: profile == .shouqu5JPEG, pushVideo: profile == .shouqu62, log: onLog) : nil
             self.onState = onState
@@ -130,7 +131,7 @@ final class MotorcycleOutput {
                     queue.sync { encodeWidth = size.0; encodeHeight = size.1 }
                     report("仪表已连接，等待 CarPlay 画面…")
                     let ityH264 = profile == .kove650
-                    let sendFPS = ityH264 ? 25 : profile.fps
+                    let sendFPS = ityH264 ? 25 : profile.symYunmoSendFPS ?? profile.fps
                     var first = true
                     var nextFrame = ProcessInfo.processInfo.systemUptime
                     while active {
@@ -162,7 +163,7 @@ final class MotorcycleOutput {
                             }
                             guard let jpeg else { continue }
                             try erya?.send(jpeg); try yunmo?.send(jpeg); try shouqu?.send(jpeg)
-                            report("正在投屏 · \(encodeWidth)×\(encodeHeight) · JPEG · \(profile.fps) FPS")
+                            report("正在投屏 · \(encodeWidth)×\(encodeHeight) · JPEG · \(sendFPS) FPS")
                             continue
                         }
                         if profile == .shouqu5 { try shouqu?.waitForVideoSlot() }

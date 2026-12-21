@@ -1218,6 +1218,11 @@ class ProjectionService : Service() {
         val profile = if (model == InstrumentModel.NINEBOT_FIVE) {
             StreamProfile(preset.width(), preset.height(), settings.fps.coerceAtMost(30),
                 preset.bitrate(), 0, StreamProfile.Scale.FIT)
+        } else if (model.isSymYunmo) {
+            // 三阳 Yunmo 车机：JPEG 发送帧率跟随「请求帧率」设置（20/30/60），不写死 10。
+            StreamProfile(preset.width(), preset.height(), settings.fps,
+                preset.bitrate(), 0, StreamProfile.Scale.FIT, StreamProfile.Codec.JPEG, 80,
+                StreamProfile.Transport.YUNMO_TCP)
         } else preset
         var canvasW = profile.width()
         var canvasH = profile.height()
