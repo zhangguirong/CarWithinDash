@@ -248,6 +248,9 @@ jobs:
             --notes body.md --output dist/ios-update.json
           python3 Tools/make_android_update.py dist/CarWithin-HUSKY-release.apk \
             --notes "$(cat body.md)" --output dist/android-update.json
+          # Android 客户端（AndroidUpdates.kt MANIFEST）在 Releases API 发现路径只认
+          # update.json 附件名；android-update.json 仅作仓库静态清单与归档用途。
+          cp -f dist/android-update.json dist/update.json
           echo "=== ios-update.json ==="; cat dist/ios-update.json
           echo "=== android-update.json ==="; cat dist/android-update.json
 
@@ -261,8 +264,9 @@ jobs:
           gh release upload "$TAG" \
             dist/CarWithin-HUSKY-unsigned.ipa \
             dist/CarWithin-HUSKY-release.apk \
-            dist/ios-update.json \
+            dist/update.json \
             dist/android-update.json \
+            dist/ios-update.json \
             --repo "$GITHUB_REPOSITORY" --clobber
 
       - name: Verify server-side digests match manifests
