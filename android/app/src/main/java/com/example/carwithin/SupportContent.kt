@@ -137,35 +137,25 @@ internal fun SupportContent(
                 Group {
                     Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("感谢你对开发与维护的支持", style = MaterialTheme.typography.titleMedium,
+                        Text("App 完全免费、无广告", style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold)
-                        Text("赞赏完全自愿，感谢每一份心意。", style = MaterialTheme.typography.bodyMedium,
+                        Text("所有功能不设付费门槛，捐赠完全自愿，也不会解锁任何额外内容。如果 SymDash 帮到了你，欢迎请作者喝杯咖啡。",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val sideBySide = maxWidth >= 310.dp && LocalDensity.current.fontScale < 1.3f
-                    val wechat: @Composable (Modifier) -> Unit = { modifier ->
-                        PaymentCode("微信赞赏", R.drawable.support_wechat, "微信赞赏码",
-                            if (saving) "正在保存…" else "保存赞赏码", modifier, enabled = !saving,
-                            onClick = ::saveWithPermission, onLongClick = { confirmSave = true })
-                    }
-                    val alipay: @Composable (Modifier) -> Unit = { modifier ->
-                        PaymentCode("支付宝", R.drawable.support_alipay, "支付宝收款码",
-                            "打开支付宝", modifier, onClick = ::openAlipay)
-                    }
-                    if (sideBySide) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            wechat(Modifier.weight(1f))
-                            alipay(Modifier.weight(1f))
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            wechat(Modifier.fillMaxWidth())
-                            alipay(Modifier.fillMaxWidth())
-                        }
-                    }
+                // fork 侧定制（SymDash）：对齐 HondaDash 版式——支付宝主卡（推荐）在上、微信卡在下，竖排全宽。
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PaymentCode("支付宝 · 推荐", R.drawable.support_alipay, "支付宝收款码",
+                        "打开支付宝", Modifier.fillMaxWidth(), onClick = ::openAlipay)
+                    PaymentCode("微信", R.drawable.support_wechat, "微信赞赏码",
+                        if (saving) "正在保存…" else "保存赞赏码", Modifier.fillMaxWidth(), enabled = !saving,
+                        onClick = ::saveWithPermission, onLongClick = { confirmSave = true })
                 }
+                Text("轻点按钮保存或打开；保存到相册后，可在支付应用中扫一扫。",
+                    Modifier.padding(horizontal = 6.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 Group {
                     SupportDescription("感谢每一位同行者", "一起让更多车型用上 CarPlay。感谢大家的代码、适配测试、资料与赞赏支持。")

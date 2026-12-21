@@ -414,9 +414,12 @@ final class DeveloperSupportViewController: UITableViewController {
             openAlipay()
         }
     }
-    // fork 侧定制：屏蔽支持者名单（原 3 段：说明/收款码/名单 → 2 段）。合并上游时保留 fork 侧取值。
-    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
+    // fork 侧定制（SymDash）：对齐 HondaDash 版式——说明卡 / 支付宝主卡（推荐）/ 微信卡，原 2 段并排改竖排。
+    override func numberOfSections(in tableView: UITableView) -> Int { 3 }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { 1 }
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        section == 2 ? CWL("轻点或长按二维码可保存到相册，稍后在支付应用中扫一扫即可。") : nil
+    }
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory ||
@@ -427,32 +430,24 @@ final class DeveloperSupportViewController: UITableViewController {
         cell.selectionStyle = .none
         if indexPath.section == 0 {
             var content = cell.defaultContentConfiguration()
-            content.text = CWL("感谢你对开发与维护的支持")
+            content.text = CWL("App 完全免费、无广告")
             content.textProperties.font = .preferredFont(forTextStyle: .headline)
             content.textProperties.numberOfLines = 0
-            content.secondaryText = CWL("赞赏完全自愿，感谢每一份心意。")
+            content.secondaryText = CWL("所有功能不设付费门槛，捐赠完全自愿，也不会解锁任何额外内容。如果 SymDash 帮到了你，欢迎请作者喝杯咖啡。")
             content.secondaryTextProperties.numberOfLines = 0
             cell.contentConfiguration = content
             return cell
         }
-        let custom: UIView
-        if indexPath.section == 1 {
-            let cards = UIStackView(arrangedSubviews: [paymentCard(wechat: true), paymentCard(wechat: false)])
-            cards.axis = .horizontal; cards.spacing = 12; cards.distribution = .fillEqually
-            custom = cards
-            cell.backgroundColor = .clear
-        } else {
-            // fork 侧定制：名单段已移除，此分支不再可达，返回空视图兜底。
-            custom = UIView()
-        }
+        // fork 侧定制（SymDash）：支付宝主卡（推荐）在上、微信卡在下，竖排全宽。
+        let custom = paymentCard(wechat: indexPath.section == 2)
         custom.translatesAutoresizingMaskIntoConstraints = false
+        cell.backgroundColor = .clear
         cell.contentView.addSubview(custom)
-        let inset: CGFloat = indexPath.section == 1 ? 0 : 20
         NSLayoutConstraint.activate([
-            custom.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: inset),
-            custom.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -inset),
-            custom.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: inset),
-            custom.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -inset)
+            custom.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
+            custom.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
+            custom.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
+            custom.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor)
         ])
         return cell
     }
@@ -463,7 +458,7 @@ final class DeveloperSupportViewController: UITableViewController {
         card.layer.cornerRadius = 20; card.layer.cornerCurve = .continuous
         let color: UIColor = wechat ? .systemGreen : .systemBlue
         let title = UILabel()
-        title.text = wechat ? CWL("微信赞赏") : CWL("支付宝")
+        title.text = wechat ? CWL("微信") : CWL("支付宝 · 推荐")
         title.font = .preferredFont(forTextStyle: .headline); title.adjustsFontForContentSizeCategory = true
         title.textAlignment = .center; title.numberOfLines = 0
         let image = UIImageView(image: UIImage(named: wechat ? "support-wechat.png" : "support-alipay.png"))

@@ -22,10 +22,28 @@ internal object AndroidUpdates {
 
     // 国内网络下 GitHub 直连不稳定：下载与清单读取失败时依次尝试镜像前缀（只换请求前缀，SHA-256 校验不变）。
     // API（api.github.com）不走镜像，发现失败时回退仓库 main 分支静态清单（见 inspect）。
-    internal val MIRROR_PREFIXES = listOf("https://gh-proxy.com/", "https://gh-proxy.net/")
+    // fork 侧定制（SymDash）：默认源补 ghfast.top；记忆上次成功源排最前；诊断页可整体关闭加速（大文件下载生效）。
+    internal val MIRROR_PREFIXES = listOf("https://ghfast.top/", "https://gh-proxy.com/", "https://gh-proxy.net/")
+    internal const val MIRROR_ENABLED_KEY = "releaseDownloadMirrorEnabled"
+    internal const val LAST_GOOD_MIRROR_KEY = "releaseLastGoodMirror"
 
-    internal fun downloadCandidates(address: String): List<String> =
-        listOf(address) + MIRROR_PREFIXES.map { it + address }
+    internal fun mirrorEnabled(prefs: android.content.SharedPreferences): Boolean =
+        !prefs.contains(MIRROR_ENABLED_KEY) || prefs.getBoolean(MIRROR_ENABLED_KEY, true)
+
+    internal fun downloadCandidates(address: String, prefs: android.content.SharedPreferences? = null): List<String> {
+        if (prefs != null && !mirrorEnabled(prefs)) return listOf(address)
+        val mirrors = MIRROR_PREFIXES.map { it + address }
+        val preferred = prefs?.getString(LAST_GOOD_MIRROR_KEY, null)
+            ?.takeIf { MIRROR_PREFIXES.contains(it) }
+            ?.let { it + address }
+        return if (preferred != null) listOf(preferred, address) + mirrors.filter { it != preferred }
+        else listOf(address) + mirrors
+    }
+
+    /** 下载成功后记录实际使用的镜像前缀（直连成功则清除记忆），下次下载优先走它。 */
+    internal fun noteMirrorSuccess(candidate: String, prefs: android.content.SharedPreferences) {
+        prefs.edit().putString(LAST_GOOD_MIRROR_KEY, MIRROR_PREFIXES.firstOrNull { candidate.startsWith(it) }).apply()
+    }
 
     data class Release(
         val tag: String, val name: String, val notes: String, val published: String,

@@ -73,9 +73,12 @@ internal object AndroidUpdateInstaller {
                         connection.disconnect()
                     }
                 }
-                for (candidate in AndroidUpdates.downloadCandidates(update.download)) {
+                val prefs = context.getSharedPreferences("projection", Context.MODE_PRIVATE)
+                for (candidate in AndroidUpdates.downloadCandidates(update.download, prefs)) {
                     try {
                         downloadOnce(candidate)
+                        // fork 侧定制（SymDash）：记录成功来源，下次下载优先走同一镜像。
+                        AndroidUpdates.noteMirrorSuccess(candidate, prefs)
                         completed = true
                         break
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {

@@ -107,6 +107,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     /// 三阳哈士奇 150/300 与三阳 Yunmo 车机（巡弋 250/400 · 飞度 5）的 CarPlay 帧率上限；
     /// 哈士奇仪表链路的编码帧率仍按车型预设，三阳 Yunmo 车机的 JPEG 发送帧率跟随此设置。
     private let carPlayFrameRateControl = ChoiceMenu(items: ["30 FPS", "45 FPS", "60 FPS"])
+    // fork 侧定制（SymDash）：三阳 Yunmo 渲染尺寸模式（画面 › 车机尺寸）。
+    private let symDashSizeControl = ChoiceMenu(items: [CWL("自动"), CWL("2 倍"), CWL("自定义")])
+    private let symDashCustomField = UITextField()
     private let codecControl = ChoiceMenu(items: [CWL("自动"), "H.264", "H.265"])
     /// 0 = follow the head unit's screen, 1 = the fixed resolution.
     private let sizeModeControl = ChoiceMenu(items: [CWL("跟随车机"), CWL("固定尺寸")])
@@ -443,6 +446,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private lazy var pictureInPicture = CarPlayPictureInPicture(surface: videoSurface)
     private let keepAlive = BackgroundKeepAlive()
     private let keepAliveSwitch = UISwitch()
+    // fork 侧定制（SymDash）：GitHub 下载加速开关（默认开启，见 AppReleaseService.mirrorEnabledKey）。
+    private let mirrorAccelerateSwitch = UISwitch()
     private let headUnitOutput = ChoiceMenu(items: HeadUnitOutput.menuOrder.map(\.title), wrapsTitle: true)
     private enum HeadUnitOutput: Int {
         // Persisted in headUnitOutputV2. Append new modes after existing values.
@@ -2622,6 +2627,45 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if let live = liveDisplay, live.fps == plan.fps { return }
         restartCarPlay(reason: CWL("帧率改为 {1} FPS", [String(describing: plan.fps)]))
     }
+
+    // fork 侧定制（SymDash）：车机尺寸模式切换。只改渲染画布，JPEG 发送尺寸恒为仪表上报的 800×352。
+    @objc private func symDashSizeChanged() {
+        let modes = ["auto", "super2x", "custom"]
+        let mode = modes[max(0, symDashSizeControl.selectedSegmentIndex)]
+        UserDefaults.standard.set(mode, forKey: MotorcycleProfile.symDashSizeModeKey)
+        symDashCustomField.isEnabled = mode == "custom"
+        reloadVisibleSettings()
+        guard running, modeControl.selectedSegmentIndex == 1 else { return }
+        let titles = [CWL("自动"), CWL("2 倍"), CWL("自定义")]
+        restartCarPlay(reason: CWL("车机尺寸已改为「{1}」", [titles[max(0, symDashSizeControl.selectedSegmentIndex)]]))
+    }
+
+    // 自定义尺寸输入：宽松解析（x/×/*/，/，均可分隔），64–4096 偶数对齐；非法输入不保存并回退当前生效值。
+    @objc private func symDashCustomEdited() {
+        let defaults = UserDefaults.standard
+        let text = (symDashCustomField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = text.split(whereSeparator: { "xX×*，, ".contains($0) }).compactMap { Int($0) }
+        guard parts.count == 2, MotorcycleProfile.isValidSymDashCustomCanvas(width: parts[0], height: parts[1]) else {
+            if let width = defaults.object(forKey: MotorcycleProfile.symDashCustomWidthKey) as? Int,
+               let height = defaults.object(forKey: MotorcycleProfile.symDashCustomHeightKey) as? Int,
+               MotorcycleProfile.isValidSymDashCustomCanvas(width: width, height: height) {
+                symDashCustomField.text = "\(width)×\(height)"
+            } else {
+                symDashCustomField.text = ""
+            }
+            alert(CWL("自定义尺寸无效"), CWL("请输入 64–1920 之间的偶数宽高，总像素不超过 1920×1080，例如 1600×704。"))
+            return
+        }
+        defaults.set(parts[0], forKey: MotorcycleProfile.symDashCustomWidthKey)
+        defaults.set(parts[1], forKey: MotorcycleProfile.symDashCustomHeightKey)
+        guard running, modeControl.selectedSegmentIndex == 1 else { return }
+        restartCarPlay(reason: CWL("车机尺寸已改为 {1}×{2}", [String(parts[0]), String(parts[1])]))
+    }
+
+    // fork 侧定制（SymDash）：GitHub 下载加速开关。
+    @objc private func mirrorToggleChanged() {
+        UserDefaults.standard.set(mirrorAccelerateSwitch.isOn, forKey: AppReleaseService.mirrorEnabledKey)
+    }
     private var selectedCarPlayMaxFPS: Int {
         let saved = UserDefaults.standard.object(forKey: "carPlayMaxFPS") as? Int ?? 30
         return [30, 45, 60].contains(saved) ? saved : 30
@@ -4541,17 +4585,30 @@ extension ReceiverViewController {
         sizeModeControl.selectedSegmentIndex = defaults.object(forKey: "displaySizeMode") as? Int ?? 0
         frameRateControl.selectedSegmentIndex = [0: 0, 30: 1, 60: 2][defaults.object(forKey: "displayMaxFPS") as? Int ?? 60] ?? 2
         carPlayFrameRateControl.selectedSegmentIndex = [30: 0, 45: 1, 60: 2][defaults.object(forKey: "carPlayMaxFPS") as? Int ?? 30] ?? 0
+        symDashSizeControl.selectedSegmentIndex = ["auto": 0, "super2x": 1, "custom": 2][defaults.string(forKey: MotorcycleProfile.symDashSizeModeKey) ?? "auto"] ?? 0
+        symDashCustomField.isEnabled = symDashSizeControl.selectedSegmentIndex == 2
+        if let width = defaults.object(forKey: MotorcycleProfile.symDashCustomWidthKey) as? Int,
+           let height = defaults.object(forKey: MotorcycleProfile.symDashCustomHeightKey) as? Int,
+           MotorcycleProfile.isValidSymDashCustomCanvas(width: width, height: height) {
+            symDashCustomField.text = "\(width)×\(height)"
+        } else {
+            symDashCustomField.text = ""
+        }
+        symDashCustomField.addTarget(self, action: #selector(symDashCustomEdited), for: .editingDidEnd)
         codecControl.selectedSegmentIndex = ["auto": 0, "h264": 1, "h265": 2][defaults.string(forKey: "videoCodec") ?? "h264"] ?? 1
         let savedWidth = defaults.object(forKey: "widthPhysicalMM") as? Int ?? CarPlayInfo.defaultWidthPhysicalMM
         iconSizeControl.selectedSegmentIndex = ReceiverConfiguration.iconSizes.firstIndex { $0.widthMM == savedWidth } ?? 1
         performanceControl.selectedSegmentIndex = BrowserPerformance.allCases.firstIndex(of:
             BrowserPerformance(rawValue: defaults.string(forKey: "browserPerformance") ?? "") ?? .auto) ?? 0
         autoRestartSwitch.isOn = defaults.object(forKey: "autoRestart") as? Bool ?? false
+        mirrorAccelerateSwitch.isOn = AppReleaseService.mirrorEnabled()
+        mirrorAccelerateSwitch.addTarget(self, action: #selector(mirrorToggleChanged), for: .valueChanged)
         showTouchesSwitch.isOn = defaults.bool(forKey: "showTouches")
         instrumentTouchSwitch.isOn = defaults.bool(forKey: "instrumentTouch")
         carButtonSwitch.isOn = defaults.object(forKey: "carButton") as? Bool ?? true
         frameRateControl.addTarget(self, action: #selector(frameRateChanged), for: .valueChanged)
         carPlayFrameRateControl.addTarget(self, action: #selector(frameRateChanged), for: .valueChanged)
+        symDashSizeControl.addTarget(self, action: #selector(symDashSizeChanged), for: .valueChanged)
         let displayControls: [UIControl] = [resolutionControl, aspectRatioControl, sizeModeControl, codecControl, iconSizeControl,
                                             performanceControl, autoRestartSwitch, showTouchesSwitch, instrumentTouchSwitch, carButtonSwitch]
         displayControls.forEach { $0.addTarget(self, action: #selector(displaySettingChanged), for: .valueChanged) }
@@ -5178,15 +5235,25 @@ extension ReceiverViewController {
     }
 
     private func aboutLinks() -> [SettingsRow] {
+        // fork 侧定制（SymDash）：按固定顺序重排——我的 GitHub、原作者 GitHub、关注作者、检查更新、版本记录、支持作者。
         [
-            .externalLink(CWL("GitHub 项目"), icon: ("chevron.left.forwardslash.chevron.right", .systemIndigo)) {
-                UIApplication.shared.open(Self.projectURL)
+            .externalLink(CWL("我的 GitHub"), icon: ("person.crop.circle", .systemIndigo)) {
+                UIApplication.shared.open(URL(string: "https://github.com/zhangguirong")!)
+            },
+            .externalLink(CWL("原作者 GitHub"), icon: ("chevron.left.forwardslash.chevron.right", .systemGray)) {
+                UIApplication.shared.open(URL(string: "https://github.com/xmz28")!)
+            },
+            .externalLink(CWL("关注作者"), icon: ("heart.fill", .systemRed), detail: CWL("抖音")) {
+                UIApplication.shared.open(Self.authorURL)
             },
             .action(CWL("检查更新"), icon: ("arrow.clockwise.circle.fill", .systemBlue), detail: { [unowned self] in
                 self.checkingForUpdates ? CWL("检查中…") : nil
             }) { [unowned self] in self.checkForUpdates() },
             .action(CWL("版本记录"), icon: ("clock.arrow.circlepath", .systemPurple)) { [unowned self] in
                 self.showVersionHistory()
+            },
+            .page(CWL("支持作者"), icon: ("cup.and.saucer.fill", .systemOrange)) {
+                DeveloperSupportViewController()
             }
             // fork 侧定制：屏蔽「赞赏与支持」（上游赞赏页对本仓库用户无意义）。合并上游时保留 fork 侧取值。
         ]
@@ -5400,6 +5467,16 @@ extension ReceiverViewController {
                 ])]
     }
 
+    // fork 侧定制（SymDash）：三阳 Yunmo 渲染尺寸 section。自定义档位时显示输入行。
+    private func symDashSizeSection() -> SettingsSection {
+        let mode = UserDefaults.standard.string(forKey: MotorcycleProfile.symDashSizeModeKey) ?? "auto"
+        var rows: [SettingsRow] = [.control(CWL("车机尺寸"), icon: ("arrow.up.left.and.arrow.down.right", .systemTeal), symDashSizeControl)]
+        if mode == "custom" {
+            rows.append(.field(CWL("自定义尺寸"), symDashCustomField, placeholder: CWL("如 1600×704")))
+        }
+        return SettingsSection(footer: CWL("只改手机端渲染画布：自动=原生 1:1（800×352）；2 倍=1600×704 超采样，图标更清晰；自定义支持 64–4096 的偶数宽高。发送给仪表的画面始终按仪表上报的 800×352 编码。修改后自动重启 CarPlay。"), rows)
+    }
+
     fileprivate func displayPage() -> SettingsPageController {
         page(CWL("画面")) { [unowned self] in
             if let profile = outputMode.motorcycleProfile {
@@ -5414,6 +5491,8 @@ extension ReceiverViewController {
                     sections.append(SettingsSection(footer: CWL("修改后自动重启 CarPlay。此选项调整 CarPlay 画面帧率上限（30–60 FPS）；三阳 Yunmo 车机的 JPEG 发送帧率也跟随此设置。"), [
                         .control(CWL("CarPlay 帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), carPlayFrameRateControl)
                     ]))
+                    // fork 侧定制（SymDash）：渲染尺寸档位。发送给仪表的 JPEG 始终按仪表上报的 800×352 编码。
+                    sections.append(symDashSizeSection())
                 }
                 sections.append(viewAreaSection())
                 sections.append(SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), sizeControl)]))
@@ -7055,15 +7134,24 @@ extension ReceiverViewController {
 
     private func diagnosticsPage() -> SettingsPageController {
         page(CWL("诊断与实验")) { [unowned self] in
-            experimentSections() + [diagnosticsSection()]
+            experimentSections() + [mirrorSection()] + [diagnosticsSection()]
         }
+    }
+
+    // fork 侧定制（SymDash）：GitHub 下载加速开关。镜像只换请求前缀，SHA-256 校验与来源无关。
+    private func mirrorSection() -> SettingsSection {
+        SettingsSection(footer: CWL("国内网络下载 GitHub 附件（更新包）时自动尝试镜像前缀（ghfast.top、gh-proxy 等），并优先使用上次成功的来源；文件校验与来源无关。关闭后仅直连 GitHub。"), [
+            .control(CWL("GitHub 下载加速"), icon: ("bolt.horizontal.circle.fill", .systemBlue), mirrorAccelerateSwitch)
+        ])
     }
 
     fileprivate func aboutPage() -> SettingsPageController {
         page(CWL("关于")) { [unowned self] in
             [
                 SettingsSection([.view(self.aboutIdentityCard())]),
-                SettingsSection(footer: "Copyright © 2026 xmz28", self.aboutLinks())
+                SettingsSection(self.aboutLinks()),
+                // fork 侧定制（SymDash）：底部声明。
+                SettingsSection(footer: CWL("二次开发作者：zhangguirong · 原作者：xmz28 · 与三阳（SYM）官方无关 · 非官方应用"), [])
             ]
         }
     }
@@ -7084,15 +7172,11 @@ extension ReceiverViewController {
             icon.heightAnchor.constraint(equalTo: icon.widthAnchor)
         ])
         let name = UILabel()
-        name.text = "CarWithin"
+        // fork 侧定制（SymDash）：关于页品牌名改为 SymDash；版本号不再展示（见「检查更新」「版本记录」）。
+        name.text = "SymDash"
         name.font = .preferredFont(forTextStyle: .title2)
         name.adjustsFontForContentSizeCategory = true
         name.accessibilityTraits.insert(.header)
-        let version = UILabel()
-        version.text = CWL("版本 {1}（{2}）", [String(describing: info["CFBundleShortVersionString"] as? String ?? "-"), String(describing: info["CFBundleVersion"] as? String ?? "-")])
-        version.font = .preferredFont(forTextStyle: .subheadline)
-        version.textColor = .secondaryLabel
-        version.adjustsFontForContentSizeCategory = true
         let introduction = UILabel()
         introduction.text = CWL("在 iPhone 上启动 CarPlay，通过浏览器或兼容的 CarLife 车机查看和操控。")
         introduction.font = .preferredFont(forTextStyle: .subheadline)
@@ -7101,12 +7185,12 @@ extension ReceiverViewController {
         introduction.textAlignment = .center
         introduction.numberOfLines = 0
 
-        let card = UIStackView(arrangedSubviews: [icon, name, version, introduction])
+        let card = UIStackView(arrangedSubviews: [icon, name, introduction])
         card.axis = .vertical
         card.alignment = .center
         card.spacing = 4
         card.setCustomSpacing(12, after: icon)
-        card.setCustomSpacing(12, after: version)
+        card.setCustomSpacing(12, after: name)
         card.isLayoutMarginsRelativeArrangement = true
         card.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 16, leading: 8, bottom: 16, trailing: 8)
         return card

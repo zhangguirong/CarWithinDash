@@ -61,6 +61,9 @@ final class ReleaseDownload: NSObject, ObservableObject, URLSessionDownloadDeleg
     }
 
     private func finishSuccess(file: URL) {
+        if candidateIndex >= 0 && candidateIndex < candidateURLs.count {
+            AppReleaseService.noteMirrorSuccess(candidateURLs[candidateIndex])
+        }
         self.file = file
         progress = 1
         isDownloading = false

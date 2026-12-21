@@ -91,6 +91,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.outlined.List
@@ -127,6 +129,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -825,6 +828,34 @@ class MainActivity : ComponentActivity() {
                                             }
                                             Rule()
                                         }
+                                        if (service != null && state.model.isSymYunmo) {
+                                            // fork 侧定制（SymDash）：渲染尺寸档位（自动=原生 1:1 / 2 倍超采样 / 自定义带校验）。
+                                            // 只改 CarLife 渲染画布；发送给仪表的画面恒为仪表上报的 800×352。改档重开投屏生效。
+                                            var sizeExpanded by remember { mutableStateOf(false) }
+                                            var editingCustomSize by remember { mutableStateOf(false) }
+                                            Box {
+                                                Setting(Icons.Outlined.AspectRatio, Blue, "车机尺寸", state.symDashSizeLabel,
+                                                    enabled = idle, selector = true) { sizeExpanded = true }
+                                                DropdownMenu(sizeExpanded, { sizeExpanded = false }) {
+                                                    DropdownMenuItem(text = { Text("自动（原生 1:1，800×352）") }, onClick = {
+                                                        service?.setSymDashSize("auto"); sizeExpanded = false
+                                                    })
+                                                    DropdownMenuItem(text = { Text("2 倍超采样（1600×704）") }, onClick = {
+                                                        service?.setSymDashSize("super2x"); sizeExpanded = false
+                                                    })
+                                                    DropdownMenuItem(text = { Text("自定义…") }, onClick = {
+                                                        sizeExpanded = false; editingCustomSize = true
+                                                    })
+                                                }
+                                            }
+                                            if (editingCustomSize) SymDashCustomSizeDialog(
+                                                initial = state.symDashSizeLabel.takeIf { it.matches(Regex("\\d+×\\d+")) } ?: "",
+                                                dismiss = { editingCustomSize = false }) { w, h ->
+                                                service?.setSymDashSize("custom", w, h)
+                                                editingCustomSize = false
+                                            }
+                                            Rule()
+                                        }
                                         var expanded by remember { mutableStateOf(false) }
                                         Box {
                                             Setting(ImageVector.vectorResource(R.drawable.ic_frame_speed), Green, "请求帧率", "${state.fps} FPS",
@@ -931,10 +962,9 @@ class MainActivity : ComponentActivity() {
                                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Image(painterResource(R.drawable.carwithin_ios_icon), null,
                                                 Modifier.size(76.dp).clip(RoundedCornerShape(16.dp)))
-                                            Text("CarWithin", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
-                                            Text("版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text("在 Android 手机上运行本机 CarLife，并把画面投送到兼容仪表。",
+                                            // fork 侧定制（SymDash）：品牌名 SymDash；版本号不再展示（见「检查更新」「版本记录」）。
+                                            Text("SymDash", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
+                                            Text("在 Android 手机上运行本机 CarLife，把导航投进三阳仪表。",
                                                 modifier = Modifier.padding(top = 4.dp), textAlign = TextAlign.Center,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 style = MaterialTheme.typography.bodyMedium)
@@ -942,15 +972,29 @@ class MainActivity : ComponentActivity() {
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Group {
-                                            Setting(Icons.Outlined.Share, Indigo, "GitHub 项目", external = true) { open(AndroidUpdates.REPO) }
+                                            // fork 侧定制（SymDash）：固定顺序——我的 GitHub / 原作者 GitHub / 关注作者 / 检查更新 / 版本记录 / 支持作者。
+                                            Setting(Icons.Outlined.Person, Indigo, "我的 GitHub", external = true) { open("https://github.com/zhangguirong") }
+                                            Rule()
+                                            Setting(Icons.Outlined.Share, Gray, "原作者 GitHub", external = true) { open("https://github.com/xmz28") }
+                                            Rule()
+                                            // fork 侧定制：作者本人的抖音主页（由短链 v.douyin.com/Xqq0I6fh0fY 解析出 sec_uid，永久有效）。合并上游时保留 fork 侧取值。
+                                            Setting(Icons.Outlined.FavoriteBorder, Red, "关注作者", "抖音", external = true) { open("https://www.douyin.com/user/MS4wLjABAAAAIXBWNmEamA6K3v_eVAd4YpEQLUzwePTK2xFnhGfSc14") }
                                             Rule()
                                             Setting(Icons.Outlined.Refresh, Blue, "检查更新", if (checking) "正在检查" else null,
                                                 enabled = !checking, chevron = false) { check(true) }
                                             Rule()
                                             Setting(Icons.Outlined.DateRange, Purple, "版本记录", chevron = false) { page = Page.HISTORY }
+                                            Rule()
+                                            Setting(ImageVector.vectorResource(R.drawable.ic_support_coffee), Orange, "支持作者") {
+                                                supportRoot = Page.COFFEE
+                                                coffeeFromSettings = true
+                                                page = Page.COFFEE
+                                            }
                                         // fork 侧定制：屏蔽「赞赏与支持」（上游赞赏页对本仓库用户无意义）。合并上游时保留 fork 侧取值。
                                     }
-                                        Text("Copyright © 2026 xmz28", Modifier.padding(horizontal = 18.dp),
+                                        // fork 侧定制（SymDash）：底部声明。
+                                        Text("二次开发作者：zhangguirong · 原作者：xmz28 · 与三阳（SYM）官方无关 · 非官方应用",
+                                            Modifier.padding(horizontal = 18.dp),
                                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         TextButton(onClick = {
                                             val text = listOf("CarNine-NOTICE.txt", "KCP-LICENSE.txt").joinToString("\n\n") { file ->
@@ -965,6 +1009,22 @@ class MainActivity : ComponentActivity() {
                                     releaseDetails = AndroidReleaseDetails(release)
                                 }
                                 Page.DIAGNOSTICS -> {
+                                    Group("网络") {
+                                        // fork 侧定制（SymDash）：GitHub 下载加速开关（默认开启）。镜像只换请求前缀，SHA-256 校验与来源无关。
+                                        val mirrorPrefs = remember { getSharedPreferences("projection", MODE_PRIVATE) }
+                                        var mirrorEnabled by remember {
+                                            mutableStateOf(!mirrorPrefs.contains(AndroidUpdates.MIRROR_ENABLED_KEY) ||
+                                                mirrorPrefs.getBoolean(AndroidUpdates.MIRROR_ENABLED_KEY, true))
+                                        }
+                                        Setting(Icons.Outlined.Share, Blue, "GitHub 下载加速",
+                                            subtitle = "下载更新包时自动尝试镜像（ghfast.top、gh-proxy 等），并优先使用上次成功的来源；关闭后仅直连 GitHub",
+                                            trailing = {
+                                                Switch(mirrorEnabled, onCheckedChange = { enabled ->
+                                                    mirrorEnabled = enabled
+                                                    mirrorPrefs.edit().putBoolean(AndroidUpdates.MIRROR_ENABLED_KEY, enabled).apply()
+                                                })
+                                            })
+                                    }
                                     Group("CarLife") {
                                         Setting(Icons.AutoMirrored.Outlined.ArrowForward, Blue, "仅连接 CarLife", enabled = !state.carLifeRunning && service != null) {
                                             service?.startCarLife()
@@ -2969,4 +3029,46 @@ private class PreviewView(
             dragging = false
         }
     }
+}
+
+/**
+ * fork 侧定制（SymDash）：自定义车机尺寸对话框。宽松解析（x/×/*/，/,/空格 均可分隔），
+ * 校验 64–1920 偶数宽高且总像素不超过 1920×1080（与 StreamProfile 紧凑构造器约束一致）。
+ */
+@Composable
+private fun SymDashCustomSizeDialog(initial: String, dismiss: () -> Unit, onConfirm: (Int, Int) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun validate(): Pair<Int, Int>? {
+        val parts = text.trim().split(Regex("[xX×*，,\\s]+")).mapNotNull { it.toIntOrNull() }
+        if (parts.size != 2) return null
+        val (w, h) = parts
+        if (w !in 64..1920 || h !in 64..1920) return null
+        if (w % 2 != 0 || h % 2 != 0) return null
+        if (w.toLong() * h > 2_073_600L) return null
+        return w to h
+    }
+    AlertDialog(onDismissRequest = dismiss,
+        title = { Text("自定义车机尺寸") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("宽高用 × 分隔（也支持 x、*、，）。64–1920 的偶数宽高，总像素不超过 1920×1080。发送给仪表的画面始终按仪表上报的 800×352 编码。",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value = text, onValueChange = { text = it; error = null },
+                    singleLine = true, isError = error != null,
+                    placeholder = { Text("1600×704") },
+                    supportingText = { error?.let { Text(it, color = MaterialTheme.colorScheme.error) } })
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val size = validate()
+                if (size == null) {
+                    error = "格式或范围无效：64–1920 的偶数宽高，总像素 ≤ 1920×1080"
+                } else {
+                    onConfirm(size.first, size.second)
+                }
+            }) { Text("确定") }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } })
 }

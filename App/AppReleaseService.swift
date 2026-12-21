@@ -120,10 +120,18 @@ struct AppReleaseService {
         URL(string: "https://cdn.jsdelivr.net/gh/\(AppRelease.repoSlug)@main/updates/ios-update.json")!,
         URL(string: "https://raw.githubusercontent.com/\(AppRelease.repoSlug)/main/updates/ios-update.json")!,
     ]
-    // 下载镜像：canonical 附件地址放首位；镜像只换请求前缀，落盘校验（大小 + SHA-256 + ZIP 头）不变。
-    static let defaultMirrorPrefixes = ["https://gh-proxy.com/", "https://gh-proxy.net/"]
+    // 下载镜像：canonical 附件地址始终参与；镜像只换请求前缀，落盘校验（大小 + SHA-256 + ZIP 头）不变。
+    // fork 侧定制（SymDash）：默认源补 ghfast.top；记忆上次成功源排最前；设置页可整体关闭加速。
+    static let defaultMirrorPrefixes = ["https://ghfast.top/", "https://gh-proxy.com/", "https://gh-proxy.net/"]
+    static let mirrorEnabledKey = "releaseDownloadMirrorEnabled"
+    static let lastGoodMirrorKey = "releaseLastGoodMirror"
+
+    static func mirrorEnabled(defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: mirrorEnabledKey) == nil || defaults.bool(forKey: mirrorEnabledKey)
+    }
 
     static func downloadCandidates(for url: URL, defaults: UserDefaults = .standard) -> [URL] {
+        guard mirrorEnabled(defaults: defaults) else { return [url] }
         var prefixes = defaultMirrorPrefixes
         if let saved = defaults.string(forKey: "releaseMirrorPrefixes") {
             let custom = saved.split(separator: ",")
@@ -131,7 +139,24 @@ struct AppReleaseService {
                 .filter { $0.hasPrefix("https://") }
             if !custom.isEmpty { prefixes = custom }
         }
-        return [url] + prefixes.compactMap { URL(string: $0 + url.absoluteString) }
+        let mirrors = prefixes.compactMap { URL(string: $0 + url.absoluteString) }
+        // 记忆上次成功源排最前（仅镜像；直连 canonical 恒在候选中）。
+        if let prefix = defaults.string(forKey: lastGoodMirrorKey),
+           let preferred = URL(string: prefix + url.absoluteString) {
+            var seen = Set<URL>()
+            return ([preferred, url] + mirrors.filter { $0 != preferred }).filter { seen.insert($0).inserted }
+        }
+        return [url] + mirrors
+    }
+
+    /// 下载成功后记录实际使用的镜像前缀（直连成功则清除记忆），下次发版下载优先走它。
+    static func noteMirrorSuccess(_ url: URL, defaults: UserDefaults = .standard) {
+        guard mirrorEnabled(defaults: defaults) else { return }
+        if let prefix = defaultMirrorPrefixes.first(where: { url.absoluteString.hasPrefix($0) }) {
+            defaults.set(prefix, forKey: lastGoodMirrorKey)
+        } else {
+            defaults.removeObject(forKey: lastGoodMirrorKey)
+        }
     }
     let session: URLSession
     init(session: URLSession = .shared) { self.session = session }

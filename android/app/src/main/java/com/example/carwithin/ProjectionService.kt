@@ -125,6 +125,8 @@ internal data class ProjectionState(
     val outputRunning: Boolean = false,
     val testPattern: Boolean = false,
     val fps: Int = DEFAULT_CARLIFE_FPS,
+    /** fork 侧定制（SymDash）：三阳 Yunmo「车机尺寸」档位显示值。 */
+    val symDashSizeLabel: String = "自动 800×352",
     val resolutionMode: CarLifeResolutionMode = DEFAULT_CARLIFE_RESOLUTION_MODE,
     val resolvedCanvasWidth: Int = InstrumentOutput.WIDTH,
     val resolvedCanvasHeight: Int = InstrumentOutput.HEIGHT,
@@ -348,6 +350,7 @@ class ProjectionService : Service() {
         val (canvasW, canvasH) = resolveCarLifeCanvas(savedResMode, initialModel, phoneW, phoneH)
         mutableState.update {
             it.copy(fps = settings.getInt("fps", DEFAULT_CARLIFE_FPS).takeIf { fps -> fps in carLifeFrameRates } ?: DEFAULT_CARLIFE_FPS,
+                symDashSizeLabel = symDashSizeLabel(),
                 resolutionMode = savedResMode,
                 resolvedCanvasWidth = canvasW,
                 resolvedCanvasHeight = canvasH,
@@ -890,6 +893,36 @@ class ProjectionService : Service() {
         settings.edit().putInt("fps", fps).apply()
     }
 
+    // fork 侧定制（SymDash）：三阳 Yunmo 渲染画布档位（auto=原生 800×352 / 2x=1600×704 / custom 带校验，非法回退 auto）。
+    internal fun symDashRenderSize(): Pair<Int, Int> = when (settings.getString("symDashSizeMode", "auto")) {
+        "super2x" -> 1600 to 704
+        "custom" -> {
+            val w = settings.getInt("symDashCustomWidth", 0)
+            val h = settings.getInt("symDashCustomHeight", 0)
+            if (w in 64..1920 && h in 64..1920 && w % 2 == 0 && h % 2 == 0 && w.toLong() * h <= 2_073_600L) w to h else 800 to 352
+        }
+        else -> 800 to 352
+    }
+
+    internal fun symDashSizeLabel(): String {
+        val mode = settings.getString("symDashSizeMode", "auto") ?: "auto"
+        val (w, h) = symDashRenderSize()
+        return when (mode) {
+            "auto" -> "自动 ${w}×$h"
+            "super2x" -> "2 倍 ${w}×$h"
+            else -> "$w×$h"
+        }
+    }
+
+    /** 写入车机尺寸档位；custom 时同步写入自定义宽高（改档需重开投屏生效）。 */
+    internal fun setSymDashSize(mode: String, customWidth: Int = 0, customHeight: Int = 0) {
+        settings.edit().putString("symDashSizeMode", mode).apply()
+        if (mode == "custom") {
+            settings.edit().putInt("symDashCustomWidth", customWidth).putInt("symDashCustomHeight", customHeight).apply()
+        }
+        mutableState.update { it.copy(symDashSizeLabel = symDashSizeLabel()) }
+    }
+
     internal fun selectResolutionMode(mode: CarLifeResolutionMode) {
         if (source != null || output != null) return
         val (phoneW, phoneH) = phoneScreenSize()
@@ -974,7 +1007,7 @@ class ProjectionService : Service() {
     private fun canvasKey(host: LocalCarLifeHost?): String? {
         val model = state.value.model
         if (model == InstrumentModel.IMPORTED || host != LocalCarLifeHost.BAIDU_CARLIFE || !model.isInstrument ||
-            model == InstrumentModel.CFMOTO_800MTX ||
+            model == InstrumentModel.CFMOTO_800MTX || model.isSymYunmo ||
             getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false)) return null
         return "instrument_canvas_" + model.name + "_" + displayArea(model).encode()
     }
@@ -998,7 +1031,14 @@ class ProjectionService : Service() {
             resolvedCanvasFor(state.value.resolutionMode)
         } else if (state.value.model.isInstrument) {
             val model = state.value.model
-            state.value.imported?.sourceSize ?: instrumentCanvas(checkNotNull(model.profile), displayArea(model))
+            // fork 侧定制（SymDash）：三阳 Yunmo 渲染画布跟随「车机尺寸」档位；发送尺寸仍恒为仪表上报的 800×352。
+            state.value.imported?.sourceSize
+                ?: (if (model.isSymYunmo) {
+                    val (w, h) = symDashRenderSize()
+                    instrumentCanvas(checkNotNull(model.profile), displayArea(model), w, h)
+                } else {
+                    instrumentCanvas(checkNotNull(model.profile), displayArea(model))
+                })
         } else {
             InstrumentOutput.WIDTH to InstrumentOutput.HEIGHT
         }
@@ -1220,9 +1260,11 @@ class ProjectionService : Service() {
                 preset.bitrate(), 0, StreamProfile.Scale.FIT)
         } else if (model.isSymYunmo) {
             // 三阳 Yunmo 车机：JPEG 发送帧率跟随「请求帧率」设置（20/30/60），不写死 10。
-            StreamProfile(preset.width(), preset.height(), settings.fps,
+            // fork 侧定制（SymDash）：渲染画布跟随「车机尺寸」档位；发送尺寸恒为仪表上报的 800×352（StreamProfile.symYunmo 标记）。
+            val (renderW, renderH) = symDashRenderSize()
+            StreamProfile(renderW, renderH, settings.fps,
                 preset.bitrate(), 0, StreamProfile.Scale.FIT, StreamProfile.Codec.JPEG, 80,
-                StreamProfile.Transport.YUNMO_TCP)
+                StreamProfile.Transport.YUNMO_TCP, false, true)
         } else preset
         var canvasW = profile.width()
         var canvasH = profile.height()
