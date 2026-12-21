@@ -78,29 +78,39 @@ jobs:
           "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;37.0.0"
           "$SDKMANAGER" --list_installed | grep -E "platforms;android-37|build-tools;37" || true
 
-      - name: Build debug APK
+      - name: Decode signing keystore
+        env:
+          CARWITHIN_KEYSTORE_B64: ${{ secrets.CARWITHIN_KEYSTORE_B64 }}
+        run: |
+          set -e
+          echo "$CARWITHIN_KEYSTORE_B64" | base64 -d > android/app/ci-release.keystore
+          ls -la android/app/ci-release.keystore
+
+      - name: Build release APK
+        env:
+          CARWITHIN_KEYSTORE_PASSWORD: ${{ secrets.CARWITHIN_KEYSTORE_PASSWORD }}
         run: |
           set -e
           cd android
           # Maven Central / Gradle Plugin Portal 偶发限流时，Gradle 会把 403/429
           # 当成 "Could not find <artifact>"（典型：一次报 50+ 个依赖缺失）。
           # 首次失败后强制刷新依赖元数据重试一次；若是源码编译错误，重试仍会失败。
-          if ! ./gradlew --no-daemon assembleDebug --stacktrace; then
+          if ! ./gradlew --no-daemon assembleRelease --stacktrace; then
             echo "::warning::首次构建失败，20 秒后强制刷新依赖重试一次"
             sleep 20
-            ./gradlew --no-daemon --refresh-dependencies assembleDebug --stacktrace
+            ./gradlew --no-daemon --refresh-dependencies assembleRelease --stacktrace
           fi
 
       - name: Rename and checksum APK
         run: |
           set -e
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/CarWithin-HUSKY-debug.apk
-          sha256sum dist/CarWithin-HUSKY-debug.apk
+          cp android/app/build/outputs/apk/release/app-release.apk dist/CarWithin-HUSKY-release.apk
+          sha256sum dist/CarWithin-HUSKY-release.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: CarWithin-HUSKY-debug-apk
-          path: dist/CarWithin-HUSKY-debug.apk
+          name: CarWithin-HUSKY-release-apk
+          path: dist/CarWithin-HUSKY-release.apk
           retention-days: 30
