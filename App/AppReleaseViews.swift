@@ -123,7 +123,7 @@ final class ReleaseDownload: NSObject, ObservableObject, URLSessionDownloadDeleg
             try? FileManager.default.removeItem(at: location)
             Task { @MainActor [weak self] in
                 guard let self, self.requestID == identifier else { return }
-                self.handleFailure(identifier: identifier, message: error.localizedDescription)
+                self.handleFailure(identifier: identifier ?? "", message: error.localizedDescription)
             }
         }
     }
@@ -134,7 +134,7 @@ final class ReleaseDownload: NSObject, ObservableObject, URLSessionDownloadDeleg
         let identifier = task.taskDescription
         Task { @MainActor [weak self] in
             guard let self, self.requestID == identifier else { return }
-            self.handleFailure(identifier: identifier, message: error.localizedDescription)
+            self.handleFailure(identifier: identifier ?? "", message: error.localizedDescription)
         }
     }
 }

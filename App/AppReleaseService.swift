@@ -179,7 +179,7 @@ struct AppReleaseService {
             do {
                 let (data, _) = try await read(address.absoluteString)
                 let metadata = try Self.decoder().decode(IOSUpdateMetadata.self, from: data)
-                let ipaURL = Self.repository.appendingPathComponent("releases/download")
+                let ipaURL = AppRelease.repository.appendingPathComponent("releases/download")
                     .appendingPathComponent(metadata.releaseTag).appendingPathComponent(metadata.ipaName)
                 var release = AppRelease(id: 0, tag_name: metadata.releaseTag, name: nil, body: "",
                                          published_at: nil, draft: false, prerelease: false,
@@ -203,14 +203,14 @@ struct AppReleaseService {
     func latestTag() async throws -> String { try await publishedLatest().tag_name }
 
     private func publishedLatest() async throws -> AppRelease {
-        let (data, _) = try await read("https://api.github.com/repos/\(Self.repoSlug)/releases/latest")
+        let (data, _) = try await read("https://api.github.com/repos/\(AppRelease.repoSlug)/releases/latest")
         let release = try Self.decoder().decode(AppRelease.self, from: data)
         guard release.isStable else { throw ReleaseError.invalid }
         return release
     }
 
     func history(page: Int) async throws -> Page {
-        let (data, response) = try await read("https://api.github.com/repos/\(Self.repoSlug)/releases?per_page=30&page=\(page)")
+        let (data, response) = try await read("https://api.github.com/repos/\(AppRelease.repoSlug)/releases?per_page=30&page=\(page)")
         let releases = try Self.decoder().decode([AppRelease].self, from: data).filter(\.isStable)
         return Page(releases: releases, hasNext: response.value(forHTTPHeaderField: "Link")?.contains("rel=\"next\"") == true)
     }
