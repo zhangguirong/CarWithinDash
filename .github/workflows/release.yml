@@ -1,0 +1,314 @@
+name: Release CarWithin HUSKY
+
+# 发版流水线：打 v* tag 即自动完成「构建 → 生成清单 → 建 Release 传 4 资产 →
+# 清单入仓 updates/ → 刷新 jsDelivr」。本地不再下载产物（API 返回的 digest 即
+# GitHub 服务端算好的 SHA-256，直接与清单比对即可）。
+# 常规 push 由 build-ios.yml / build-android.yml 做编译检查，不经本流程。
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-dash-v1
+          restore-keys: |
+            gradle-${{ runner.os }}-dash-
+
+      - name: Relax Gradle repository timeouts
+        run: |
+          set -e
+          mkdir -p "$HOME/.gradle"
+          cat >> "$HOME/.gradle/gradle.properties" <<'EOF'
+          org.gradle.internal.http.connectionTimeout=60000
+          org.gradle.internal.http.socketTimeout=120000
+          org.gradle.internal.repository.max.retries=10
+          org.gradle.internal.repository.initial.backoff=1000
+          EOF
+
+      - name: Install Android SDK 37.0
+        run: |
+          set -e
+          # ubuntu-latest 镜像已自带 Android SDK / cmdline-tools。不要再调用
+          # 旧版 Android SDK setup action：它在新版 runner 上会尝试安装已废弃的
+          # `tools` 包，sdkmanager 直接 exit 1（与本项目代码无关）。
+          # AGP 9.x 对 API >= 37 的 compileSdk release(37) 会解析为 android-37.0，
+          # Google 仓库里不存在 platforms;android-37 这个包，必须带小版本安装。
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            for base in "$ANDROID_HOME" "$ANDROID_SDK_ROOT" "/usr/local/lib/android"; do
+              [ -z "$base" ] && continue
+              for candidate in "$base"/cmdline-tools/latest/bin/sdkmanager "$base"/cmdline-tools/*/bin/sdkmanager; do
+                if [ -x "$candidate" ]; then SDKMANAGER="$candidate"; break 2; fi
+              done
+            done
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::找不到 sdkmanager，请确认 runner 镜像包含 Android SDK"
+            exit 1
+          fi
+          echo "使用 sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;37.0.0"
+          "$SDKMANAGER" --list_installed | grep -E "platforms;android-37|build-tools;37" || true
+
+      - name: Decode signing keystore
+        env:
+          CARWITHIN_KEYSTORE_B64: ${{ secrets.CARWITHIN_KEYSTORE_B64 }}
+        run: |
+          set -e
+          echo "$CARWITHIN_KEYSTORE_B64" | base64 -d > android/app/ci-release.keystore
+          ls -la android/app/ci-release.keystore
+
+      - name: Build release APK
+        env:
+          CARWITHIN_KEYSTORE_PASSWORD: ${{ secrets.CARWITHIN_KEYSTORE_PASSWORD }}
+        run: |
+          set -e
+          cd android
+          # Maven Central / Gradle Plugin Portal 偶发限流时，Gradle 会把 403/429
+          # 当成 "Could not find <artifact>"（典型：一次报 50+ 个依赖缺失）。
+          # 首次失败后强制刷新依赖元数据重试一次；若是源码编译错误，重试仍会失败。
+          if ! ./gradlew --no-daemon assembleRelease --stacktrace; then
+            echo "::warning::首次构建失败，20 秒后强制刷新依赖重试一次"
+            sleep 20
+            ./gradlew --no-daemon --refresh-dependencies assembleRelease --stacktrace
+          fi
+
+      - name: Rename and checksum APK
+        run: |
+          set -e
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/CarWithin-HUSKY-release.apk
+          sha256sum dist/CarWithin-HUSKY-release.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: dist/CarWithin-HUSKY-release.apk
+          retention-days: 30
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      MFI_SOURCE_IPA: https://github.com/xmz28/CarWithin/releases/download/v1.0.10/CarWithin-1.0.10-unsigned.ipa
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            .local/carlink-direct/target
+            .local/carlink-vehicle/target
+          key: carlink-rust-${{ runner.os }}-${{ hashFiles('Native/CarLinkDirect/Cargo.lock', 'Native/CarLinkDirect/Cargo.toml', 'Native/CarLinkVehicle/Cargo.lock', 'Native/CarLinkVehicle/Cargo.toml') }}
+
+      - name: Build CarLink native libraries
+        run: |
+          set -e
+          rustup target add aarch64-apple-ios
+          bash Tools/build_carlink_direct.sh
+          bash Tools/build_carlink_vehicle.sh
+          test -f .local/carlink-direct/output.xcconfig
+          test -f .local/carlink-direct/target/aarch64-apple-ios/release/libcarwithin_carlink.a
+          test -f .local/carlink-vehicle/output.xcconfig
+          test -f .local/carlink-vehicle/target/aarch64-apple-ios/release/libcarwithin_carlink_vehicle.a
+          cat .local/carlink-direct/output.xcconfig
+          cat .local/carlink-vehicle/output.xcconfig
+
+      - name: Build unsigned app
+        run: |
+          set -e
+          xcodebuild \
+            -project TDSCarKit.xcodeproj -scheme TDSCarKit \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            PRODUCT_BUNDLE_IDENTIFIER=com.hanlinzhou.SameDeviceCarPlayPoC \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Verify CarLink native integration
+        run: |
+          set -e
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/TDSCarKit.app"
+          python3 - "$APP/TDSCarKit" <<'PY'
+          import sys
+          data = open(sys.argv[1], 'rb').read()
+          checks = {
+              "vehicle": "CarLink 未启动：本机 Wi-Fi 地址已改变".encode(),
+              "direct": "首个实际 H.264 访问单元已交给媒体发送端".encode(),
+          }
+          for name, needle in checks.items():
+              found = needle in data
+              print(name, "compiled-in:", found)
+              if not found:
+                  raise SystemExit(f"{name} CarLink code missing from binary")
+          for symbol in (b"cw_vehicle_open", b"cw_clink_open"):
+              print(symbol.decode(), "symbol:", symbol in data)
+          PY
+
+      - name: Package and inject MFi identity
+        run: |
+          set -e
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/TDSCarKit.app"
+          test -d "$APP"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          curl -fsSL --retry 3 --retry-all-errors -o /tmp/mfi-source.ipa "$MFI_SOURCE_IPA"
+          rm -rf /tmp/mfi-src && mkdir -p /tmp/mfi-src
+          unzip -qq /tmp/mfi-source.ipa -d /tmp/mfi-src
+          for f in certificate.p7b leaf.cer private.x963; do
+            test -f "/tmp/mfi-src/Payload/TDSCarKit.app/$f"
+            cp "/tmp/mfi-src/Payload/TDSCarKit.app/$f" Payload/TDSCarKit.app/
+          done
+          mkdir -p dist
+          zip -qry dist/CarWithin-HUSKY-unsigned.ipa Payload
+          unzip -l dist/CarWithin-HUSKY-unsigned.ipa | grep -E "certificate.p7b|leaf.cer|private.x963"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: dist/CarWithin-HUSKY-unsigned.ipa
+          retention-days: 30
+
+  publish:
+    needs: [android, ios]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Download built packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Verify tag matches built versions
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          GRADLE_VERSION=$(grep -E 'versionName *=' android/app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          PLIST_VERSION=$(python3 -c "import plistlib;print(plistlib.load(open('App/Info.plist','rb'))['CFBundleShortVersionString'])")
+          echo "tag=$TAG android=$GRADLE_VERSION ios=$PLIST_VERSION"
+          if [ "$VERSION" != "$GRADLE_VERSION" ]; then
+            echo "::error::tag $TAG 与 android versionName ($GRADLE_VERSION) 不一致"; exit 1
+          fi
+          if [ "$VERSION" != "$PLIST_VERSION" ]; then
+            echo "::error::tag $TAG 与 iOS CFBundleShortVersionString ($PLIST_VERSION) 不一致"; exit 1
+          fi
+
+      - name: Generate notes and manifests
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          python3 Tools/extract_changelog.py "$VERSION" body.md
+          echo "=== body.md ==="; cat body.md
+          python3 Tools/make_ios_update.py dist/CarWithin-HUSKY-unsigned.ipa \
+            --notes body.md --output dist/ios-update.json
+          python3 Tools/make_android_update.py dist/CarWithin-HUSKY-release.apk \
+            --notes "$(cat body.md)" --output dist/android-update.json
+          echo "=== ios-update.json ==="; cat dist/ios-update.json
+          echo "=== android-update.json ==="; cat dist/android-update.json
+
+      - name: Create release and upload assets
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$TAG" --notes-file body.md --latest || true
+          gh release upload "$TAG" \
+            dist/CarWithin-HUSKY-unsigned.ipa \
+            dist/CarWithin-HUSKY-release.apk \
+            dist/ios-update.json \
+            dist/android-update.json \
+            --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Verify server-side digests match manifests
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          IPA_SHA=$(python3 -c "import json;print(json.load(open('dist/ios-update.json'))['sha256'])")
+          APK_SHA=$(python3 -c "import json;print(json.load(open('dist/android-update.json'))['sha256'])")
+          IPA_GOT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | select(.name=="CarWithin-HUSKY-unsigned.ipa") | .digest')
+          APK_GOT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | select(.name=="CarWithin-HUSKY-release.apk") | .digest')
+          echo "ipa manifest=$IPA_SHA server=$IPA_GOT"
+          echo "apk manifest=$APK_SHA server=$APK_GOT"
+          [ "$IPA_GOT" = "sha256:$IPA_SHA" ] || { echo "::error::IPA SHA-256 与清单不一致"; exit 1; }
+          [ "$APK_GOT" = "sha256:$APK_SHA" ] || { echo "::error::APK SHA-256 与清单不一致"; exit 1; }
+
+      - name: Commit manifests into updates/
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          git config user.name "carwithin-ci"
+          git config user.email "carwithin-ci@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B manifest-sync origin/main
+          cp -f dist/ios-update.json dist/android-update.json updates/
+          git add updates/
+          git commit -m "chore(updates): ${TAG} 双端静态清单 [skip ci]"
+          # 与其他流程并发推送时 rebase 重试
+          for i in 1 2 3 4 5; do
+            if git push origin HEAD:main; then
+              echo "updates/ 清单已入仓"
+              exit 0
+            fi
+            echo "推送冲突，重拉重试 ($i)"
+            git fetch origin main
+            git rebase origin/main || { git rebase --abort; sleep 5; }
+          done
+          echo "::error::updates/ 清单推送多次失败"; exit 1
+
+      - name: Purge jsDelivr CDN
+        run: |
+          set -e
+          for f in ios-update.json android-update.json; do
+            curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/updates/$f" || \
+              echo "::warning::$f purge 未确认，最迟 12 小时自动刷新"
+            curl -fsS "https://cdn.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/updates/$f" >/dev/null || true
+          done
+          echo "jsDelivr 刷新完成"

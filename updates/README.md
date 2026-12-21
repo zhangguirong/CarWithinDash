@@ -7,11 +7,11 @@
 | `ios-update.json` | Release `v*` 附件 `ios-update.json` | `python3 Tools/make_ios_update.py <ipa> --notes <md> --output updates/ios-update.json` |
 | `android-update.json` | Release（`v*` 或 `android-v*`）附件 `update.json` | 复制该 Release 附件 `update.json` 的内容 |
 
-## 发版同步步骤
+## 发版同步步骤（2026-12-22 起由 CI 自动完成）
 
-1. 打包、上传 IPA/APK 与清单附件到正式 Release，并设为 Latest（规则见 [UPDATE-PROTOCOL.md](../UPDATE-PROTOCOL.md)）。
-2. 把与附件完全相同的 JSON 提交进本目录并推送 main（建议与发版同一提交序列，先推 main 再传附件亦可——客户端 API 路径会先失败再回退，不会读到旧版本号造成降级提示，因为回退清单里的 `build` 只有高于本机才提示）。
-3. 不要手工改字段：`version`/`build`/`size`/`sha256`/`releaseTag` 必须与 Release 附件和安装包一致，客户端会做全量校验，不一致直接报「版本信息无效」。
+1. 本地 bump 版本 → commit → 打 `v*` tag 并推送（流程见 [RELEASE-PIPELINE.md](../docs/RELEASE-PIPELINE.md)）。
+2. `.github/workflows/release.yml` 的 publish job 会自动：生成两份清单 → 建 Release 传 4 资产 → 服务端 digest 校验 → **把清单 commit 进本目录并推送 main（`[skip ci]`，带 5 次 rebase 重试）** → purge jsDelivr。
+3. 手工同步仅在 CI 清单入仓失败后兜底：把 `dist/*.json` 复制进本目录 commit + push。**不要手工改字段**：`version`/`build`/`size`/`sha256`/`releaseTag` 必须与 Release 附件和安装包一致，客户端会做全量校验，不一致直接报「版本信息无效」。
 
 ## 已知边界
 
