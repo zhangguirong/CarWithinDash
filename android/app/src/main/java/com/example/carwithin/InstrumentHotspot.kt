@@ -73,7 +73,11 @@ internal fun Context.currentHotspot(model: InstrumentModel, declared: String?, c
     val dhcp = if (Build.VERSION.SDK_INT >= 30) link.dhcpServerAddress as? Inet4Address else
         runCatching { applicationContext.getSystemService(WifiManager::class.java).dhcpInfo }.getOrNull()
             ?.takeIf { it.ipAddress.asWifiAddress() == local }?.serverAddress?.asWifiAddress()
-    val gateway = instrumentEndpoint(local, ip.prefixLength, defaultRouter, dhcp, declared, configured) ?: return null
+    val gateway = instrumentEndpoint(local, ip.prefixLength, defaultRouter, dhcp, declared, configured)
+        // 三阳 26 款车机热点的部分固件不下发默认路由和 DHCP 服务器地址（如飞度 5 的 10.7.63.x 网段）。
+        // 此时按本机所在子网的第一个地址（网段 .1）作候选，交给「使用当前热点」的确认弹窗向用户核实。
+        ?: (if (model.isSymYunmo) symYunmoGatewayGuess(local, ip.prefixLength) else null)
+        ?: return null
     val info = if (Build.VERSION.SDK_INT >= 29) caps.transportInfo as? WifiInfo else null
     val visible = if (info?.ssid != null && info.ssid != UNKNOWN_NETWORK) info else
         runCatching { applicationContext.getSystemService(WifiManager::class.java).connectionInfo }.getOrNull()
@@ -90,4 +94,13 @@ internal fun Context.currentHotspot(model: InstrumentModel, declared: String?, c
     // ThinkerRide discovers the display via BLE. Zeeho verifies HUName against the selected SSID.
     val route = P2pController.Route(peer, link.interfaceName, local, if (model.usesThinkerRide) null else gateway, network)
     return Hotspot(route, ssid, bssid, address)
+}
+
+/** 三阳 26 款 Yunmo 车机在无默认路由时的网关候选：本机子网的第一个地址（网段 .1）。 */
+private fun symYunmoGatewayGuess(local: Inet4Address, prefix: Int): Inet4Address? {
+    if (prefix !in 8..30 || !local.isSiteLocalAddress) return null
+    val bits = java.nio.ByteBuffer.wrap(local.address).int
+    val candidate = (java.net.InetAddress.getByAddress(
+        java.nio.ByteBuffer.allocate(4).putInt((bits and (-1 shl (32 - prefix))) or 1).array()) as Inet4Address)
+    return candidate.takeIf { it != local && Rc401Hotspot.accepts(local, it, prefix) }
 }
