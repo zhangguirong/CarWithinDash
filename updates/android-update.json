@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "product": "CarWithin",
+  "platform": "android",
+  "versionName": "1.2.2",
+  "versionCode": 14,
+  "minSdk": 26,
+  "releaseTag": "v1.2.2",
+  "apkName": "CarWithin-HUSKY-release.apk",
+  "size": 3393831,
+  "sha256": "479d13c60d44f5231160ad99cbeaa6dec090c80ac02d51bda05012cb23e40547",
+  "notes": "本 fork 首个正式版（1.2.2 (14)）：\n- 更新检查与下载支持 jsDelivr/raw/gh-proxy/Pages 多级镜像回退，直连超时自动换源\n- 官方车型库加载提速（jsDelivr 优先），新增三阳 26 款巡弋 250/400、飞度 5 小提琴\n- 支持页定制：收款码与「关注作者」改为维护者本人\n- 屏蔽赞赏入口、反馈入口与支持者名单"
+}

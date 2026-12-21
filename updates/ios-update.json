@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "product": "CarWithin",
+  "platform": "ios",
+  "version": "1.2.2",
+  "build": 31,
+  "minimumOSVersion": "16.0",
+  "releaseTag": "v1.2.2",
+  "ipaName": "CarWithin-HUSKY-unsigned.ipa",
+  "size": 8260548,
+  "sha256": "0706ca292b5103c8ad6c6c36ff9f91f4837074910a92572d114000ecdab3134b",
+  "notes": "本 fork 首个正式版（1.2.2 (31)）：\n- 更新检查与下载支持 jsDelivr/raw/gh-proxy/Pages 多级镜像回退，直连超时自动换源\n- 官方车型库加载提速（jsDelivr 优先），新增三阳 26 款巡弋 250/400、飞度 5 小提琴\n- 支持页定制：收款码与「关注作者」改为维护者本人\n- 屏蔽赞赏入口、反馈入口与支持者名单"
+}
