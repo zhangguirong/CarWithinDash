@@ -1,6 +1,6 @@
 package com.example.carwithin;
 
-public record StreamProfile(int width, int height, int fps, int bitrate, int rotation, Scale scale, Codec codec, int jpegQuality, Transport transport, boolean qj550Es, boolean symYunmo) {
+public record StreamProfile(int width, int height, int fps, int bitrate, int rotation, Scale scale, Codec codec, int jpegQuality, Transport transport, boolean qj550Es, boolean symMark) {
     /** Temporary product gate. Set true to restore Ninebot 4.3 UI, preset and saved profiles. Protocol sources stay intact. */
     public static final boolean NINEBOT_JPEG43_ENABLED = true;
     public boolean isAvailable(){return NINEBOT_JPEG43_ENABLED || codec!=Codec.JPEG || transport==Transport.TAILING_TCP;}
@@ -134,7 +134,7 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
      *  发送帧率跟随「请求帧率」设置（由 ProjectionService 重建档位实现，不写死）。
      *  fork 侧定制（SymDash）：渲染画布跟随「车机尺寸」设置（auto=原生 800×352 / 2 倍=1600×704 / 自定义），
      *  改档只影响 CarLife 渲染清晰度，发送尺寸恒为仪表上报的 800×352（见 yunmoSendWidth/Height）。
-     *  新增车型只需在 InstrumentOutput 挂 symYunmo() 档位，其余行为由 symYunmo 标记统一判定。 */
+     *  新增车型只需在 InstrumentOutput 挂 symYunmo() 档位，其余行为由 symMark 标记统一判定。 */
     public static StreamProfile symYunmo(){return yunmo(1600,704,true);}
     private static StreamProfile yunmo(int width,int height){return yunmo(width,height,false);}
     private static StreamProfile yunmo(int width,int height,boolean sym){
@@ -142,10 +142,10 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
     }
     boolean yunmoSuperSample(){return transport==Transport.YUNMO_TCP && width==1600 && height==704;}
     /** 凯越 625X 与三阳 Yunmo 车机实车都只上报 0x32 尺寸帧、不回 A0/06，允许按上报尺寸直接出画。 */
-    boolean yunmoAllowsUnconfirmedMode(){return symYunmo() || yunmoSuperSample() || transport==Transport.YUNMO_TCP && width==640 && height==480;}
+    boolean yunmoAllowsUnconfirmedMode(){return symMark || yunmoSuperSample() || transport==Transport.YUNMO_TCP && width==640 && height==480;}
     /** Yunmo 超采样档的实际发送尺寸；SYM 车机恒为仪表上报画布 800×352（与渲染档位无关）。 */
-    int yunmoSendWidth(){return symYunmo()?800:(yunmoSuperSample()?width/2:width);}
-    int yunmoSendHeight(){return symYunmo()?352:(yunmoSuperSample()?height/2:height);}
+    int yunmoSendWidth(){return symMark?800:(yunmoSuperSample()?width/2:width);}
+    int yunmoSendHeight(){return symMark?352:(yunmoSuperSample()?height/2:height);}
     boolean isZeeho(){return transport==Transport.ZEEHO_TCP || adaptiveZeeho();}
     boolean adaptiveZeeho(){return transport==Transport.ZEEHO_SE_PLUS_TCP || transport==Transport.ZEEHO_AE2_TCP;}
     boolean usesNewZeehoMedia(){
