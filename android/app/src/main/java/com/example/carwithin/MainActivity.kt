@@ -91,7 +91,6 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -834,7 +833,7 @@ class MainActivity : ComponentActivity() {
                                             var sizeExpanded by remember { mutableStateOf(false) }
                                             var editingCustomSize by remember { mutableStateOf(false) }
                                             Box {
-                                                Setting(Icons.Outlined.AspectRatio, Blue, "车机尺寸", state.symDashSizeLabel,
+                                                Setting(Icons.Outlined.Settings, Blue, "车机尺寸", state.symDashSizeLabel,
                                                     enabled = idle, selector = true) { sizeExpanded = true }
                                                 DropdownMenu(sizeExpanded, { sizeExpanded = false }) {
                                                     DropdownMenuItem(text = { Text("自动（原生 1:1，800×352）") }, onClick = {
