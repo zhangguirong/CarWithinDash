@@ -152,7 +152,7 @@ import kotlinx.coroutines.withContext
 
 // Keep supported brands and their presets in the order used by the iOS output menu.
 private val instrumentBrands = listOf(
-    "三阳" to listOf(InstrumentModel.SYM_HUSKY_150, InstrumentModel.SYM_HUSKY_300, InstrumentModel.SYM_CRUISYM_250, InstrumentModel.SYM_CRUISYM_400, InstrumentModel.SYM_FIDDLE_5),
+    "三阳" to listOf(InstrumentModel.SYM_HUSKY_150, InstrumentModel.SYM_HUSKY_300, InstrumentModel.SYM_HUSKY_300_26, InstrumentModel.SYM_HUSKY_150_26, InstrumentModel.SYM_CRUISYM_250, InstrumentModel.SYM_CRUISYM_400, InstrumentModel.SYM_FIDDLE_5),
     "九号" to listOf(InstrumentModel.NINEBOT_JPEG, InstrumentModel.NINEBOT_FIVE, InstrumentModel.NINEBOT_SEVEN),
     "台铃" to listOf(InstrumentModel.TAILING, InstrumentModel.TAILING_SEVEN),
     "极核" to listOf(InstrumentModel.ZEEHO, InstrumentModel.ZEEHO_AE5I, InstrumentModel.ZEEHO_SEPLUS, InstrumentModel.ZEEHO_AE2, InstrumentModel.ZEEHO_AE4I, InstrumentModel.ZEEHO_AE6, InstrumentModel.ZEEHO_AE3),

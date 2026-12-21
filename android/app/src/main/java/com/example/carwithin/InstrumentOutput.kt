@@ -103,14 +103,17 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     // 300 与 150 共用端口 10921/10920；仅官方包名不同。
     // 源画布用 2 倍整数超采样 1600×704（与车机协商的 800×352 同宽高比），
     // 帧率对齐车机 reference=30；150 保持已验证的 800×352/20fps/1.5M 不动。
-    SYM_HUSKY_300("Husky ADV 300（2023 款）",
+    SYM_HUSKY_300("Husky ADV 300（23 款）",
         StreamProfile.easyConn(1600, 704, 30, 4000000, StreamProfile.Transport.SYM_HUSKY_300_TCP)),
     // 三阳 Yunmo 车机 26 款（巡弋 250/400 · 飞度 5）：共用同一套 Yunmo 实现（TCP 8200、JPEG），
     // 仪表上报 800×352 且不回显示模式确认；CarLife 源画布按 2 倍 1600×704 超采样，
     // 出画 0.5× 缩回发送，铺满无黑边；发送帧率跟随「请求帧率」设置（20/30/60）。
     SYM_CRUISYM_400("巡弋 400 26 款（实验）", StreamProfile.symYunmo()),
     SYM_CRUISYM_250("巡弋 250 26 款（实验）", StreamProfile.symYunmo()),
-    SYM_FIDDLE_5("飞度5 小提琴 26 款（实验）", StreamProfile.symYunmo());
+    SYM_FIDDLE_5("飞度5 小提琴 26 款（实验）", StreamProfile.symYunmo()),
+    // 哈士奇 26 款（Yunmo 车机）：与巡弋 250/400 · 飞度 5 共用同一套 Yunmo 实现；哈士奇 150 仅标准版，青春版不适用。
+    SYM_HUSKY_300_26("Husky ADV 300（26款）", StreamProfile.symYunmo()),
+    SYM_HUSKY_150_26("Husky 150（26款）（实验）", StreamProfile.symYunmo());
 
     val isInstrument get() = profile != null
     val isShouqu get() = this == SHOUQU_43 || this == SHOUQU_FIVE || this == SHOUQU_FIVE_JPEG || this == SHOUQU_62
@@ -120,7 +123,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     val is500rr get() = profile?.zxmoto500rr() == true
     val isSymHusky get() = this == SYM_HUSKY_150 || this == SYM_HUSKY_300
     /** 三阳 Yunmo 车机 26 款家族（巡弋 250/400 · 飞度 5），行为全部按巡弋 400 实车实现统一判定。 */
-    val isSymYunmo get() = this == SYM_CRUISYM_400 || this == SYM_CRUISYM_250 || this == SYM_FIDDLE_5
+    val isSymYunmo get() = this == SYM_CRUISYM_400 || this == SYM_CRUISYM_250 || this == SYM_FIDDLE_5 || this == SYM_HUSKY_300_26 || this == SYM_HUSKY_150_26
     val preferGateway get() = this == VOGE_250RR || profile?.legacyPxc() == true || is500rr || this == GAOKIN_STORR500 || this == VOGE_DS625X_2026
     val usesManualGateway get() = preferGateway || this == HAOJUE_UFR150_VVL ||
         this == QJ_SAI_600_RS || this == KOVE_800X_TRAVEL_2023
@@ -153,7 +156,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
         SHOUQU_FIVE -> DeviceCatalog.shouquCandidate(name) ||
             name?.matches(Regex("(?i)(?:DIRECT-)?SQ_[0-9A-F]{4,16}")) == true
         SHOUQU_43, SHOUQU_FIVE_JPEG, SHOUQU_62 -> DeviceCatalog.shouquCandidate(name)
-        KOVE_625X, KOVE_450R, KOVE_450_RALLY, KOVE_800X, KOVE_450RR_MAN_ISLAND_2, KOVE_800X_HARD, MORINI_XCAPE_1200, SYM_CRUISYM_400, SYM_CRUISYM_250, SYM_FIDDLE_5 -> !name.isNullOrBlank()
+        KOVE_625X, KOVE_450R, KOVE_450_RALLY, KOVE_800X, KOVE_450RR_MAN_ISLAND_2, KOVE_800X_HARD, MORINI_XCAPE_1200, SYM_CRUISYM_400, SYM_CRUISYM_250, SYM_FIDDLE_5, SYM_HUSKY_300_26, SYM_HUSKY_150_26 -> !name.isNullOrBlank()
         HONDA_NWF150 -> name?.matches(Regex("(?i)NWF150-[A-Za-z0-9]{6}")) == true
         HONDA_NS150LA, HONDA_NS150GX -> name?.startsWith("DIRECT-go-SDH-", ignoreCase = true) == true
         HONDA_NS125LA -> name?.startsWith("DIRECT-LA-", ignoreCase = true) == true
