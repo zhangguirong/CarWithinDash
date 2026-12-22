@@ -137,7 +137,10 @@ internal data class ProjectionState(
     val vehicleLabel: String = "",
     val thinkerRideDevice: ThinkerRideBle.Device? = null,
     val easyConnBleDevice: EasyConnBleLink.Device? = null,
-)
+) {
+    /** 首页展示用帧率：三阳 Yunmo 固定 30 FPS，与发送/渲染侧 clamp 保持一致；不改已保存的全局设置。 */
+    val displayFps: Int get() = if (model.isSymYunmo) 30 else fps
+}
 
 class ProjectionService : Service() {
     internal inner class LocalBinder : Binder() {

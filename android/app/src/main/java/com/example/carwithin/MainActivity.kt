@@ -830,7 +830,7 @@ class MainActivity : ComponentActivity() {
                                         val fpsLocked = state.model.isSymYunmo
                                         Box {
                                             Setting(ImageVector.vectorResource(R.drawable.ic_frame_speed), Green, "请求帧率",
-                                                if (fpsLocked) "30 FPS（固定）" else "${state.fps} FPS",
+                                                if (fpsLocked) "30 FPS（固定）" else "${state.displayFps} FPS",
                                                 enabled = idle && !fpsLocked, selector = !fpsLocked) { expanded = true }
                                             DropdownMenu(expanded, { expanded = false }) {
                                                 carLifeFrameRates.forEach { fps ->
@@ -1301,7 +1301,7 @@ class MainActivity : ComponentActivity() {
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            "${state.fps} FPS",
+                            "${state.displayFps} FPS",
                             color = DashboardPalette.primaryText,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1527,7 +1527,7 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 CardEyebrow("显示设置")
                 Spacer(Modifier.height(6.dp))
-                DashboardInfoRow("车机画面", "${state.width}×${state.height} · ${state.fps} FPS",
+                DashboardInfoRow("车机画面", "${state.width}×${state.height} · ${state.displayFps} FPS",
                     Icons.Outlined.Build, onClick = showOutput)
                 DashboardInfoRow("当前输出", state.model.title, Icons.Outlined.Share, onClick = showOutput)
                 DashboardInfoRow("首页车辆", "${profile.brand} ${profile.model}".trim(),
