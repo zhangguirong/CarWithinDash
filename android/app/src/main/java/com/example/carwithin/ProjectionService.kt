@@ -41,7 +41,7 @@ internal enum class CarLifeResolutionMode(val title: String, val note: String) {
 private val DEFAULT_CARLIFE_RESOLUTION_MODE = CarLifeResolutionMode.INSTRUMENT_PROPORTIONAL
 
 internal fun defaultCarLifeResolutionMode(model: InstrumentModel): CarLifeResolutionMode =
-    if (model == InstrumentModel.CFMOTO_800MTX) CarLifeResolutionMode.INSTRUMENT_SMOOTH
+    if (model == InstrumentModel.CFMOTO_800MTX || model == InstrumentModel.KAIWEI_T502X) CarLifeResolutionMode.INSTRUMENT_SMOOTH
     else DEFAULT_CARLIFE_RESOLUTION_MODE
 
 internal fun proportionalCanvasSize(
@@ -974,7 +974,7 @@ class ProjectionService : Service() {
     private fun canvasKey(host: LocalCarLifeHost?): String? {
         val model = state.value.model
         if (model == InstrumentModel.IMPORTED || host != LocalCarLifeHost.BAIDU_CARLIFE || !model.isInstrument ||
-            model == InstrumentModel.CFMOTO_800MTX ||
+            model == InstrumentModel.CFMOTO_800MTX || model == InstrumentModel.KAIWEI_T502X ||
             getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false)) return null
         return "instrument_canvas_" + model.name + "_" + displayArea(model).encode()
     }
@@ -993,7 +993,8 @@ class ProjectionService : Service() {
         } else null
         val fullAmap = Build.VERSION.SDK_INT >= 29 &&
             getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false)
-        val usesPortraitDefault = state.value.model == InstrumentModel.CFMOTO_800MTX || state.value.model.isSymHusky
+        val usesPortraitDefault = state.value.model == InstrumentModel.CFMOTO_800MTX ||
+            state.value.model == InstrumentModel.KAIWEI_T502X || state.value.model.isSymHusky
         val (preferredWidth, preferredHeight) = if (fullAmap || usesPortraitDefault) {
             resolvedCanvasFor(state.value.resolutionMode)
         } else if (state.value.model.isInstrument) {
@@ -1238,6 +1239,7 @@ class ProjectionService : Service() {
                     canvasW = width
                     canvasH = height
                     if (output === session && !testPattern && model != InstrumentModel.CFMOTO_800MTX &&
+                        model != InstrumentModel.KAIWEI_T502X &&
                         !getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false) &&
                         (width != profile.width() || height != profile.height())) {
                         scheduleCanvas(instrumentCanvas(profile, displayArea(model), width, height))

@@ -58,6 +58,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     ZEEHO_AE3("极核 AE3 / AE3i 5 寸（实验）", StreamProfile.zeehoAe3()),
     KOVE_450R("凯越 450R（曼岛一代）（实验）", StreamProfile.kove450R(), byteCatBLE = false),
     CFMOTO_800MTX("春风 800MT-X（实验）", StreamProfile.easyConn(448, 736, 30, 3500000, StreamProfile.Transport.CFMOTO_800MTX_TCP)),
+    KAIWEI_T502X("凯威 T502X（实验）", StreamProfile.easyConn(624, 1296, 30, 3500000, StreamProfile.Transport.CFMOTO_800MTX_TCP)),
     ZEEHO_AE6("极核 AE6 系列 6.2 寸（实验）", StreamProfile.zeehoAe4i()),
     QJ_SAISA_450("钱江赛 450／骁 650（实验）", StreamProfile.zeehoSePlus()),
     QJ_SAISA_550_ES("钱江赛 550ES（实验）", StreamProfile.qj550Es(1280, 720)),
@@ -105,6 +106,10 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     // 帧率对齐车机 reference=30；150 保持已验证的 800×352/20fps/1.5M 不动。
     SYM_HUSKY_300("Husky ADV 300（23 款）",
         StreamProfile.easyConn(1600, 704, 30, 4000000, StreamProfile.Transport.SYM_HUSKY_300_TCP)),
+    // 九妹（JOYMAX Z Plus，2023 款 TFT 互联仪表）：实车与哈士奇 300（23 款）为同一套
+    // EasyConn/PXC 车机方案（EASYCONN_5G 热点、10921/10920、媒体协商 800×352），参数完全复用 300 档。
+    SYM_JIUMEI("九妹（JOYMAX Z Plus）",
+        StreamProfile.easyConn(1600, 704, 30, 4000000, StreamProfile.Transport.SYM_HUSKY_300_TCP)),
     // 三阳 Yunmo 车机 26 款（巡弋 250/400 · 飞度 5）：共用同一套 Yunmo 实现（TCP 8200、JPEG），
     // 仪表上报 800×352 且不回显示模式确认；CarLife 源画布按 2 倍 1600×704 超采样，
     // 出画 0.5× 缩回发送，铺满无黑边；发送帧率跟随「请求帧率」设置（20/30/60）。
@@ -121,7 +126,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     val usesThinkerRide get() = profile?.transport() == StreamProfile.Transport.THINKERRIDE_TCP
     val usesEasyConnBle get() = profile?.easyConnBle() == true
     val is500rr get() = profile?.zxmoto500rr() == true
-    val isSymHusky get() = this == SYM_HUSKY_150 || this == SYM_HUSKY_300
+    val isSymHusky get() = this == SYM_HUSKY_150 || this == SYM_HUSKY_300 || this == SYM_JIUMEI
     /** 三阳 Yunmo 车机 26 款家族（巡弋 250/400 · 飞度 5），行为全部按巡弋 400 实车实现统一判定。 */
     val isSymYunmo get() = this == SYM_CRUISYM_400 || this == SYM_CRUISYM_250 || this == SYM_FIDDLE_5 || this == SYM_HUSKY_300_26 || this == SYM_HUSKY_150_26
     val preferGateway get() = this == VOGE_250RR || profile?.legacyPxc() == true || is500rr || this == GAOKIN_STORR500 || this == VOGE_DS625X_2026
@@ -129,6 +134,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
         this == QJ_SAI_600_RS || this == KOVE_800X_TRAVEL_2023
     val supportsAp get() = supportsPeer && !p2pOnly
     val apGateway get() = when (this) {
+        KAIWEI_T502X -> "192.168.13.1"
         HONDA_NWF150 -> "192.168.0.1"
         VOGE_DS625X_2026 -> "192.168.13.1"
         BENELLI_552X_2024_TEST2, BENELLI_552X_2025, BENELLI_552X_2026 -> "192.168.0.1"
@@ -175,7 +181,8 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
         ZXMOTO_820R -> name?.matches(Regex("(?i)(?:iteAP|ZXMOTO-[A-Za-z0-9-]+)")) == true
         HAOJUE_UFR150_VVL, QJ_SAI_600_RS, KOVE_800X_TRAVEL_2023 -> false
         IMPORTED -> !name.isNullOrBlank()
-        SYM_HUSKY_150, SYM_HUSKY_300 -> name?.startsWith("EASYCONN", ignoreCase = true) == true
+        SYM_HUSKY_150, SYM_HUSKY_300, SYM_JIUMEI -> name?.startsWith("EASYCONN", ignoreCase = true) == true
+        KAIWEI_T502X -> name?.contains("T502X", ignoreCase = true) == true
         BROWSER, WUYANG_NWT150_PRO_2025 -> false
         else -> DeviceCatalog.ninebotCandidate(name)
     }

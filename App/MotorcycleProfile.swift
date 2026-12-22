@@ -14,7 +14,8 @@ enum MotorcycleProfile: String, CaseIterable {
     case cfmoto450MT, cfmoto450NK, cfmoto675NK, cfmoto800NKAdvanced
 
     case wuyangNWF150, storr500, vogeDS625X, wuyangNWZ150
-    case symHusky150, symHusky300, symCruisym400, symCruisym250, symFiddle5, symHusky300_26, symHusky150_26
+    case symHusky150, symHusky300, symCruisym400, symCruisym250, symFiddle5, symHusky300_26, symHusky150_26, symJiumei
+    case kaiweiT502X
 
     enum Transport { case easyConn, yunmo, thinkerRide, shouqu, erya, kove24, kove450RRH264, kove800XEY }
     var transport: Transport {
@@ -66,7 +67,8 @@ enum MotorcycleProfile: String, CaseIterable {
             .kove800XHard: "凯越 800X 硬汉", .kove800XEasyConn: "凯越 800X（23 款旅行版）", .kove800XTravel24: "凯越 800X（24 款旅行版）",
             .kove450R: "凯越 450R（曼岛一代）", .kove450RR: "凯越 450RR（曼岛二代）",
             .kove450RRHighPerf: "凯越 450RR 高性能版", .kove450RRManIsland2: "凯越 450RR 曼岛Ⅱ", .ufr150vvl: "豪爵 UFR150 VVL",
-            .symHusky150: "Husky 150", .symHusky300: "Husky ADV 300（23 款）", .symCruisym400: "巡弋 400（26款）", .symCruisym250: "巡弋 250（26款）", .symFiddle5: "飞度5 小提琴（26款）", .symHusky300_26: "Husky ADV 300（26款）", .symHusky150_26: "Husky 150（26款）"]
+            .symHusky150: "Husky 150", .symHusky300: "Husky ADV 300（23 款）", .symJiumei: "九妹（JOYMAX Z Plus）", .symCruisym400: "巡弋 400（26款）", .symCruisym250: "巡弋 250（26款）", .symFiddle5: "飞度5 小提琴（26款）", .symHusky300_26: "Husky ADV 300（26款）", .symHusky150_26: "Husky 150（26款）",
+            .kaiweiT502X: "凯威 T502X"]
         return CWL(names[self]!)
     }
     var isExperimental: Bool {
@@ -74,7 +76,7 @@ enum MotorcycleProfile: String, CaseIterable {
         // On-dashboard video confirmed by the maintainer, a contributor, or a public test report.
         case .kove625X, .kove800XHard, .kove450RRManIsland2, .qjSaisai600RS,
              .ns150la, .sundiroNS125LA, .ns150gx25, .zongshenRT150E,
-             .symHusky150, .symHusky300:
+             .symHusky150, .symHusky300, .symJiumei:
             return false
         default:
             return true
@@ -126,10 +128,12 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .zontes150D { return 800 }
         if [.benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026].contains(self) { return 800 }
         if self == .cfmoto800MTX { return 672 }
+        // 凯威 T502X：仪表协商 416×864，按 1.5 倍超采样为 624×1296（同为 16 的倍数）。
+        if self == .kaiweiT502X { return 624 }
         if self == .wuyangNWG150 || self == .nwt150Pro2025 || self == .wuyangNWZ150 { return 1024 }
         if self == .ufr150vvl { return 800 }
         if self == .symHusky150 { return 800 }
-        if self == .symHusky300 { return 1600 }
+        if self == .symHusky300 || self == .symJiumei { return 1600 }
         // 三阳 Yunmo 车机：仪表上报 800×352，按 2 倍 1600×704 渲染 CarPlay 再缩回，满幅无黑边且图标不发糊。
         if isSymYunmo { return 1600 }
         if self == .kove800XHard { return 592 }
@@ -147,11 +151,12 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .benelli552X2025 { return 368 }
         if [.benelli552X2024, .benelli552X2024Test2, .benelli552X2026].contains(self) { return 480 }
         if self == .cfmoto800MTX { return 1104 }
+        if self == .kaiweiT502X { return 1296 }
         if self == .wuyangNWG150 || self == .wuyangNWZ150 { return 600 }
         if self == .nwt150Pro2025 { return 608 }
         if self == .ufr150vvl { return 384 }
         if self == .symHusky150 { return 352 }
-        if self == .symHusky300 { return 704 }
+        if self == .symHusky300 || self == .symJiumei { return 704 }
         if isSymYunmo { return 704 }
         if self == .kove800XHard { return 800 }
         if self == .shouqu5JPEG { return 480 }
@@ -174,7 +179,7 @@ enum MotorcycleProfile: String, CaseIterable {
     var defaultAddress: String {
         if [.benelli552X2024Test2, .benelli552X2025, .benelli552X2026].contains(self) { return "192.168.0.1" }
         if self == .zontes150D || self == .sundiroNS125LA || self == .kove450RRManIsland2 || self == .kove800XHard { return "192.168.13.1" }
-        if self == .symHusky150 || self == .symHusky300 { return "192.168.49.1" }
+        if self == .symHusky150 || self == .symHusky300 || self == .symJiumei { return "192.168.49.1" }
         if self == .zongshenRT150E { return "" }
         return transport == .yunmo ? "192.168.4.1" : ""
     }
@@ -185,8 +190,9 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .shouqu5JPEG { return "JPEG · TCP 10710" }
         if shouquVideoSize != nil { return CWL("H.264 · 跟随仪表尺寸") }
         if self == .symHusky150 { return CWL("EasyConn · H.264 · 800×352 · 20 FPS · 1.5Mbps") }
-        if self == .symHusky300 { return CWL("EasyConn · H.264 · 1600×704 超采样 → 800×352 · 30 FPS · 4Mbps") }
+        if self == .symHusky300 || self == .symJiumei { return CWL("EasyConn · H.264 · 1600×704 超采样 → 800×352 · 30 FPS · 4Mbps") }
         if isSymYunmo { return CWL("Yunmo · JPEG · 1600×704 超采样 → 800×352 · 帧率固定 30 FPS") }
+        if self == .kaiweiT502X { return CWL("EasyConn · H.264 · 624×1296（1.5×）→ 416×864 · 30 FPS · 3.5Mbps") }
         if self == .kove650 { return "ITY · H.264 · 1280×640 · 25 FPS" }
         switch transport {
         case .kove800XEY: return "592×800 · H.264 · 30 FPS"
@@ -216,6 +222,9 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .cfmoto800MTX {
             return CWL("停车后彻底退出官方春风 App。使用左手把菜单按键（短按 ENT → 选择「手机互联」→ 短按 ENT）打开 800MT-X 仪表的 MotoPlay 二维码页面，可在此页「扫码仪表二维码」导入 Wi-Fi 信息，再在 iPhone 系统设置加入仪表 Wi-Fi 后启动 CarPlay。源画布为 672×1104 竖屏（按实车 460×750 对齐后的 448×736 等比 1.5 倍输出，兼顾 iOS 16+ 图标间距与满屏无黑边，亦兼容更高竖屏动态协商），可在设置调整「图标大小」或「CarPlay 显示区域」底部边距避让车速浮窗；声音走 iPhone 或头盔蓝牙，操作在手机端完成。")
         }
+        if self == .kaiweiT502X {
+            return CWL("停车后打开 T502X 仪表的手机互联页面，让 iPhone 加入仪表 Wi-Fi（热点 DIRECT-T502X-xxxx，网关 192.168.13.1），退出原厂 App 后启动 CarPlay。仪表协商 416×864 竖屏，CarPlay 按 1.5 倍超采样 624×1296 渲染后缩回，满幅无上下黑边；协议复用春风 800MT-X 的 EasyConn/PXC 握手（30 FPS / 3.5Mbps）。实验档，声音与操作均在 iPhone 端。")
+        }
         if self == .nwt150Pro2025 { return CWL("停车后打开仪表的手机互联页面，让 iPhone 连接仪表 Wi-Fi。结束五羊本田 App 的投屏后，启动 CarPlay。仪表 IP 可留空自动查找，或填写同网段内的实际 IP。") }
         if self == .wuyangNWG150 {
             return CWL("停车后打开仪表手机互联页面，让 iPhone 加入 NWG150- 开头的仪表 Wi-Fi，结束五羊本田 App 的投屏后，在这里启动 CarPlay。源画面为 1024×600，持续出画和延迟仍待实车复测。")
@@ -239,7 +248,7 @@ enum MotorcycleProfile: String, CaseIterable {
         if isSymYunmo {
             return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，CarPlay 按 2 倍 1600×704 宽屏渲染后缩回 800×352，画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送帧率固定 30 FPS。")
         }
-        if self == .symHusky150 || self == .symHusky300 {
+        if self == .symHusky150 || self == .symHusky300 || self == .symJiumei {
             return CWL("加入车机热点 EASYCONN_5G-xxxx（默认密码 12345678），在『当前输出』选择本档位并点『使用当前 Wi-Fi 热点（AP）』，退出原厂 App 后启动 CarPlay。媒体/视频端口 10921/10920（150、300 实车均由此回连）；300 以 1600×704 超采样缩到车机协商的 800×352。")
         }
         var text = self == .shouqu ? CWL("首驱 480×208 已收到实车投屏成功反馈。先让 iPhone 加入仪表 Wi-Fi，启动仪表互联页面，再在这里启动 CarPlay。声音沿用 iPhone 或蓝牙。") : CWL("此车型尚未通过 CarWithin 实车验证。先让 iPhone 加入仪表 Wi-Fi，启动仪表互联页面，再在这里启动 CarPlay。声音沿用 iPhone 或蓝牙。")
@@ -299,7 +308,7 @@ enum MotorcycleProfile: String, CaseIterable {
                          label: title, discoversEasyConn: true, pxcVariant: .easyConnLegacy,
                          overridesLegacyCaptureSize: self == .benelli552X2025)
         }
-        if self == .cfmoto800MTX {
+        if self == .cfmoto800MTX || self == .kaiweiT502X {
             return .init(width: width, height: height, fps: 30, bitrate: 3_500_000,
                          label: title, discoversEasyConn: true, pxcVariant: .cfmoto800MTX)
         }
@@ -340,6 +349,13 @@ enum MotorcycleProfile: String, CaseIterable {
             // 改用 2 倍整数超采样 1600×704（与 800×352 同宽高比），由 fittedImage
             // 通过 vImage 精确缩到车机协商的 800×352。帧率对齐车机 reference=30，
             // 码率同实测清晰的 NS150GX。
+            return .init(width: 1600, height: 704, fps: 30, bitrate: 4_000_000,
+                         label: title, discoversEasyConn: true, pxcVariant: .symHusky300,
+                         packageOverride: "com.yunpiansong.motofun")
+        }
+        if self == .symJiumei {
+            // 九妹（JOYMAX Z Plus，2023 款 TFT 互联仪表）与哈士奇 300（23 款）实车为同一套
+            // EasyConn/PXC 车机方案，协议参数、原厂包名完全复用 300 档。
             return .init(width: 1600, height: 704, fps: 30, bitrate: 4_000_000,
                          label: title, discoversEasyConn: true, pxcVariant: .symHusky300,
                          packageOverride: "com.yunpiansong.motofun")

@@ -343,6 +343,35 @@
           "sourceImageUrl": "https://www.xsmt.com/upload/202608/25/202608250828444123.png"
         }
       ]
+    },
+    {
+      "id": "JOYMAX_ZP",
+      "name": "九妹（JOYMAX Z Plus）",
+      "code": "JOYMAX Z",
+      "category": "踏板",
+      "group": "踏板",
+      "image": "images/sym/JOYMAX_ZP_9a66cb16_9a66cb1601.png",
+      "pageUrl": "https://www.xsmt.com/product/show-4313.html",
+      "sourceImageUrl": "https://www.xsmt.com/upload/202304/12/202304121143323207.png",
+      "status": "在售",
+      "color": "闪亮白",
+      "colors": [
+        {
+          "name": "闪亮白",
+          "image": "images/sym/JOYMAX_ZP_9a66cb16_9a66cb1601.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202304/12/202304121143323207.png"
+        },
+        {
+          "name": "太空灰",
+          "image": "images/sym/JOYMAX_ZP_4220faa2_4220faa202.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202304/12/202304121144181963.png"
+        },
+        {
+          "name": "消光黑",
+          "image": "images/sym/JOYMAX_ZP_4076d228_4076d22803.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202304/12/202304121144359621.png"
+        }
+      ]
     }
   ]
 }

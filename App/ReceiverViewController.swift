@@ -470,10 +470,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         case symHusky150 = 73, symHusky300 = 74
         case symCruisym400 = 75, symCruisym250 = 76, symFiddle5 = 77
         case symHusky300_26 = 78, symHusky150_26 = 79
+        case symJiumei = 80
+        case kaiweiT502X = 81
         case carLinkDirect = 201
         case declaredProtocol = 202
         // Display order is independent of the persisted raw values above.
-        static let menuOrder: [Self] = [.browser, .carLife, .carLinkDirect, .airPlay, .symHusky150, .symHusky300, .symHusky300_26, .symHusky150_26, .symCruisym250, .symCruisym400, .symFiddle5, .ninebot43, .ninebot, .ninebotSeven, .tailing, .tailingSeven, .zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3, .cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto450MT, .cfmoto450NK, .cfmoto675NK, .cfmoto800NKAdvanced, .cfmoto675SRR, .shouqu, .shouqu5, .shouqu5JPEG, .shouqu62, .ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150, .wuyangNWZ150, .nwt150Pro2025, .nwt150Compatible, .wuyangNWF150, .storr500, .zongshenRT150E, .ufr150vvl, .zxmoto820r, .zxmoto25, .zxmoto26, .benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .benelliTRK, .vogeDS625X, .vogeDS800X, .zontes150D, .zontes368E, .zontes368G, .zontes703RR, .qjSRT550, .kove625X, .moriniXCape1200, .kove450Rally, .kove800X, .kove650, .qjSaisai450, .qjSaisai600RS, .cfmoto500SR, .vogeSR150C, .voge250RR, .kove800XEasyConn, .kove800XTravel24, .kove450R, .kove450RR, .kove450RRHighPerf, .kove450RRManIsland2, .kove800XHard]
+        static let menuOrder: [Self] = [.browser, .carLife, .carLinkDirect, .airPlay, .symHusky150, .symHusky300, .symJiumei, .symHusky300_26, .symHusky150_26, .symCruisym250, .symCruisym400, .symFiddle5, .ninebot43, .ninebot, .ninebotSeven, .tailing, .tailingSeven, .zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3, .cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto450MT, .cfmoto450NK, .cfmoto675NK, .cfmoto800NKAdvanced, .cfmoto675SRR, .shouqu, .shouqu5, .shouqu5JPEG, .shouqu62, .ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150, .wuyangNWZ150, .nwt150Pro2025, .nwt150Compatible, .wuyangNWF150, .storr500, .zongshenRT150E, .ufr150vvl, .zxmoto820r, .zxmoto25, .zxmoto26, .benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .benelliTRK, .vogeDS625X, .vogeDS800X, .zontes150D, .zontes368E, .zontes368G, .zontes703RR, .qjSRT550, .kove625X, .moriniXCape1200, .kove450Rally, .kove800X, .kove650, .qjSaisai450, .qjSaisai600RS, .cfmoto500SR, .vogeSR150C, .voge250RR, .kove800XEasyConn, .kove800XTravel24, .kove450R, .kove450RR, .kove450RRHighPerf, .kove450RRManIsland2, .kove800XHard, .kaiweiT502X]
         var menuIndex: Int { Self.menuOrder.firstIndex(of: self)! }
         var isZXMoto: Bool { self == .zxmoto25 || self == .zxmoto26 }
         var zxmotoPresetAddress: String? {
@@ -592,6 +594,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             case .symFiddle5: return .symFiddle5
             case .symHusky300_26: return .symHusky300_26
             case .symHusky150_26: return .symHusky150_26
+            case .symJiumei: return .symJiumei
+            case .kaiweiT502X: return .kaiweiT502X
             default: return nil
             }
         }
@@ -1233,7 +1237,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             case .zeeho62:
                 guard self.outputMode == .zeeho else { return }
             case .cfmoto:
-                guard self.outputMode.cfmoto || self.outputMode == .cfmoto800MTX else { return }
+                guard self.outputMode.cfmoto || self.outputMode == .cfmoto800MTX || self.outputMode == .kaiweiT502X else { return }
             }
             let reason = instrument == .ninebot
                 ? CWL("九号仪表已回连，正在恢复 CarPlay 视频源")
@@ -2680,7 +2684,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if let profile = outputMode.motorcycleProfile {
             let icon = ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
             let learned = profile.motoplaySourceCanvas(ssid: ssidField.text ?? "")
-            let fps = (profile == .symHusky150 || profile == .symHusky300) ? selectedCarPlayMaxFPS : 30
+            let fps = (profile == .symHusky150 || profile == .symHusky300 || profile == .symJiumei) ? selectedCarPlayMaxFPS : 30
             return DisplayPlan(width: learned?.width ?? profile.width, height: learned?.height ?? profile.height,
                                fps: fps, codec: .h264, iconWidthMM: icon)
         }
@@ -4494,7 +4498,7 @@ extension ReceiverViewController {
     /// settings pages; the rest of this controller reads them directly.
     fileprivate func configureSettingsControls() {
         let brands: [(String, [HeadUnitOutput])] = [
-            (CWL("三阳"), [.symHusky150, .symHusky300, .symHusky300_26, .symHusky150_26, .symCruisym250, .symCruisym400, .symFiddle5]),
+            (CWL("三阳"), [.symHusky150, .symHusky300, .symJiumei, .symHusky300_26, .symHusky150_26, .symCruisym250, .symCruisym400, .symFiddle5]),
             (CWL("九号"), [.ninebot43, .ninebot, .ninebotSeven]),
             (CWL("台铃"), [.tailing, .tailingSeven]),
             (CWL("极核"), [.zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3]),
@@ -4509,7 +4513,8 @@ extension ReceiverViewController {
             (CWL("升仕"), [.zontes150D, .zontes368E, .zontes368G, .zontes703RR]),
             (CWL("钱江"), [.qjSRT550, .qjSaisai450, .qjSaisai600RS]),
             (CWL("凯越"), [.kove625X, .kove650, .kove450Rally, .kove450R, .kove450RR, .kove450RRManIsland2, .kove450RRHighPerf, .kove800X, .kove800XEasyConn, .kove800XTravel24, .kove800XHard]),
-            (CWL("摩托莫里尼"), [.moriniXCape1200])
+            (CWL("摩托莫里尼"), [.moriniXCape1200]),
+            (CWL("凯威"), [.kaiweiT502X])
         ]
         headUnitOutput.groups = brands.map { ChoiceMenu.Group(title: $0.0, indices: $0.1.map(\.menuIndex)) }
 
@@ -5405,7 +5410,7 @@ extension ReceiverViewController {
             if let profile = outputMode.motorcycleProfile {
                 let sizeControl = profile == .kove800XTravel24 ? koveIconSizeControl : iconSizeControl
                 var sections: [SettingsSection] = [SettingsSection(outputMode == .nwt150Compatible ? outputMode.title : profile.title, footer: motorcycleInstructions(profile), [.info(CWL("仪表画面"), profile.detail)])]
-                if profile == .symHusky150 || profile == .symHusky300 {
+                if profile == .symHusky150 || profile == .symHusky300 || profile == .symJiumei {
                     let instrumentFPS = profile.pxcProfile.fps
                     sections.append(SettingsSection(footer: CWL("修改后自动重启 CarPlay。此选项调整 CarPlay 画面帧率上限（30–60 FPS）；仪表链路仍按车型预设 {1} FPS 编码。", [String(describing: instrumentFPS)]), [
                         .control(CWL("CarPlay 帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), carPlayFrameRateControl)

@@ -153,7 +153,7 @@ import kotlinx.coroutines.withContext
 
 // Keep supported brands and their presets in the order used by the iOS output menu.
 private val instrumentBrands = listOf(
-    "三阳" to listOf(InstrumentModel.SYM_HUSKY_150, InstrumentModel.SYM_HUSKY_300, InstrumentModel.SYM_HUSKY_300_26, InstrumentModel.SYM_HUSKY_150_26, InstrumentModel.SYM_CRUISYM_250, InstrumentModel.SYM_CRUISYM_400, InstrumentModel.SYM_FIDDLE_5),
+    "三阳" to listOf(InstrumentModel.SYM_HUSKY_150, InstrumentModel.SYM_HUSKY_300, InstrumentModel.SYM_JIUMEI, InstrumentModel.SYM_HUSKY_300_26, InstrumentModel.SYM_HUSKY_150_26, InstrumentModel.SYM_CRUISYM_250, InstrumentModel.SYM_CRUISYM_400, InstrumentModel.SYM_FIDDLE_5),
     "九号" to listOf(InstrumentModel.NINEBOT_JPEG, InstrumentModel.NINEBOT_FIVE, InstrumentModel.NINEBOT_SEVEN),
     "台铃" to listOf(InstrumentModel.TAILING, InstrumentModel.TAILING_SEVEN),
     "极核" to listOf(InstrumentModel.ZEEHO, InstrumentModel.ZEEHO_AE5I, InstrumentModel.ZEEHO_SEPLUS, InstrumentModel.ZEEHO_AE2, InstrumentModel.ZEEHO_AE4I, InstrumentModel.ZEEHO_AE6, InstrumentModel.ZEEHO_AE3),
@@ -173,6 +173,7 @@ private val instrumentBrands = listOf(
     "张雪" to listOf(InstrumentModel.ZXMOTO_820R, InstrumentModel.ZXMOTO_500RR_2025, InstrumentModel.ZXMOTO_500RR_2026),
     "凯越" to listOf(InstrumentModel.KOVE_625X, InstrumentModel.KOVE_450RR_MAN_ISLAND_1, InstrumentModel.KOVE_450R_2024, InstrumentModel.KOVE_450RR_MAN_ISLAND_2, InstrumentModel.KOVE_450RR_HP, InstrumentModel.KOVE_450R, InstrumentModel.KOVE_450_RALLY, InstrumentModel.KOVE_800X, InstrumentModel.KOVE_800X_HARD, InstrumentModel.KOVE_800X_TRAVEL_2023),
     "摩托莫里尼" to listOf(InstrumentModel.MORINI_XCAPE_1200),
+    "凯威" to listOf(InstrumentModel.KAIWEI_T502X),
 )
 
 private data class DashboardVehicle(
@@ -855,7 +856,7 @@ class MainActivity : ComponentActivity() {
                                                     navigationPreferences.edit().putBoolean("full_amap", enabled).apply()
                                                 })
                                             })
-                                            if ((fullAmapEnabled || state.model == InstrumentModel.CFMOTO_800MTX || state.model.isSymHusky) &&
+                                            if ((fullAmapEnabled || state.model == InstrumentModel.CFMOTO_800MTX || state.model == InstrumentModel.KAIWEI_T502X || state.model.isSymHusky) &&
                                                 state.model != InstrumentModel.BROWSER) {
                                                 Rule()
                                                 var resolutionExpanded by remember { mutableStateOf(false) }
