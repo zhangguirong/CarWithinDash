@@ -103,7 +103,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var localStartupID: UUID?
     private let aspectRatioControl = ChoiceMenu(items: [CWL("预设比例")] + ReceiverConfiguration.aspectRatios.map(\.title))
     private let resolutionControl = ChoiceMenu(items: ReceiverConfiguration.resolutions.map { "\($0.label)（\($0.width)×\($0.height)）" })
-    private let frameRateControl = ChoiceMenu(items: [CWL("自动"), "30 FPS", "60 FPS"])
+    // fork 侧定制（SymDash）：请求帧率与 Android 端保持同步，固定 20/30/60 三档（原「自动」档已移除）。
+    private let frameRateControl = ChoiceMenu(items: ["20 FPS", "30 FPS", "60 FPS"])
     /// 三阳哈士奇 150/300 与三阳 Yunmo 车机（巡弋 250/400 · 飞度 5）的 CarPlay 帧率上限；
     /// 哈士奇仪表链路的编码帧率仍按车型预设，三阳 Yunmo 车机的 JPEG 发送帧率跟随此设置。
     private let carPlayFrameRateControl = ChoiceMenu(items: ["30 FPS", "45 FPS", "60 FPS"])
@@ -2674,7 +2675,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let defaults = UserDefaults.standard
         defaults.set(resolutionControl.selectedSegmentIndex, forKey: "displayResolutionIndex")
         defaults.set(aspectRatioControl.selectedTitle, forKey: "displayAspectRatio")
-        defaults.set([0, 30, 60][max(0, frameRateControl.selectedSegmentIndex)], forKey: "displayMaxFPS")
+        defaults.set([20, 30, 60][max(0, frameRateControl.selectedSegmentIndex)], forKey: "displayMaxFPS")
         defaults.set([30, 45, 60][max(0, carPlayFrameRateControl.selectedSegmentIndex)], forKey: "carPlayMaxFPS")
         defaults.set(["auto", "h264", "h265"][max(0, codecControl.selectedSegmentIndex)], forKey: "videoCodec")
         defaults.set(sizeModeControl.selectedSegmentIndex, forKey: "displaySizeMode")
@@ -2786,7 +2787,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         switch frameRateControl.selectedSegmentIndex {
         case 1: fps = 30
         case 2: fps = 60
-        default: fps = screen.map { (1..<45).contains($0.refreshHz) ? 30 : 60 } ?? 60
+        default: fps = 20
         }
         if lightLevel >= 1 { fps = min(fps, 30) }
         if outputMode != .browser { fps = min(fps, 30) }
@@ -4583,7 +4584,7 @@ extension ReceiverViewController {
             $0.title == defaults.string(forKey: "displayAspectRatio")
         }.map { $0 + 1 } ?? 0
         sizeModeControl.selectedSegmentIndex = defaults.object(forKey: "displaySizeMode") as? Int ?? 0
-        frameRateControl.selectedSegmentIndex = [0: 0, 30: 1, 60: 2][defaults.object(forKey: "displayMaxFPS") as? Int ?? 60] ?? 2
+        frameRateControl.selectedSegmentIndex = [20: 0, 30: 1, 60: 2][defaults.object(forKey: "displayMaxFPS") as? Int ?? 60] ?? 2
         carPlayFrameRateControl.selectedSegmentIndex = [30: 0, 45: 1, 60: 2][defaults.object(forKey: "carPlayMaxFPS") as? Int ?? 30] ?? 0
         symDashSizeControl.selectedSegmentIndex = ["auto": 0, "super2x": 1, "custom": 2][defaults.string(forKey: MotorcycleProfile.symDashSizeModeKey) ?? "auto"] ?? 0
         symDashCustomField.isEnabled = symDashSizeControl.selectedSegmentIndex == 2
@@ -5235,7 +5236,7 @@ extension ReceiverViewController {
     }
 
     private func aboutLinks() -> [SettingsRow] {
-        // fork 侧定制（SymDash）：按固定顺序重排——我的 GitHub、原作者 GitHub、关注作者、检查更新、版本记录、支持作者。
+        // fork 侧定制（SymDash）：按固定顺序重排——我的 GitHub、原作者 GitHub、关注作者、检查更新、版本记录、请我喝杯咖啡。
         [
             .externalLink(CWL("我的 GitHub"), icon: ("person.crop.circle", .systemIndigo)) {
                 UIApplication.shared.open(URL(string: "https://github.com/zhangguirong")!)
@@ -5252,7 +5253,7 @@ extension ReceiverViewController {
             .action(CWL("版本记录"), icon: ("clock.arrow.circlepath", .systemPurple)) { [unowned self] in
                 self.showVersionHistory()
             },
-            .page(CWL("支持作者"), icon: ("cup.and.saucer.fill", .systemOrange)) {
+            .page(CWL("请我喝杯咖啡"), icon: ("cup.and.saucer.fill", .systemOrange)) {
                 DeveloperSupportViewController()
             }
             // fork 侧定制：屏蔽「赞赏与支持」（上游赞赏页对本仓库用户无意义）。合并上游时保留 fork 侧取值。
@@ -5436,12 +5437,7 @@ extension ReceiverViewController {
                     .control(CWL("画中画开启时机"), icon: ("pip.fill", .systemIndigo), pictureInPictureTiming)
                 ]),
                 SettingsSection(CWL("支持"), [
-                    .externalLink(CWL("关注作者"), icon: ("heart.fill", .systemRed), detail: CWL("抖音")) {
-                        UIApplication.shared.open(Self.authorURL)
-                    },
-                    .page(CWL("请我喝杯咖啡"), icon: ("cup.and.saucer.fill", .systemOrange)) {
-                        DeveloperSupportViewController()
-                    },
+                    // fork 侧定制：屏蔽「关注作者」「请我喝杯咖啡」入口（保留在关于页）。合并上游时保留 fork 侧取值。
                     .page(CWL("诊断与实验"), icon: ("stethoscope", .systemTeal), detail: {
                         LocalDiagnosticLog.isDebugModeEnabled ? CWL("调试模式已开启") : nil
                     }) { [unowned self] in self.diagnosticsPage() },
@@ -5568,9 +5564,9 @@ extension ReceiverViewController {
                     : CWL("选择比例后按分辨率档位计算尺寸，短边至少 320 像素，实际值见下方。2K/4K 会增加发热和带宽。"))
                     + (!followsCarScreen && outputMode != .browser ? CWL("\n此输出受 1920×1080 限制，较长的竖屏比例以实际尺寸为准。") : "")
                     + CWL("\n下次启动：{1}×{2} · {3} FPS · {4}", [String(describing: plan.width), String(describing: plan.height), String(describing: plan.fps), String(describing: plan.codec.displayName)]), size),
-                SettingsSection(footer: CWL("自动帧率根据主网页选择 30 或 60 FPS。支持 H.265 的主网页会优先使用 H.265。运行中修改帧率会自动重启 CarPlay。"), [
+                SettingsSection(footer: CWL("支持 H.265 的主网页会优先使用 H.265。运行中修改帧率会自动重启 CarPlay。"), [
                     .control(CWL("视频编码"), icon: ("film.fill", .systemGreen), codecControl),
-                    .control(CWL("帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), frameRateControl)
+                    .control(CWL("请求帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), frameRateControl)
                 ]),
                 SettingsSection(footer: CWL("浏览器画面持续卡顿时，自动以更轻的画面重启 CarPlay（先降到 30 FPS，再降到 720P），每次连接最多两次。"), [
                     .control(CWL("自动重启"), icon: ("arrow.clockwise", .systemGreen), autoRestartSwitch)
@@ -7140,7 +7136,7 @@ extension ReceiverViewController {
 
     // fork 侧定制（SymDash）：GitHub 下载加速开关。镜像只换请求前缀，SHA-256 校验与来源无关。
     private func mirrorSection() -> SettingsSection {
-        SettingsSection(footer: CWL("国内网络下载 GitHub 附件（更新包）时自动尝试镜像前缀（ghfast.top、gh-proxy 等），并优先使用上次成功的来源；文件校验与来源无关。关闭后仅直连 GitHub。"), [
+        SettingsSection([
             .control(CWL("GitHub 下载加速"), icon: ("bolt.horizontal.circle.fill", .systemBlue), mirrorAccelerateSwitch)
         ])
     }
@@ -7150,8 +7146,8 @@ extension ReceiverViewController {
             [
                 SettingsSection([.view(self.aboutIdentityCard())]),
                 SettingsSection(self.aboutLinks()),
-                // fork 侧定制（SymDash）：底部声明。
-                SettingsSection(footer: CWL("二次开发作者：zhangguirong · 原作者：xmz28 · 与三阳（SYM）官方无关 · 非官方应用"), [])
+                // fork 侧定制（SymDash）：底部声明——作者行与声明分行显示。
+                SettingsSection(footer: CWL("二次开发：阿荣　原作者：xmz28\n与三阳（SYM）官方无关 · 非官方应用"), [])
             ]
         }
     }

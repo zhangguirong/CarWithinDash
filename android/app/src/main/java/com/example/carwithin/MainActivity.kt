@@ -49,6 +49,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -939,15 +942,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     Group("支持") {
-                                        // fork 侧定制：作者本人的抖音主页（由短链 v.douyin.com/Xqq0I6fh0fY 解析出 sec_uid，永久有效）。合并上游时保留 fork 侧取值。
-                                        Setting(Icons.Outlined.FavoriteBorder, Red, "关注作者", "抖音", external = true) { open("https://www.douyin.com/user/MS4wLjABAAAAIXBWNmEamA6K3v_eVAd4YpEQLUzwePTK2xFnhGfSc14") }
-                                        Rule()
-                                        Setting(ImageVector.vectorResource(R.drawable.ic_support_coffee), Orange, "请我喝杯咖啡", "支付宝") {
-                                            supportRoot = Page.COFFEE
-                                            coffeeFromSettings = true
-                                            page = Page.COFFEE
-                                        }
-                                        Rule()
+                                        // fork 侧定制：屏蔽「关注作者」「请我喝杯咖啡」入口（保留在关于页）。合并上游时保留 fork 侧取值。
                                         Setting(Icons.Outlined.Build, Indigo, "诊断与实验") { page = Page.DIAGNOSTICS }
                                         Rule()
                                         // fork 侧定制：屏蔽「反馈与建议」（上游问卷）。合并上游时保留 fork 侧取值。
@@ -971,7 +966,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Group {
-                                            // fork 侧定制（SymDash）：固定顺序——我的 GitHub / 原作者 GitHub / 关注作者 / 检查更新 / 版本记录 / 支持作者。
+                                            // fork 侧定制（SymDash）：固定顺序——我的 GitHub / 原作者 GitHub / 关注作者 / 检查更新 / 版本记录 / 请我喝杯咖啡。
                                             Setting(Icons.Outlined.Person, Indigo, "我的 GitHub", external = true) { open("https://github.com/zhangguirong") }
                                             Rule()
                                             Setting(Icons.Outlined.Share, Gray, "原作者 GitHub", external = true) { open("https://github.com/xmz28") }
@@ -984,17 +979,20 @@ class MainActivity : ComponentActivity() {
                                             Rule()
                                             Setting(Icons.Outlined.DateRange, Purple, "版本记录", chevron = false) { page = Page.HISTORY }
                                             Rule()
-                                            Setting(ImageVector.vectorResource(R.drawable.ic_support_coffee), Orange, "支持作者") {
+                                            Setting(ImageVector.vectorResource(R.drawable.ic_support_coffee), Orange, "请我喝杯咖啡") {
                                                 supportRoot = Page.COFFEE
                                                 coffeeFromSettings = true
                                                 page = Page.COFFEE
                                             }
                                         // fork 侧定制：屏蔽「赞赏与支持」（上游赞赏页对本仓库用户无意义）。合并上游时保留 fork 侧取值。
                                     }
-                                        // fork 侧定制（SymDash）：底部声明。
-                                        Text("二次开发作者：zhangguirong · 原作者：xmz28 · 与三阳（SYM）官方无关 · 非官方应用",
-                                            Modifier.padding(horizontal = 18.dp),
-                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        // fork 侧定制（SymDash）：底部声明——作者行与声明分行显示。
+                                        Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text("二次开发：阿荣　原作者：xmz28",
+                                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("与三阳（SYM）官方无关 · 非官方应用",
+                                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                         TextButton(onClick = {
                                             val text = listOf("CarNine-NOTICE.txt", "KCP-LICENSE.txt").joinToString("\n\n") { file ->
                                                 assets.open("licenses/$file").bufferedReader().use { it.readText() }
@@ -1016,7 +1014,6 @@ class MainActivity : ComponentActivity() {
                                                 mirrorPrefs.getBoolean(AndroidUpdates.MIRROR_ENABLED_KEY, true))
                                         }
                                         Setting(Icons.Outlined.Share, Blue, "GitHub 下载加速",
-                                            subtitle = "下载更新包时自动尝试镜像（ghfast.top、gh-proxy 等），并优先使用上次成功的来源；关闭后仅直连 GitHub",
                                             trailing = {
                                                 Switch(mirrorEnabled, onCheckedChange = { enabled ->
                                                     mirrorEnabled = enabled
@@ -1365,21 +1362,23 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Row(verticalAlignment = Alignment.Bottom) {
+                    // fork 侧定制（SymDash）：标题行保留 品牌 + 车型 + 年份，年份字号与 iOS 对齐（15sp）。
                     Text(profile.brand, color = DashboardPalette.secondaryText, fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Spacer(Modifier.width(6.dp))
-                    Text(
-                        profile.model,
-                        color = DashboardPalette.primaryText,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    // fork 侧定制（SymDash）：车型自动缩字，对齐 iOS 行为（32pt·0.45 ≈ 28sp → 13sp 下限）。
+                    BasicText(
+                        text = profile.model,
                         modifier = Modifier.weight(1f, fill = false),
+                        style = LocalTextStyle.current.copy(fontWeight = FontWeight.ExtraBold),
+                        color = { DashboardPalette.primaryText },
+                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 28.sp, stepSize = 1.sp),
                     )
                     if (profile.year.isNotBlank()) {
                         Spacer(Modifier.width(6.dp))
-                        Text("| ${profile.year}", color = DashboardPalette.tertiaryText, fontSize = 14.sp,
+                        Text("| ${profile.year}", color = DashboardPalette.tertiaryText, fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
