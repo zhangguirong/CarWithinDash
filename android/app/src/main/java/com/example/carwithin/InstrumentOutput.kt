@@ -108,9 +108,9 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     // 三阳 Yunmo 车机 26 款（巡弋 250/400 · 飞度 5）：共用同一套 Yunmo 实现（TCP 8200、JPEG），
     // 仪表上报 800×352 且不回显示模式确认；CarLife 源画布按 2 倍 1600×704 超采样，
     // 出画 0.5× 缩回发送，铺满无黑边；发送帧率跟随「请求帧率」设置（20/30/60）。
-    SYM_CRUISYM_400("巡弋 400 26 款（实验）", StreamProfile.symYunmo()),
-    SYM_CRUISYM_250("巡弋 250 26 款（实验）", StreamProfile.symYunmo()),
-    SYM_FIDDLE_5("飞度5 小提琴 26 款（实验）", StreamProfile.symYunmo()),
+    SYM_CRUISYM_400("巡弋 400（26款）（实验）", StreamProfile.symYunmo()),
+    SYM_CRUISYM_250("巡弋 250（26款）（实验）", StreamProfile.symYunmo()),
+    SYM_FIDDLE_5("飞度5 小提琴（26款）（实验）", StreamProfile.symYunmo()),
     // 哈士奇 26 款（Yunmo 车机）：与巡弋 250/400 · 飞度 5 共用同一套 Yunmo 实现；哈士奇 150 仅标准版，青春版不适用。
     SYM_HUSKY_300_26("Husky ADV 300（26款）", StreamProfile.symYunmo()),
     SYM_HUSKY_150_26("Husky 150（26款）（实验）", StreamProfile.symYunmo()),

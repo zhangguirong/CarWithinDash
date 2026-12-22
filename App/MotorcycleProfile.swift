@@ -67,7 +67,7 @@ enum MotorcycleProfile: String, CaseIterable {
             .kove800XHard: "凯越 800X 硬汉", .kove800XEasyConn: "凯越 800X（23 款旅行版）", .kove800XTravel24: "凯越 800X（24 款旅行版）",
             .kove450R: "凯越 450R（曼岛一代）", .kove450RR: "凯越 450RR（曼岛二代）",
             .kove450RRHighPerf: "凯越 450RR 高性能版", .kove450RRManIsland2: "凯越 450RR 曼岛Ⅱ", .ufr150vvl: "豪爵 UFR150 VVL",
-            .symHusky150: "Husky 150", .symHusky300: "Husky ADV 300（23 款）", .symCruisym400: "巡弋 400 26 款", .symCruisym250: "巡弋 250 26 款", .symFiddle5: "飞度5 小提琴 26 款", .symHusky300_26: "Husky ADV 300（26款）", .symHusky150_26: "Husky 150（26款）", .symDrg250_26: "DRG 2.5（26款）"]
+            .symHusky150: "Husky 150", .symHusky300: "Husky ADV 300（23 款）", .symCruisym400: "巡弋 400（26款）", .symCruisym250: "巡弋 250（26款）", .symFiddle5: "飞度5 小提琴（26款）", .symHusky300_26: "Husky ADV 300（26款）", .symHusky150_26: "Husky 150（26款）", .symDrg250_26: "DRG 2.5（26款）"]
         return CWL(names[self]!)
     }
     var isExperimental: Bool {
