@@ -86,6 +86,8 @@ final class MotorcycleOutput {
         private var waitingForIDR = true
         private var latest: CVPixelBuffer?
         private lazy var compositor = CIContext(options: [.useSoftwareRenderer: true, .cacheIntermediates: false])
+        private var fittedBufferPool: CVPixelBufferPool?
+        private var fittedBufferSize = (0, 0)
         private var lastKeyframe = -Double.infinity
         private var lastCodecFailure = -Double.infinity
         private var status = ""
@@ -152,14 +154,16 @@ final class MotorcycleOutput {
                             try yunmo?.waitWritable(); try erya?.waitWritable()
                             let jpeg: Data? = try queue.sync {
                                 guard active, let image = latest else { return nil }
-                                let fitted = try fittedImage(image)
-                                let qualities: [Double] = shouqu == nil ? [0.6] : [0.65, 0.5, 0.35, 0.2]
-                                for quality in qualities {
-                                    if let data = compositor.jpegRepresentation(of: CIImage(cvPixelBuffer: fitted),
-                                        colorSpace: CGColorSpaceCreateDeviceRGB(), options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: quality]),
-                                       shouqu == nil || data.count <= ShouquProtocol.maximumJPEGBytes { return data }
+                                return try autoreleasepool { () -> Data? in
+                                    let fitted = try fittedImage(image)
+                                    let qualities: [Double] = shouqu == nil ? [0.6] : [0.65, 0.5, 0.35, 0.2]
+                                    for quality in qualities {
+                                        if let data = compositor.jpegRepresentation(of: CIImage(cvPixelBuffer: fitted),
+                                            colorSpace: CGColorSpaceCreateDeviceRGB(), options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: quality]),
+                                           shouqu == nil || data.count <= ShouquProtocol.maximumJPEGBytes { return data }
+                                    }
+                                    return nil
                                 }
-                                return nil
                             }
                             guard let jpeg else { continue }
                             try erya?.send(jpeg); try yunmo?.send(jpeg); try shouqu?.send(jpeg)
@@ -465,9 +469,25 @@ final class MotorcycleOutput {
         private func fittedImage(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
             let width = encodeWidth, height = encodeHeight
             if CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
+            // 复用池化缓冲：逐帧 CVPixelBufferCreate 的 IOSurface 分配洪流（1600×704@30FPS ≈ 132MB/s）
+            // 会推高 jetsam 物理内存占用，触发内存警告直至杀进程。
+            if fittedBufferPool == nil || fittedBufferSize != (width, height) {
+                var pool: CVPixelBufferPool?
+                let attributes: [CFString: Any] = [
+                    kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+                    kCVPixelBufferWidthKey: width,
+                    kCVPixelBufferHeightKey: height,
+                    kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+                ]
+                let status = CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &pool)
+                guard status == kCVReturnSuccess, let pool else {
+                    throw ConfigurationError("无法分配\(profile.title)缩放画面（\(status)）")
+                }
+                fittedBufferPool = pool
+                fittedBufferSize = (width, height)
+            }
             var buffer: CVPixelBuffer?
-            let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
-                                             [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
+            let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, fittedBufferPool!, &buffer)
             guard status == kCVReturnSuccess, let buffer else {
                 throw ConfigurationError("无法分配\(profile.title)缩放画面（\(status)）")
             }
@@ -513,6 +533,7 @@ final class MotorcycleOutput {
             decoder = nil
             encoder?.invalidate()
             encoder = nil
+            fittedBufferPool = nil
             latest = nil
         }
     }
