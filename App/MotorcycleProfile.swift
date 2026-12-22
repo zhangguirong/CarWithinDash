@@ -14,7 +14,7 @@ enum MotorcycleProfile: String, CaseIterable {
     case cfmoto450MT, cfmoto450NK, cfmoto675NK, cfmoto800NKAdvanced
 
     case wuyangNWF150, storr500, vogeDS625X, wuyangNWZ150
-    case symHusky150, symHusky300, symCruisym400, symCruisym250, symFiddle5, symHusky300_26, symHusky150_26
+    case symHusky150, symHusky300, symCruisym400, symCruisym250, symFiddle5, symHusky300_26, symHusky150_26, symDrg250_26
 
     enum Transport { case easyConn, yunmo, thinkerRide, shouqu, erya, kove24, kove450RRH264, kove800XEY }
     var transport: Transport {
@@ -24,7 +24,7 @@ enum MotorcycleProfile: String, CaseIterable {
         case .kove800XTravel24: return .kove24
         case .kove450RRManIsland2: return .kove450RRH264
         case .shouqu, .shouqu5, .shouqu62, .shouqu5JPEG: return .shouqu
-        case .kove625X, .moriniXCape1200, .symCruisym400, .symCruisym250, .symFiddle5, .symHusky300_26, .symHusky150_26: return .yunmo
+        case .kove625X, .moriniXCape1200, .symCruisym400, .symCruisym250, .symFiddle5, .symHusky300_26, .symHusky150_26, .symDrg250_26: return .yunmo
         case .kove450Rally, .kove800X, .kove450R: return .thinkerRide
         default: return .easyConn
         }
@@ -32,7 +32,7 @@ enum MotorcycleProfile: String, CaseIterable {
     /// 三阳 Yunmo 车机 26 款家族（巡弋 250/400 · 飞度 5）：共用同一套仪表实现——
     /// Yunmo 协议、仪表上报 800×352、不回显示模式确认；渲染画布跟随「画面 › 车机尺寸」设置。
     /// 新增车型只需加 case 并挂进 transport 的 .yunmo 行，其余行为由 isSymYunmo 统一判定。
-    var isSymYunmo: Bool { self == .symCruisym400 || self == .symCruisym250 || self == .symFiddle5 || self == .symHusky300_26 || self == .symHusky150_26 }
+    var isSymYunmo: Bool { self == .symCruisym400 || self == .symCruisym250 || self == .symFiddle5 || self == .symHusky300_26 || self == .symHusky150_26 || self == .symDrg250_26 }
     /// Yunmo 仪表是否允许在未收到「显示模式确认」(A0/06) 时仅凭上报尺寸继续出画。
     /// 凯越 625X 与三阳 Yunmo 车机实车都只上报 0x32 尺寸帧、不回 A0/06（摩托莫里尼除外）。
     var yunmoAllowsUnconfirmedMode: Bool { transport == .yunmo && self != .moriniXCape1200 }
@@ -67,7 +67,7 @@ enum MotorcycleProfile: String, CaseIterable {
             .kove800XHard: "凯越 800X 硬汉", .kove800XEasyConn: "凯越 800X（23 款旅行版）", .kove800XTravel24: "凯越 800X（24 款旅行版）",
             .kove450R: "凯越 450R（曼岛一代）", .kove450RR: "凯越 450RR（曼岛二代）",
             .kove450RRHighPerf: "凯越 450RR 高性能版", .kove450RRManIsland2: "凯越 450RR 曼岛Ⅱ", .ufr150vvl: "豪爵 UFR150 VVL",
-            .symHusky150: "Husky 150", .symHusky300: "Husky ADV 300（23 款）", .symCruisym400: "巡弋 400 26 款", .symCruisym250: "巡弋 250 26 款", .symFiddle5: "飞度5 小提琴 26 款", .symHusky300_26: "Husky ADV 300（26款）", .symHusky150_26: "Husky 150（26款）"]
+            .symHusky150: "Husky 150", .symHusky300: "Husky ADV 300（23 款）", .symCruisym400: "巡弋 400 26 款", .symCruisym250: "巡弋 250 26 款", .symFiddle5: "飞度5 小提琴 26 款", .symHusky300_26: "Husky ADV 300（26款）", .symHusky150_26: "Husky 150（26款）", .symDrg250_26: "DRG 2.5（26款）"]
         return CWL(names[self]!)
     }
     var isExperimental: Bool {
