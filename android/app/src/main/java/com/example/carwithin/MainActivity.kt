@@ -826,9 +826,11 @@ class MainActivity : ComponentActivity() {
                                             Rule()
                                         }
                                         var expanded by remember { mutableStateOf(false) }
+                                        val fpsLocked = state.model.isSymYunmo
                                         Box {
-                                            Setting(ImageVector.vectorResource(R.drawable.ic_frame_speed), Green, "请求帧率", "${state.fps} FPS",
-                                                enabled = idle, selector = true) { expanded = true }
+                                            Setting(ImageVector.vectorResource(R.drawable.ic_frame_speed), Green, "请求帧率",
+                                                if (fpsLocked) "30 FPS（固定）" else "${state.fps} FPS",
+                                                enabled = idle && !fpsLocked, selector = !fpsLocked) { expanded = true }
                                             DropdownMenu(expanded, { expanded = false }) {
                                                 carLifeFrameRates.forEach { fps ->
                                                     DropdownMenuItem(text = { Text("$fps FPS") }, onClick = {

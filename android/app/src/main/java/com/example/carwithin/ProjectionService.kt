@@ -1004,6 +1004,9 @@ class ProjectionService : Service() {
         }
         val effectiveFps = if (state.value.model.profile?.usesMtxHandshake() == true || state.value.model.is500rr) {
             state.value.model.profile?.let { minOf(state.value.fps, it.fps()) } ?: state.value.fps
+        } else if (state.value.model.isSymYunmo) {
+            // 三阳 Yunmo：JPEG 通道 FramePacing 上限 30，画布请求与发送保持一致。
+            state.value.fps.coerceAtMost(30)
         } else state.value.fps
         val remembered = canvasKey(host)?.let { cachedInstrumentSize(settings.getString(it,null)) }
         val size = target ?: browserSize ?: remembered ?: (preferredWidth to preferredHeight)
@@ -1219,8 +1222,8 @@ class ProjectionService : Service() {
             StreamProfile(preset.width(), preset.height(), settings.fps.coerceAtMost(30),
                 preset.bitrate(), 0, StreamProfile.Scale.FIT)
         } else if (model.isSymYunmo) {
-            // 三阳 Yunmo 车机：JPEG 发送帧率跟随「请求帧率」设置（20/30/60），不写死 10。
-            StreamProfile(preset.width(), preset.height(), settings.fps,
+            // 三阳 Yunmo 车机：JPEG 发送帧率固定 30（FramePacing 校验上限），跟随设置可能撞「FPS须为5–30」。
+            StreamProfile(preset.width(), preset.height(), settings.fps.coerceAtMost(30),
                 preset.bitrate(), 0, StreamProfile.Scale.FIT, StreamProfile.Codec.JPEG, 80,
                 StreamProfile.Transport.YUNMO_TCP)
         } else preset

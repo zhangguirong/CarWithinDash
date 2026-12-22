@@ -36,11 +36,10 @@ enum MotorcycleProfile: String, CaseIterable {
     /// Yunmo 仪表是否允许在未收到「显示模式确认」(A0/06) 时仅凭上报尺寸继续出画。
     /// 凯越 625X 与三阳 Yunmo 车机实车都只上报 0x32 尺寸帧、不回 A0/06（摩托莫里尼除外）。
     var yunmoAllowsUnconfirmedMode: Bool { transport == .yunmo && self != .moriniXCape1200 }
-    /// 三阳 Yunmo 车机的 JPEG 发送帧率跟随「CarPlay 帧率」设置（30/45/60），不写死；nil = 按车型预设。
+    /// 三阳 Yunmo 车机的 JPEG 发送帧率固定 30（渲染端本来就恒 30，发送侧对齐，避免 45/60 设置放大带宽与软渲染压力）；nil = 按车型预设。
     var symYunmoSendFPS: Int? {
         guard isSymYunmo else { return nil }
-        let saved = UserDefaults.standard.object(forKey: "carPlayMaxFPS") as? Int ?? 30
-        return [30, 45, 60].contains(saved) ? saved : 30
+        return 30
     }
     var title: String {
         let names: [Self: String] = [
@@ -187,7 +186,7 @@ enum MotorcycleProfile: String, CaseIterable {
         if shouquVideoSize != nil { return CWL("H.264 · 跟随仪表尺寸") }
         if self == .symHusky150 { return CWL("EasyConn · H.264 · 800×352 · 20 FPS · 1.5Mbps") }
         if self == .symHusky300 { return CWL("EasyConn · H.264 · 1600×704 超采样 → 800×352 · 30 FPS · 4Mbps") }
-        if isSymYunmo { return CWL("Yunmo · JPEG · 1600×704 超采样 → 800×352 · 帧率跟随「CarPlay 帧率」设置") }
+        if isSymYunmo { return CWL("Yunmo · JPEG · 1600×704 超采样 → 800×352 · 帧率固定 30 FPS") }
         if self == .kove650 { return "ITY · H.264 · 1280×640 · 25 FPS" }
         switch transport {
         case .kove800XEY: return "592×800 · H.264 · 30 FPS"
@@ -235,10 +234,10 @@ enum MotorcycleProfile: String, CaseIterable {
             return CWL("在仪表的手机互联页面选择苹果模式。在 iPhone「设置 → 无线局域网」加入仪表显示的 Wi-Fi，然后发送测试图案，或启动本机 CarPlay。仪表 IP 可留空自动查找。声音走 iPhone 或蓝牙。")
         }
         if self == .symHusky150_26 {
-            return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，CarPlay 按 2 倍 1600×704 宽屏渲染后缩回 800×352，画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送帧率跟随「CarPlay 帧率」设置（默认 30，可选 45/60）。注意：仅支持标准版哈士奇 150，青春版车机不适用此档。")
+            return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，CarPlay 按 2 倍 1600×704 宽屏渲染后缩回 800×352，画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送帧率固定 30 FPS。注意：仅支持标准版哈士奇 150，青春版车机不适用此档。")
         }
         if isSymYunmo {
-            return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，CarPlay 按 2 倍 1600×704 宽屏渲染后缩回 800×352，画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送帧率跟随「CarPlay 帧率」设置（默认 30，可选 45/60）。")
+            return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，CarPlay 按 2 倍 1600×704 宽屏渲染后缩回 800×352，画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送帧率固定 30 FPS。")
         }
         if self == .symHusky150 || self == .symHusky300 {
             return CWL("加入车机热点 EASYCONN_5G-xxxx（默认密码 12345678），在『当前输出』选择本档位并点『使用当前 Wi-Fi 热点（AP）』，退出原厂 App 后启动 CarPlay。媒体/视频端口 10921/10920（150、300 实车均由此回连）；300 以 1600×704 超采样缩到车机协商的 800×352。")

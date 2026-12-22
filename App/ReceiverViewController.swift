@@ -105,7 +105,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let resolutionControl = ChoiceMenu(items: ReceiverConfiguration.resolutions.map { "\($0.label)（\($0.width)×\($0.height)）" })
     private let frameRateControl = ChoiceMenu(items: [CWL("自动"), "30 FPS", "60 FPS"])
     /// 三阳哈士奇 150/300 与三阳 Yunmo 车机（巡弋 250/400 · 飞度 5）的 CarPlay 帧率上限；
-    /// 哈士奇仪表链路的编码帧率仍按车型预设，三阳 Yunmo 车机的 JPEG 发送帧率跟随此设置。
+    /// 哈士奇仪表链路的编码帧率仍按车型预设；三阳 Yunmo 车机不显示此控件（发送/渲染固定 30）。
     private let carPlayFrameRateControl = ChoiceMenu(items: ["30 FPS", "45 FPS", "60 FPS"])
     private let codecControl = ChoiceMenu(items: [CWL("自动"), "H.264", "H.265"])
     /// 0 = follow the head unit's screen, 1 = the fixed resolution.
@@ -5411,8 +5411,8 @@ extension ReceiverViewController {
                         .control(CWL("CarPlay 帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), carPlayFrameRateControl)
                     ]))
                 } else if profile.isSymYunmo {
-                    sections.append(SettingsSection(footer: CWL("修改后自动重启 CarPlay。此选项调整 CarPlay 画面帧率上限（30–60 FPS）；三阳 Yunmo 车机的 JPEG 发送帧率也跟随此设置。"), [
-                        .control(CWL("CarPlay 帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), carPlayFrameRateControl)
+                    sections.append(SettingsSection(footer: CWL("三阳 Yunmo 车机为 JPEG 通道，帧率固定 30 FPS：发送与渲染保持一致，并控制带宽占用与手机发热。"), [
+                        .info(CWL("CarPlay 帧率"), "30 FPS（固定）")
                     ]))
                 }
                 sections.append(viewAreaSection())
