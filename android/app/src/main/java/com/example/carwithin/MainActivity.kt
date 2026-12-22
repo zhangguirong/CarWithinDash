@@ -1367,11 +1367,15 @@ class MainActivity : ComponentActivity() {
                         fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Spacer(Modifier.width(6.dp))
                     // fork 侧定制（SymDash）：车型自动缩字，对齐 iOS 行为（32pt·0.45 ≈ 28sp → 13sp 下限）。
+                    // 注意：LocalTextStyle.current 的读取要放在 BasicText 调用之外（新重载非 @Composable 上下文）。
+                    val modelStyle = LocalTextStyle.current.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        color = DashboardPalette.primaryText,
+                    )
                     BasicText(
                         text = profile.model,
                         modifier = Modifier.weight(1f, fill = false),
-                        style = LocalTextStyle.current.copy(fontWeight = FontWeight.ExtraBold),
-                        color = { DashboardPalette.primaryText },
+                        style = modelStyle,
                         overflow = TextOverflow.Ellipsis,
                         maxLines = 1,
                         autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 28.sp, stepSize = 1.sp),
