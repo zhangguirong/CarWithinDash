@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CarWithinDash · 本地车型库</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#15171b;--sub:#6b7280;--line:#e5e7eb;--red:#e60012;--soft:#fff1f2}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:28px 20px 60px}
+.banner{background:linear-gradient(135deg,#15171b,#2b2f36);color:#fff;border-radius:16px;padding:24px 28px;margin-bottom:22px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.banner h1{margin:0;font-size:22px;letter-spacing:.3px}
+.banner p{margin:6px 0 0;color:#b9bec7;font-size:13px}
+.badge{background:rgba(230,0,18,.18);border:1px solid rgba(230,0,18,.55);color:#ff6b76;padding:5px 12px;border-radius:999px;font-size:12px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.tab{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:7px 16px;cursor:pointer;font-size:13px;color:var(--sub);transition:.15s}
+.tab:hover{border-color:#c7cbd1;color:var(--ink)}
+.tab.active{background:var(--ink);border-color:var(--ink);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.03);display:flex;flex-direction:column}
+.pic{background:#eef0f3;aspect-ratio:820/500;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.pic img{width:100%;height:100%;object-fit:contain}
+.meta{padding:14px 16px 16px;flex:1;display:flex;flex-direction:column}
+.meta h3{margin:0 0 4px;font-size:16px}
+.meta .code{color:var(--sub);font-size:12px}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.tag{font-size:11px;padding:2px 8px;border-radius:6px;background:#f3f4f6;color:#4b5563}
+.tag.new{background:#fee2e2;color:#b91c1c;font-weight:600}
+.swatches{display:flex;gap:6px;align-items:center;margin-top:8px}
+.sw{width:26px;height:26px;border-radius:6px;border:1px solid var(--line);cursor:pointer;background:#f3f4f6;overflow:hidden;padding:0}
+.sw.active{outline:2px solid var(--red);outline-offset:1px}
+.sw img{width:100%;height:100%;object-fit:cover;display:block}
+.link{margin-top:12px;font-size:12px;color:var(--sub);text-decoration:none}
+.link:hover{color:var(--red)}
+.foot{color:var(--sub);font-size:12px;margin-top:24px;text-align:center}
+.foot a{color:var(--sub)}
+.err{background:var(--soft);border:1px solid #fecdd3;color:#9f1239;border-radius:12px;padding:14px 16px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="banner">
+    <div>
+      <h1>CarWithinDash · 本地车型库</h1>
+      <p>官方车型与配色图 · 数据实时读取同目录 manifest.json</p>
+    </div>
+    <span class="badge">CATALOG</span>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div class="grid" id="grid"></div>
+  <div class="foot" id="foot"></div>
+</div>
+<script>
+const NEW_IDS = new Set(['JOYMAX_ZP', 'T502X']);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rel = (p) => './' + String(p || '').replace(/^\.\//, '');
+const load = async (p) => {
+  const r = await fetch(rel(p), { cache: 'no-store' });
+  if (!r.ok) throw new Error(p + ' HTTP ' + r.status);
+  return r.json();
+};
+let brands = [];
+let active = new URLSearchParams(location.search).get('brand') || '';
+
+function render() {
+  const tabs = document.getElementById('tabs');
+  const grid = document.getElementById('grid');
+  const foot = document.getElementById('foot');
+  tabs.innerHTML = '';
+  grid.innerHTML = '';
+  brands.forEach(b => {
+    const el = document.createElement('button');
+    el.className = 'tab' + (b.id === active ? ' active' : '');
+    el.textContent = b.name + ' (' + b.models.length + ')';
+    el.onclick = () => { active = b.id; history.replaceState(null, '', '?brand=' + encodeURIComponent(b.id)); render(); };
+    tabs.appendChild(el);
+  });
+  const brand = brands.find(b => b.id === active) || brands[0];
+  if (!brand) return;
+  active = brand.id;
+  tabs.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', brands[i].id === active));
+  brand.models.forEach(m => {
+    const colors = (Array.isArray(m.colors) && m.colors.length) ? m.colors : [{ name: m.color || '默认', image: m.image }];
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML =
+      '<div class="pic"><img alt="' + esc(m.name) + '" src="' + esc(rel(colors[0].image)) + '" loading="lazy"></div>' +
+      '<div class="meta"><h3>' + esc(m.name) + '</h3><div class="code">' + esc(m.code) + ' · ' + esc(m.category) + ' / ' + esc(m.group) + '</div>' +
+      '<div class="tags"><span class="tag">' + esc(m.status) + '</span><span class="tag">' + colors.length + ' 色</span>' +
+      (NEW_IDS.has(m.id) ? '<span class="tag new">近期新增</span>' : '') + '</div>' +
+      '<div class="swatches"></div>' +
+      (m.pageUrl ? '<a class="link" href="' + esc(m.pageUrl) + '" target="_blank" rel="noopener noreferrer">查看官方车型页 ↗</a>' : '') +
+      '</div>';
+    const sw = card.querySelector('.swatches');
+    colors.forEach((c, i) => {
+      const s = document.createElement('button');
+      s.type = 'button';
+      s.className = 'sw' + (i === 0 ? ' active' : '');
+      s.title = c.name;
+      s.setAttribute('aria-label', c.name);
+      s.innerHTML = '<img src="' + esc(rel(c.image)) + '" alt="' + esc(c.name) + '" loading="lazy">';
+      s.onclick = () => {
+        card.querySelector('.pic img').src = rel(c.image);
+        sw.querySelectorAll('.sw').forEach(x => x.classList.remove('active'));
+        s.classList.add('active');
+      };
+      sw.appendChild(s);
+    });
+    grid.appendChild(card);
+  });
+  const total = brands.reduce((s, b) => s + b.models.length, 0);
+  foot.innerHTML = 'manifest.updatedAt: ' + esc(window.__catalogUpdatedAt || '') + ' · 共 ' + total +
+    ' 款车型 · 数据源：<a href="./manifest.json" target="_blank" rel="noopener noreferrer">catalog/manifest.json</a>';
+}
+
+(async function init() {
+  try {
+    const manifest = await load('manifest.json');
+    window.__catalogUpdatedAt = manifest.updatedAt || '';
+    const list = await Promise.all((manifest.brands || []).map(async b => ({
+      id: b.id,
+      name: b.name,
+      models: ((await load(b.models)).models || [])
+    })));
+    brands = list;
+    render();
+  } catch (e) {
+    document.getElementById('grid').innerHTML =
+      '<div class="err">车型库加载失败：' + esc(e.message) + '。请通过 GitHub Pages 地址访问本页。</div>';
+  }
+})();
+</script>
+</body>
+</html>
