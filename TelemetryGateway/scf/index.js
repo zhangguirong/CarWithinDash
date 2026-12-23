@@ -27,9 +27,9 @@ const resp = (body, status = 200) => ({
 // API 网关触发事件：{ httpMethod, path, headers, body, isBase64Encoded, requestContext }
 exports.main_handler = async (event) => {
   const method = (event.httpMethod || (event.requestContext && event.requestContext.httpMethod) || "GET").toUpperCase();
-  const path = (event.path || "").replace(/\/+$/, "");
+  // 函数 URL 场景：请求直接打到函数根路径（path 为 "/" 或空），也可能带子路径。本函数专用，
+  // 只区分方法，不再做路径白名单（防扫描由共享密钥承担）。
   if (method !== "POST") return resp({ error: "method not allowed" }, 405);
-  if (path !== "/report" && !path.endsWith("/report")) return resp({ error: "not found" }, 404);
 
   // 共享密钥：防扫描垃圾；泄露影响 = 多收垃圾 Issue，可随时换
   const headers = event.headers || {};
