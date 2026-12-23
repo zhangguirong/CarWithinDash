@@ -17,6 +17,21 @@ const MAX_BATCH = 10;
 const MAX_EVENT_BYTES = 64 * 1024;
 const REQUIRED_FIELDS = ["platform", "appVersion", "device", "osVersion", "profile", "errType", "msg", "deviceId"];
 
+// 进程内签名缓存：签名 -> { issue, ts }。GitHub 的 Search/List 读均有秒级复制延迟，
+// 同秒突发无法靠"读回来"去重；实例热启动期间内存保留，覆盖绝大多数突发场景。
+const recentSigs = new Map();
+const SIG_TTL_MS = 24 * 3600 * 1000;
+function sigRemember(signature, issueNumber) {
+  const now = Date.now();
+  for (const [k, v] of recentSigs) if (now - v.ts > SIG_TTL_MS) recentSigs.delete(k);
+  recentSigs.set(signature, { issue: issueNumber, ts: now });
+}
+function sigLookup(signature) {
+  const hit = recentSigs.get(signature);
+  if (hit && Date.now() - hit.ts <= SIG_TTL_MS) return hit.issue;
+  return null;
+}
+
 const resp = (body, status = 200) => ({
   isBase64Encoded: false,
   statusCode: status,
@@ -53,9 +68,18 @@ exports.main_handler = async (event) => {
   }
 
   const results = [];
+  const batchSeen = new Map(); // 批内去重：签名 -> 首次处理结果
   for (const report of reports) {
     try {
-      results.push(await handleReport(report));
+      const sig = report && typeof report === "object" && typeof report.msg === "string"
+        ? `${report.platform}|${report.errType}|${String(report.msg).slice(0, 80)}` : null;
+      if (sig && batchSeen.has(sig)) {
+        results.push({ accepted: true, deduped: true, issue: batchSeen.get(sig) });
+        continue;
+      }
+      const r = await handleReport(report);
+      results.push(r);
+      if (sig && r && r.accepted && r.issue) batchSeen.set(sig, r.issue);
     } catch (e) {
       results.push({ accepted: false, reason: "gateway_error: " + (e && e.message || e) });
     }
@@ -77,8 +101,16 @@ async function handleReport(report) {
   const [owner, name] = repo.split("/");
   if (!owner || !name) return { accepted: false, reason: "gateway misconfigured: GITHUB_REPO" };
 
-  // --- 拉取最近 Issue 列表（List API 实时一致；Search API 有分钟级索引延迟，
-  //     同秒并发重复会查不到而拆成多个 Issue，故弃用 search）---
+  // --- 查重（第一层）：进程内缓存，覆盖同秒突发 ---
+  const signature = `${report.platform}|${report.errType}|${String(report.msg).slice(0, 80)}`.replace(/-->/g, "");
+  const memHit = sigLookup(signature);
+  if (memHit) {
+    const contextMem = prettyContext(report);
+    await gh(`/repos/${repo}/issues/${memHit}/comments`, { body: JSON.stringify({ body: "## 再次出现\n\n```\n" + contextMem + "\n```" }) });
+    return { accepted: true, deduped: true, issue: memHit };
+  }
+
+  // --- 拉取最近 Issue 列表（GitHub 读均有秒级复制延迟，此为第二层兜底；第一层靠内存缓存）---
   const listRes = await gh(`/repos/${repo}/issues?state=all&per_page=100&sort=created&direction=desc`);
   const recentIssues = listRes.ok ? await listRes.json() : [];
   const issuesOnly = Array.isArray(recentIssues) ? recentIssues.filter((i) => !i.pull_request) : [];
@@ -91,14 +123,14 @@ async function handleReport(report) {
   ).length;
   if (deviceToday >= limit) return { accepted: false, reason: "rate limited: " + deviceToday + " issues today for device" };
 
-  // --- 查重：24h 内同签名（签名以 HTML 注释写入正文做精确匹配）---
-  const signature = `${report.platform}|${report.errType}|${String(report.msg).slice(0, 80)}`.replace(/-->/g, "");
+  // --- 查重（第二层）：24h 内同签名（签名以 HTML 注释写入正文做精确匹配）---
   const marker = "<!-- telemetry-signature: " + signature + " -->";
-  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const since = new Date(Date.now() - SIG_TTL_MS).toISOString();
   const dup = issuesOnly.find((i) => i.created_at >= since && typeof i.body === "string" && i.body.includes(marker));
 
   const context = prettyContext(report);
   if (dup && dup.number) {
+    sigRemember(signature, dup.number);
     await gh(`/repos/${repo}/issues/${dup.number}/comments`, { body: JSON.stringify({ body: "## 再次出现\n\n```\n" + context + "\n```" }) });
     return { accepted: true, deduped: true, issue: dup.number };
   }
@@ -120,7 +152,9 @@ async function handleReport(report) {
     body: JSON.stringify({ title, body, labels }),
   });
   if (!created.ok) return { accepted: false, reason: "github error: " + created.status };
-  return { accepted: true, issue: (await created.json()).number };
+  const issueNumber = (await created.json()).number;
+  sigRemember(signature, issueNumber);
+  return { accepted: true, issue: issueNumber };
 }
 
 function prettyContext(report) {
