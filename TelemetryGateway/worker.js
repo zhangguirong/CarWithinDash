@@ -135,5 +135,7 @@ async function github(env, path, init = {}) {
     "User-Agent": "carwithin-telemetry-gateway",
     ...(init.headers || {}),
   };
-  return fetch("https://api.github.com" + path, { ...init, headers });
+  // 带 body 的调用默认按 POST 发（labels / issue / comment 等写操作）
+  const method = init.method || (init.body ? "POST" : "GET");
+  return fetch("https://api.github.com" + path, { ...init, method, headers });
 }
