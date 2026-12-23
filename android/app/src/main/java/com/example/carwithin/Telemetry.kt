@@ -27,9 +27,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 internal object Telemetry {
 
-    // ---- 部署后填写：Worker 地址与共享密钥（两端常量，改动需与网关一致） ----
-    private const val ENDPOINT = "https://carwithin-telemetry.REPLACE_ME.workers.dev/report"
-    private const val REPORT_KEY = "REPLACE_ME"
+    // ---- 网关地址与共享密钥（腾讯云函数 URL；改动需与网关环境变量一致） ----
+    private const val ENDPOINT = "https://1256175089-323sojpkyl.ap-guangzhou.tencentscf.com"
+    private const val REPORT_KEY = "17bc4e146d01e02330e15bd7aa638bb3"
 
     private const val PREFS = "telemetry"
     private const val KEY_ENABLED = "enabled"           // 默认开
