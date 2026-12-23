@@ -98,6 +98,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = navigation
         window.makeKeyAndVisible()
         self.window = window
+        TelemetryReporter.install()
         if let command = Self.pendingProjection {
             Self.pendingProjection = nil
             controller.handleProjectionCommand(command)

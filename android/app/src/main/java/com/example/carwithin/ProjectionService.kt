@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
 import com.example.carwithin.symyunmo.SymYunmoPolicy
+import com.example.carwithin.symyunmo.SymYunmoPower
 import com.example.carwithin.vendor.carlife.CarLifeLink
 import com.example.carwithin.vendor.media.H264Decoder
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -331,6 +332,12 @@ class ProjectionService : Service() {
     private var autoOutput = false
     private var promptedForInstrument = false
     private val recovery = TransportRecovery()
+    /** B1：三阳 Yunmo 掉线后每 2s 重连一次，最多 3 次；稳定出流 60s 重置计数。 */
+    private var symReconnectAttempts = 0
+    private var symStreamStartMs = 0L
+    private val symReconnectTask = Runnable {
+        if (autoOutput && output == null && state.value.model.isSymYunmo) startOutput(false)
+    }
     private var needsVehicleNavigation = false
     private var vehicleNavigationReady = false
     private var canReconnectVehicleWifi = false
@@ -965,6 +972,9 @@ class ProjectionService : Service() {
 
     private fun beginInstrument(canReconnect: Boolean) {
         recovery.reset()
+        symReconnectAttempts = 0
+        symStreamStartMs = 0L
+        main.removeCallbacks(symReconnectTask)
         needsVehicleNavigation = state.value.model.supportsVehicleBle && vehicleBle.state.value.saved != null
         vehicleNavigationReady = false
         canReconnectVehicleWifi = canReconnect
@@ -1254,7 +1264,12 @@ class ProjectionService : Service() {
             },
             onStatus = { status ->
                 main.post {
-                    if (output === session) mutableState.update { it.copy(output = status) }
+                    if (output === session) {
+                        if (status.startsWith("Yunmo 仪表已开始发送 JPEG")) {
+                            symStreamStartMs = SystemClock.elapsedRealtime()
+                        }
+                        mutableState.update { it.copy(output = status) }
+                    }
                 }
             },
             onLog = { message ->
@@ -1269,6 +1284,14 @@ class ProjectionService : Service() {
                 main.post {
                     if (output === session) {
                         val message = reason ?: failed ?: "仪表投屏会话已结束"
+                        val symYunmo = state.value.model.isSymYunmo
+                        if (symYunmo) {
+                            val now = SystemClock.elapsedRealtime()
+                            if (symStreamStartMs > 0 && now - symStreamStartMs >= SymYunmoPolicy.RECONNECT_STABLE_MS) {
+                                symReconnectAttempts = 0
+                            }
+                            symStreamStartMs = 0L
+                        }
                         stopOutput(message)
                         mutableState.update { it.copy(outputFailure = message) }
                         // 关键报错自动上报：会话异常结束（含握手/协商/校验失败与掉线）。
@@ -1283,6 +1306,16 @@ class ProjectionService : Service() {
                         if (needsVehicleNavigation) {
                             autoOutput = false
                             endVehicleNavigation()
+                        } else if (symYunmo && autoOutput && route != null && source != null) {
+                            // B1：官方 NetworkingOperator 2s 检查重连、最多 3 次；只对三阳 Yunmo 生效。
+                            if (symReconnectAttempts < SymYunmoPolicy.RECONNECT_MAX_ATTEMPTS) {
+                                symReconnectAttempts++
+                                record("Yunmo 投屏中断，${SymYunmoPolicy.RECONNECT_DELAY_MS}ms 后第 $symReconnectAttempts/${SymYunmoPolicy.RECONNECT_MAX_ATTEMPTS} 次重连")
+                                main.removeCallbacks(symReconnectTask)
+                                main.postDelayed(symReconnectTask, SymYunmoPolicy.RECONNECT_DELAY_MS)
+                            } else {
+                                record("Yunmo 连续重连失败，请检查连接后重新启动投屏")
+                            }
                         }
                     }
                 }
@@ -1365,6 +1398,7 @@ class ProjectionService : Service() {
         ) }
         sender.execute {
             if (profile.rc401()) Rc401Hotspot.withPower(this) { session.run() }
+            else if (model.isSymYunmo) SymYunmoPower.withSession(this) { session.run() }
             else session.run()
         }
     }
@@ -1391,6 +1425,7 @@ class ProjectionService : Service() {
     }
 
     private fun stopOutput(message: String = "投屏已停止") {
+        main.removeCallbacks(symReconnectTask)
         dashboardTouch.release()
         val session = output ?: return
         output = null

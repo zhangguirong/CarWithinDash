@@ -241,6 +241,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let cfmotoAddressField = UITextField()
     private let instrumentAutoStartSwitch = UISwitch()
     private let connectionAutoStartSwitch = UISwitch()
+    private let telemetrySwitch = UISwitch()
     private var instrumentAutoStartTimer: Timer?
     private var instrumentAutoStartProbing = false
     private var instrumentProbe: NinebotOutput.DiscoveryProbe?
@@ -4526,6 +4527,8 @@ extension ReceiverViewController {
         }
         debugModeSwitch.isOn = LocalDiagnosticLog.isDebugModeEnabled
         debugModeSwitch.addTarget(self, action: #selector(debugModeChanged), for: .valueChanged)
+        telemetrySwitch.isOn = TelemetryReporter.isEnabled
+        telemetrySwitch.addTarget(self, action: #selector(telemetryChanged(_:)), for: .valueChanged)
         let defaults = UserDefaults.standard
         if !defaults.bool(forKey: "didApplyLeftHandDefaultV2") {
             defaults.set(false, forKey: "rightHandDrive"); defaults.set(true, forKey: "didApplyLeftHandDefaultV2")
@@ -7058,9 +7061,35 @@ extension ReceiverViewController {
         return SettingsSection(CWL("诊断信息"), rows)
     }
 
+    @objc private func telemetryChanged(_ sender: UISwitch) {
+        TelemetryReporter.isEnabled = sender.isOn
+        if sender.isOn { TelemetryReporter.flush() }
+    }
+
+    private func promptManualReport() {
+        let alert = UIAlertController(title: CWL("上报问题"), message: CWL("描述问题，可留空（会附带留存日志）"), preferredStyle: .alert)
+        alert.addTextField { $0.placeholder = CWL("描述问题，可留空") }
+        alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
+        alert.addAction(UIAlertAction(title: CWL("发送"), style: .default) { [weak self, weak alert] _ in
+            let text = alert?.textFields?.first?.text ?? ""
+            TelemetryReporter.reportManual(text)
+            self?.alert(CWL("已提交"), CWL("有网络时自动发送"))
+        })
+        present(alert, animated: true)
+    }
+
+    private func telemetrySection() -> SettingsSection {
+        SettingsSection(CWL("问题上报"), footer: CWL("自动上报默认开启。仅上报崩溃与仪表连接失败的关键报错及最近日志（已隐藏密码等敏感信息）；手动上报不受开关限制。"), [
+            .control(CWL("自动上报错误日志"), icon: ("paperplane.fill", .systemGreen), telemetrySwitch),
+            .action(CWL("上报问题"), icon: ("envelope.fill", .systemIndigo)) { [weak self] in self?.promptManualReport() }
+        ])
+    }
+
     private func diagnosticsPage() -> SettingsPageController {
         page(CWL("诊断与实验")) { [unowned self] in
-            experimentSections() + [diagnosticsSection()]
+            var sections = experimentSections()
+            sections.insert(self.telemetrySection(), at: 1)
+            return sections + [diagnosticsSection()]
         }
     }
 

@@ -2786,6 +2786,12 @@ class MainActivity : ComponentActivity() {
         getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
 
     private fun openAppDetails() {
+        // B1：电池优化白名单引导优先拉起系统「忽略电池优化」请求弹窗，失败再回退应用详情。
+        if (!isUnrestricted()) {
+            val request = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:$packageName"))
+            if (runCatching { startActivity(request) }.isSuccess) return
+        }
         runCatching {
             startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.fromParts("package", packageName, null)))

@@ -75,7 +75,8 @@ final class MotorcycleOutput {
         private let eryaVideoPort: UInt16
         private let eryaControlPort: UInt16
         private let yunmo: YunmoConnection?
-        private let symYunmo: SymYunmoConnection?
+        private var symConnection: SymYunmoConnection?
+        private var symStreamingSince: Double = 0
         private let thinker: ThinkerRideConnection?
         private let shouqu: ShouquConnection?
         private let localAddress: String
@@ -112,7 +113,7 @@ final class MotorcycleOutput {
             self.localAddress = localAddress; self.targetAddress = targetAddress; self.device = device
             self.yunmo = profile.transport == .yunmo ? YunmoConnection(kove625X: profile == .kove625X,
                 allowsUnconfirmedMode: profile.yunmoAllowsUnconfirmedMode, log: onLog) : nil
-            self.symYunmo = profile.transport == .symYunmo ? SymYunmoConnection(log: onLog) : nil
+            self.symConnection = nil
             self.thinker = profile.transport == .thinkerRide ? ThinkerRideConnection(profile: profile, log: onLog) : nil
             self.shouqu = profile.transport == .shouqu ? ShouquConnection(local: localAddress, target: targetAddress, videoSize: profile.shouquVideoSize, jpeg5: profile == .shouqu5JPEG, pushVideo: profile == .shouqu62, log: onLog) : nil
             self.onState = onState
@@ -121,120 +122,186 @@ final class MotorcycleOutput {
         }
 
         func start() {
+            TelemetryReporter.noteProfile(profile.title)
             report("正在连接\(profile.title)仪表…")
             DispatchQueue.global(qos: .userInitiated).async { [self] in
-                do {
-                    let size: (Int, Int)
-                    if let erya { size = try erya.start(local: localAddress, target: targetAddress, videoPort: eryaVideoPort, controlPort: eryaControlPort) }
-                    else if let kove450RR { size = try kove450RR.start() }
-                    else if let shouqu { size = try shouqu.start() }
-                    else if let yunmo { size = try yunmo.start(local: localAddress, target: targetAddress) }
-                    else if let symYunmo { size = try symYunmo.start(local: localAddress, target: targetAddress) }
-                    else if let thinker, let device { size = try thinker.start(local: localAddress, target: targetAddress, device: device) }
-                    else { throw ConfigurationError(CWL("请先扫描并选择仪表蓝牙。")) }
-                    guard active else { return }
-                    queue.sync { encodeWidth = size.0; encodeHeight = size.1 }
-                    report("仪表已连接，等待 CarPlay 画面…")
-                    let ityH264 = profile == .kove650
-                    let sendFPS = ityH264 ? 25 : profile.symYunmoSendFPS ?? profile.fps
-                    var first = true
-                    var nextFrame = ProcessInfo.processInfo.systemUptime
-                    while active {
-                        try erya?.checkHealth(); try yunmo?.checkHealth(); try symYunmo?.checkHealth(); try thinker?.checkHealth(); try shouqu?.checkHealth()
-                        try kove450RR?.checkHealth(suspendInput: { setKoveInputPaused(true) },
-                            resumeInput: { setKoveInputPaused(false) }, requestKeyframe: requestKeyframe,
-                            state: { report($0) })
-                        let ready = queue.sync { latest != nil }
-                        if !ready {
-                            if let kove450RR, !kove450RR.waitingForRecoveryPicture { report(CWL("仪表已连接，等待有效 CarPlay 关键帧…")) }
-                            Thread.sleep(forTimeInterval: 0.05); continue
+                var symAttempts = 0
+                while true {
+                    guard active else { break }
+                    if isSymYunmo {
+                        if symAttempts > 0, !SymYunmoLinkCheck.addressAvailable(localAddress) {
+                            onLog("Yunmo Wi-Fi 检查：本机地址 \(localAddress) 不在线，按 \(Int(SymYunmoPolicy.wifiCheckInterval))s 间隔等待 Wi-Fi 恢复")
                         }
-                        let remaining = nextFrame - ProcessInfo.processInfo.systemUptime
-                        if remaining > 0 { Thread.sleep(forTimeInterval: min(remaining, 0.04)); continue }
-                        nextFrame = ProcessInfo.processInfo.systemUptime + 1.0 / Double(sendFPS)
-                        guard active else { break }
-                        if yunmo != nil || symYunmo != nil || (shouqu != nil && profile.shouquVideoSize == nil) || (erya != nil && !ityH264) {
-                            try yunmo?.waitWritable(); try symYunmo?.waitWritable(); try erya?.waitWritable()
-                            let jpeg: Data? = try queue.sync {
-                                guard active, let image = latest else { return nil }
-                                return try autoreleasepool { () -> Data? in
-                                    let fitted = try fittedImage(image)
-                                    let qualities: [Double] = shouqu == nil ? [0.6] : [0.65, 0.5, 0.35, 0.2]
-                                    for quality in qualities {
-                                        if let data = compositor.jpegRepresentation(of: CIImage(cvPixelBuffer: fitted),
-                                            colorSpace: CGColorSpaceCreateDeviceRGB(), options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: quality]),
-                                           shouqu == nil || data.count <= ShouquProtocol.maximumJPEGBytes { return data }
-                                    }
-                                    return nil
-                                }
-                            }
-                            guard let jpeg else { continue }
-                            try erya?.send(jpeg); try yunmo?.send(jpeg); try symYunmo?.send(jpeg); try shouqu?.send(jpeg)
-                            report("正在投屏 · \(encodeWidth)×\(encodeHeight) · JPEG · \(sendFPS) FPS")
-                            continue
-                        }
-                        if profile == .shouqu5 { try shouqu?.waitForVideoSlot() }
-                        var revision: UInt64?
-                        let result = queue.sync { () -> H264EncodedFrame? in
-                            guard active, let image = latest else { return nil }
-                            if kove450RR != nil { revision = lock.withLock { pictureRevision } }
-                            return autoreleasepool {
-                                encode(image, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: first || kove450RR?.needsOpeningPicture == true)
-                            }
-                        }
-                        guard let result else {
-                            if let kove450RR {
-                                if kove450RR.waitingForRecoveryPicture { continue }
-                                let hasPicture = queue.sync { latest != nil }
-                                report(hasPicture ? CWL("仪表已连接，等待编码器输出…") : CWL("仪表已连接，等待有效 CarPlay 关键帧…"))
-                                continue
-                            }
-                            // 仪表已经拉帧，这里保留请求，等一帧可编码画面用关键帧补上。
-                            var recovered: H264EncodedFrame?
-                            for _ in 0..<20 where active && recovered == nil {
-                                Thread.sleep(forTimeInterval: 0.05)
-                                recovered = queue.sync {
-                                    guard let image = latest else { return nil }
-                                    return autoreleasepool { encode(image, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: true) }
-                                }
-                            }
-                            guard let recovered else { throw TailingError.timeout("等待 H.264 编码画面") }
-                            if let erya { try erya.sendH264(recovered.data) }
-                            else { try thinker?.send(recovered.data) }
-                            try shouqu?.sendVideo(recovered.data)
-                            first = false
-                            report("正在投屏 · \(encodeWidth)×\(encodeHeight) · H.264")
-                            continue
-                        }
-                        if let revision, let kove450RR {
-                            let ms = CMTimeConvertScale(result.presentationTime, timescale: 1000, method: .roundTowardZero).value
-                            let sent = try kove450RR.send(result.data, milliseconds: UInt32(truncatingIfNeeded: ms)) {
-                                lock.withLock { !cancelled && pictureRevision == revision }
-                            }
-                            guard sent else { continue }
-                        }
-                        if let erya { try erya.sendH264(result.data) }
-                        else { try thinker?.send(result.data) }
-                        try shouqu?.sendVideo(result.data)
-                        first = false
-                        report("正在投屏 · \(encodeWidth)×\(encodeHeight) · H.264", revision: revision)
+                        prepareSymYunmo()
                     }
-                } catch {
-                    if kove450RR != nil { lock.withLock { acceptingFrames = false } }
-                    if active {
-                        onLog("\(profile.title)输出失败：\(error.localizedDescription)")
-                        if error is Kove450RRRecovery.Exhausted { report(error.localizedDescription) }
-                        else { report("\(profile.title)连接失败：\(error.localizedDescription)") }
+                    do {
+                        try runSession()
+                        break
+                    } catch {
+                        if kove450RR != nil { lock.withLock { acceptingFrames = false } }
+                        closeSymYunmo()
+                        guard active else { break }
+                        let failureMessage = "\(profile.title)输出失败：\(error.localizedDescription)"
+                        onLog(failureMessage)
+                        TelemetryReporter.report(errType: "instrument_session_end", msg: failureMessage, profile: profile.title)
+                        guard isSymYunmo else {
+                            if error is Kove450RRRecovery.Exhausted { report(error.localizedDescription) }
+                            else { report("\(profile.title)连接失败：\(error.localizedDescription)") }
+                            break
+                        }
+                        // B1：官方 2s 检查重连、最多 3 次；稳定出流 ≥60s 后重置计数。
+                        let now = ProcessInfo.processInfo.systemUptime
+                        let streamingSince: Double = lock.withLock {
+                            let value = symStreamingSince
+                            symStreamingSince = 0
+                            return value
+                        }
+                        if streamingSince > 0, now - streamingSince >= SymYunmoPolicy.reconnectStableWindow { symAttempts = 0 }
+                        guard symAttempts < SymYunmoPolicy.reconnectMaxAttempts else {
+                            let giveUp = CWL("Yunmo 连续重连失败，请检查连接后重新启动投屏")
+                            report(giveUp); onLog(giveUp)
+                            break
+                        }
+                        symAttempts += 1
+                        let notice = CWL("Yunmo 投屏中断，{1}ms 后第 {2}/{3} 次重连", [
+                            String(describing: Int(SymYunmoPolicy.reconnectDelay * 1000)),
+                            String(describing: symAttempts),
+                            String(describing: SymYunmoPolicy.reconnectMaxAttempts)])
+                        report(notice); onLog(notice)
+                        let deadline = Date().addingTimeInterval(SymYunmoPolicy.reconnectDelay)
+                        while active, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
                     }
                 }
-                erya?.close(); kove450RR?.close(); yunmo?.close(); symYunmo?.close(); thinker?.close(); shouqu?.close()
+                erya?.close(); kove450RR?.close(); yunmo?.close(); closeSymYunmo(); thinker?.close(); shouqu?.close()
                 queue.async { [self] in close() }
+            }
+        }
+
+        private var isSymYunmo: Bool { profile.transport == .symYunmo }
+        private func currentSymYunmo() -> SymYunmoConnection? { lock.withLock { symConnection } }
+        private func prepareSymYunmo() {
+            let connection = SymYunmoConnection(log: onLog)
+            lock.withLock {
+                symConnection = connection
+                symStreamingSince = 0
+            }
+        }
+        private func closeSymYunmo() {
+            let connection: SymYunmoConnection? = lock.withLock {
+                let current = symConnection
+                symConnection = nil
+                return current
+            }
+            connection?.close()
+        }
+
+        private func runSession() throws {
+            guard active else { return }
+            let sym = currentSymYunmo()
+            let size: (Int, Int)
+            if let erya { size = try erya.start(local: localAddress, target: targetAddress, videoPort: eryaVideoPort, controlPort: eryaControlPort) }
+            else if let kove450RR { size = try kove450RR.start() }
+            else if let shouqu { size = try shouqu.start() }
+            else if let yunmo { size = try yunmo.start(local: localAddress, target: targetAddress) }
+            else if let sym { size = try sym.start(local: localAddress, target: targetAddress) }
+            else if let thinker, let device { size = try thinker.start(local: localAddress, target: targetAddress, device: device) }
+            else { throw ConfigurationError(CWL("请先扫描并选择仪表蓝牙。")) }
+            guard active else { return }
+            queue.sync { encodeWidth = size.0; encodeHeight = size.1 }
+            report("仪表已连接，等待 CarPlay 画面…")
+            let ityH264 = profile == .kove650
+            let sendFPS = ityH264 ? 25 : profile.symYunmoSendFPS ?? profile.fps
+            var first = true
+            var nextFrame = ProcessInfo.processInfo.systemUptime
+            while active {
+                try erya?.checkHealth(); try yunmo?.checkHealth(); try sym?.checkHealth(); try thinker?.checkHealth(); try shouqu?.checkHealth()
+                try kove450RR?.checkHealth(suspendInput: { setKoveInputPaused(true) },
+                    resumeInput: { setKoveInputPaused(false) }, requestKeyframe: requestKeyframe,
+                    state: { report($0) })
+                let ready = queue.sync { latest != nil }
+                if !ready {
+                    if let kove450RR, !kove450RR.waitingForRecoveryPicture { report(CWL("仪表已连接，等待有效 CarPlay 关键帧…")) }
+                    Thread.sleep(forTimeInterval: 0.05); continue
+                }
+                let remaining = nextFrame - ProcessInfo.processInfo.systemUptime
+                if remaining > 0 { Thread.sleep(forTimeInterval: min(remaining, 0.04)); continue }
+                nextFrame = ProcessInfo.processInfo.systemUptime + 1.0 / Double(sendFPS)
+                guard active else { break }
+                if yunmo != nil || sym != nil || (shouqu != nil && profile.shouquVideoSize == nil) || (erya != nil && !ityH264) {
+                    try yunmo?.waitWritable(); try sym?.waitWritable(); try erya?.waitWritable()
+                    let jpeg: Data? = try queue.sync {
+                        guard active, let image = latest else { return nil }
+                        return try autoreleasepool { () -> Data? in
+                            let fitted = try fittedImage(image)
+                            let qualities: [Double] = shouqu == nil ? [0.6] : [0.65, 0.5, 0.35, 0.2]
+                            for quality in qualities {
+                                if let data = compositor.jpegRepresentation(of: CIImage(cvPixelBuffer: fitted),
+                                    colorSpace: CGColorSpaceCreateDeviceRGB(), options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: quality]),
+                                   shouqu == nil || data.count <= ShouquProtocol.maximumJPEGBytes { return data }
+                            }
+                            return nil
+                        }
+                    }
+                    guard let jpeg else { continue }
+                    try erya?.send(jpeg); try yunmo?.send(jpeg); try sym?.send(jpeg); try shouqu?.send(jpeg)
+                    if sym != nil {
+                        let now = ProcessInfo.processInfo.systemUptime
+                        lock.withLock { if symStreamingSince == 0 { symStreamingSince = now } }
+                    }
+                    report("正在投屏 · \(encodeWidth)×\(encodeHeight) · JPEG · \(sendFPS) FPS")
+                    continue
+                }
+                if profile == .shouqu5 { try shouqu?.waitForVideoSlot() }
+                var revision: UInt64?
+                let result = queue.sync { () -> H264EncodedFrame? in
+                    guard active, let image = latest else { return nil }
+                    if kove450RR != nil { revision = lock.withLock { pictureRevision } }
+                    return autoreleasepool {
+                        encode(image, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: first || kove450RR?.needsOpeningPicture == true)
+                    }
+                }
+                guard let result else {
+                    if let kove450RR {
+                        if kove450RR.waitingForRecoveryPicture { continue }
+                        let hasPicture = queue.sync { latest != nil }
+                        report(hasPicture ? CWL("仪表已连接，等待编码器输出…") : CWL("仪表已连接，等待有效 CarPlay 关键帧…"))
+                        continue
+                    }
+                    // 仪表已经拉帧，这里保留请求，等一帧可编码画面用关键帧补上。
+                    var recovered: H264EncodedFrame?
+                    for _ in 0..<20 where active && recovered == nil {
+                        Thread.sleep(forTimeInterval: 0.05)
+                        recovered = queue.sync {
+                            guard let image = latest else { return nil }
+                            return autoreleasepool { encode(image, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: true) }
+                        }
+                    }
+                    guard let recovered else { throw TailingError.timeout("等待 H.264 编码画面") }
+                    if let erya { try erya.sendH264(recovered.data) }
+                    else { try thinker?.send(recovered.data) }
+                    try shouqu?.sendVideo(recovered.data)
+                    first = false
+                    report("正在投屏 · \(encodeWidth)×\(encodeHeight) · H.264")
+                    continue
+                }
+                if let revision, let kove450RR {
+                    let ms = CMTimeConvertScale(result.presentationTime, timescale: 1000, method: .roundTowardZero).value
+                    let sent = try kove450RR.send(result.data, milliseconds: UInt32(truncatingIfNeeded: ms)) {
+                        lock.withLock { !cancelled && pictureRevision == revision }
+                    }
+                    guard sent else { continue }
+                }
+                if let erya { try erya.sendH264(result.data) }
+                else { try thinker?.send(result.data) }
+                try shouqu?.sendVideo(result.data)
+                first = false
+                report("正在投屏 · \(encodeWidth)×\(encodeHeight) · H.264", revision: revision)
             }
         }
 
         private var active: Bool { lock.withLock { !cancelled } }
 
-        func cancel(koveReason: String) { lock.withLock { cancelled = true }; erya?.close(); kove450RR?.close(reason: koveReason); yunmo?.close(); symYunmo?.close(); thinker?.close(); shouqu?.close() }
+        func cancel(koveReason: String) { lock.withLock { cancelled = true }; erya?.close(); kove450RR?.close(reason: koveReason); yunmo?.close(); closeSymYunmo(); thinker?.close(); shouqu?.close() }
 
         private func setKoveInputPaused(_ paused: Bool) {
             queue.sync {
@@ -531,7 +598,7 @@ final class MotorcycleOutput {
 
         func close() {
             lock.withLock { acceptingFrames = false }
-            erya?.close(); kove450RR?.close(); yunmo?.close(); symYunmo?.close(); thinker?.close(); shouqu?.close()
+            erya?.close(); kove450RR?.close(); yunmo?.close(); closeSymYunmo(); thinker?.close(); shouqu?.close()
             decoder?.invalidate()
             decoder = nil
             encoder?.invalidate()

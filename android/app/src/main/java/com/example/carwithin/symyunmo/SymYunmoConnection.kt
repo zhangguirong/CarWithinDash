@@ -27,7 +27,9 @@ class SymYunmoConnection : AutoCloseable {
     private var sent = -1L
     private var acknowledged = -1L
     private var confirmed = false
+    @Volatile
     private var failure: IOException? = null
+    private var writeStartedElapsed = 0L
 
     @Volatile
     private var closed = false
@@ -42,13 +44,22 @@ class SymYunmoConnection : AutoCloseable {
         input = DataInputStream(BufferedInputStream(socket.getInputStream()))
         output = socket.getOutputStream()
         Thread({ read() }, "CarWithin SymYunmo receiver").start()
+        Thread({ watchdog() }, "CarWithin SymYunmo watchdog").apply {
+            isDaemon = true
+            start()
+        }
         output!!.write(SymYunmoProtocol.simple(0xB0, 1, 0, 1))
-        for (attempt in 0 until SymYunmoPolicy.HANDSHAKE_ATTEMPTS) {
-            output!!.write(SymYunmoProtocol.simple(0xA0, 6))
-            synchronized(state) {
-                await({ confirmed }, SymYunmoPolicy.HANDSHAKE_WAIT_MS)
-                if (confirmed) break
+        if (SymYunmoPolicy.WAIT_FOR_MODE_CONFIRM) {
+            for (attempt in 0 until SymYunmoPolicy.HANDSHAKE_ATTEMPTS) {
+                output!!.write(SymYunmoProtocol.simple(0xA0, 6))
+                synchronized(state) {
+                    await({ confirmed }, SymYunmoPolicy.HANDSHAKE_WAIT_MS)
+                    if (confirmed) break
+                }
             }
+        } else {
+            // A1：官方只发一次 A0{6} 且不等 A0/06 回执（仪表从不回 06）。
+            output!!.write(SymYunmoProtocol.simple(0xA0, 6))
         }
         synchronized(state) {
             await({ width > 0 }, SymYunmoPolicy.DIMENSION_WAIT_MS)
@@ -94,9 +105,38 @@ class SymYunmoConnection : AutoCloseable {
         if (jpeg.isEmpty() || padded > (65535 - 1) * 32) throw IOException("JPEG 长度无效")
         val header = SymYunmoProtocol.jpegHeader(padded / 32 + 1, jpeg.size, checksum(jpeg), id)
         val stream = output ?: throw IOException("会话已关闭")
-        stream.write(header)
-        stream.write(jpeg)
-        stream.write(ByteArray(padded - jpeg.size))
+        synchronized(state) { writeStartedElapsed = SystemClock.elapsedRealtime() }
+        try {
+            stream.write(header)
+            stream.write(jpeg)
+            stream.write(ByteArray(padded - jpeg.size))
+        } finally {
+            synchronized(state) { writeStartedElapsed = 0L }
+        }
+    }
+
+    /** B1：写阻塞超过 8s 判死链，关闭 socket 唤醒阻塞写，由上层 2s 后重连。 */
+    private fun watchdog() {
+        while (!closed) {
+            try {
+                Thread.sleep(250)
+            } catch (_: InterruptedException) {
+                return
+            }
+            var abort = false
+            synchronized(state) {
+                val started = writeStartedElapsed
+                if (started != 0L && SystemClock.elapsedRealtime() - started > SymYunmoPolicy.WRITE_TIMEOUT_MS) {
+                    if (failure == null) failure = SocketTimeoutException("仪表写入超时")
+                    abort = true
+                }
+            }
+            if (abort) {
+                runCatching { socket.close() }
+                synchronized(state) { state.notifyAll() }
+                return
+            }
+        }
     }
 
     private fun checksum(jpeg: ByteArray): Int {
@@ -126,7 +166,9 @@ class SymYunmoConnection : AutoCloseable {
                         frame.type == 0xA0 && frame.data.isNotEmpty() -> {
                             when (frame.data[0].toInt() and 255) {
                                 6 -> confirmed = true
-                                5, 2 -> throw IOException("仪表已退出互联")
+                                2 -> throw IOException("仪表已退出互联")
+                                // C1：A0{5}=简单导航模式（可逆），不再视为退出。
+                                5 -> if (SymYunmoPolicy.A0_05_MEANS_EXIT) throw IOException("仪表已退出互联")
                                 0 -> if (frame.data.size >= 5) {
                                     var id = 0L
                                     for (j in 0 until 4) {
@@ -149,11 +191,18 @@ class SymYunmoConnection : AutoCloseable {
     }
 
     override fun close() {
-        closed = true
-        try {
-            socket.close()
-        } catch (_: IOException) {
+        synchronized(state) {
+            if (closed) return
+            closed = true
         }
+        // B2：与官方/iOS 一致，正常退出先发 A0{2}（退出导航）+ A0{5}（简单导航/退出画面）。
+        if (failure == null) {
+            runCatching {
+                output?.write(SymYunmoProtocol.simple(0xA0, 2))
+                output?.write(SymYunmoProtocol.simple(0xA0, 5))
+            }
+        }
+        runCatching { socket.close() }
         synchronized(state) { state.notifyAll() }
     }
 }
