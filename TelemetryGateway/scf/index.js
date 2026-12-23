@@ -77,35 +77,30 @@ async function handleReport(report) {
   const [owner, name] = repo.split("/");
   if (!owner || !name) return { accepted: false, reason: "gateway misconfigured: GITHUB_REPO" };
 
-  // --- 限流：该 deviceId 当天已建 Issue 数 ---
-  const today = new Date().toISOString().slice(0, 10);
-  const limit = parseInt(process.env.MAX_PER_DEVICE_PER_DAY || "20", 10);
-  // 结构分隔符用字面量 +，仅对取值做编码（整体 encodeURIComponent 会把 + 编成 %2B，破坏搜索语法）
-  const deviceQuery =
-    `repo:${encodeURIComponent(repo)}` +
-    `+type:issue+created:%3E=${today}` +
-    `+in:body+%22${encodeURIComponentSafe(report.deviceId)}%22`;
-  const deviceSearch = await gh(`/search/issues?q=${deviceQuery}&per_page=1`);
-  if (deviceSearch.ok) {
-    const found = (await deviceSearch.json()).total_count || 0;
-    if (found >= limit) return { accepted: false, reason: "rate limited: " + found + " issues today for device" };
-  }
+  // --- 拉取最近 Issue 列表（List API 实时一致；Search API 有分钟级索引延迟，
+  //     同秒并发重复会查不到而拆成多个 Issue，故弃用 search）---
+  const listRes = await gh(`/repos/${repo}/issues?state=all&per_page=100&sort=created&direction=desc`);
+  const recentIssues = listRes.ok ? await listRes.json() : [];
+  const issuesOnly = Array.isArray(recentIssues) ? recentIssues.filter((i) => !i.pull_request) : [];
 
-  // --- 查重：24h 内同签名（platform + errType + msg 前 80 字符）---
-  const signature = `${report.platform}|${report.errType}|${String(report.msg).slice(0, 80)}`;
-  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 10);
-  const dupQuery =
-    `repo:${encodeURIComponent(repo)}` +
-    `+type:issue+created:%3E=${since}+in:body` +
-    `+%22${encodeURIComponentSafe(signature)}%22`;
-  const dupSearch = await gh(`/search/issues?q=${dupQuery}&per_page=1&sort=created&order=desc`);
-  const dupJson = dupSearch.ok ? await dupSearch.json() : { total_count: 0, items: [] };
+  // --- 限流：该 deviceId 当天已建 Issue 数 ---
+  const todayStart = new Date().toISOString().slice(0, 10);
+  const limit = parseInt(process.env.MAX_PER_DEVICE_PER_DAY || "20", 10);
+  const deviceToday = issuesOnly.filter(
+    (i) => i.created_at >= todayStart && typeof i.body === "string" && i.body.includes(report.deviceId)
+  ).length;
+  if (deviceToday >= limit) return { accepted: false, reason: "rate limited: " + deviceToday + " issues today for device" };
+
+  // --- 查重：24h 内同签名（签名以 HTML 注释写入正文做精确匹配）---
+  const signature = `${report.platform}|${report.errType}|${String(report.msg).slice(0, 80)}`.replace(/-->/g, "");
+  const marker = "<!-- telemetry-signature: " + signature + " -->";
+  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const dup = issuesOnly.find((i) => i.created_at >= since && typeof i.body === "string" && i.body.includes(marker));
 
   const context = prettyContext(report);
-  if ((dupJson.total_count || 0) > 0 && dupJson.items && dupJson.items[0] && dupJson.items[0].number) {
-    const number = dupJson.items[0].number;
-    await gh(`/repos/${repo}/issues/${number}/comments`, { body: JSON.stringify({ body: "## 再次出现\n\n```\n" + context + "\n```" }) });
-    return { accepted: true, deduped: true, issue: number };
+  if (dup && dup.number) {
+    await gh(`/repos/${repo}/issues/${dup.number}/comments`, { body: JSON.stringify({ body: "## 再次出现\n\n```\n" + context + "\n```" }) });
+    return { accepted: true, deduped: true, issue: dup.number };
   }
 
   // --- 确保 labels 存在（幂等，失败忽略）---
@@ -120,16 +115,12 @@ async function handleReport(report) {
 
   // --- 新建 Issue ---
   const title = `[${report.platform}] ${report.errType} — ${report.msg.slice(0, 80)}`;
+  const body = marker + "\n\n## 报错详情\n\n```\n" + context + "\n```";
   const created = await gh(`/repos/${repo}/issues`, {
-    body: JSON.stringify({ title, body: "## 报错详情\n\n```\n" + context + "\n```", labels }),
+    body: JSON.stringify({ title, body, labels }),
   });
   if (!created.ok) return { accepted: false, reason: "github error: " + created.status };
   return { accepted: true, issue: (await created.json()).number };
-}
-
-function encodeURIComponentSafe(s) {
-  // GitHub search 对引号敏感：去掉双引号后再编码
-  return encodeURIComponent(String(s).replace(/"/g, ""));
 }
 
 function prettyContext(report) {
