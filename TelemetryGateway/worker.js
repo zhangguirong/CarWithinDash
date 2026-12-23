@@ -67,8 +67,12 @@ async function handleReport(env, report) {
   // --- 限流：该 deviceId 当天已建 Issue 数 ---
   const today = new Date().toISOString().slice(0, 10);
   const limit = parseInt(env.MAX_PER_DEVICE_PER_DAY || "20", 10);
-  const deviceQuery = `repo:${owner}/${repo}+type:issue+created:>=${today}+"${report.deviceId}"`;
-  const deviceSearch = await gh(`/search/issues?q=${encodeURIComponent(deviceQuery)}&per_page=1`);
+  // 结构分隔符用字面量 +，仅对取值做编码（整体 encodeURIComponent 会把 + 编成 %2B，破坏搜索语法）
+  const deviceQuery =
+    `repo:${encodeURIComponent(owner + "/" + repo)}` +
+    `+type:issue+created:%3E=${today}` +
+    `+in:body+%22${encodeURIComponentSafe(report.deviceId)}%22`;
+  const deviceSearch = await gh(`/search/issues?q=${deviceQuery}&per_page=1`);
   if (deviceSearch.ok) {
     const found = (await deviceSearch.json()).total_count || 0;
     if (found >= limit) return { accepted: false, reason: "rate limited: " + found + " issues today for device" };
@@ -77,8 +81,11 @@ async function handleReport(env, report) {
   // --- 查重：24h 内同签名（errType + msg 前 80 字符）---
   const signature = signatureOf(report);
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 10);
-  const dupQuery = `repo:${owner}/${repo}+type:issue+created:>=${since}+in:body+"${encodeURIComponentSafe(signature)}"`;
-  const dupSearch = await gh(`/search/issues?q=${encodeURIComponent(dupQuery)}&per_page=1&sort=created&order=desc`);
+  const dupQuery =
+    `repo:${encodeURIComponent(owner + "/" + repo)}` +
+    `+type:issue+created:%3E=${since}+in:body` +
+    `+%22${encodeURIComponentSafe(signature)}%22`;
+  const dupSearch = await gh(`/search/issues?q=${dupQuery}&per_page=1&sort=created&order=desc`);
   const dupJson = dupSearch.ok ? await dupSearch.json() : { total_count: 0, items: [] };
 
   const context = prettyContext(report);
