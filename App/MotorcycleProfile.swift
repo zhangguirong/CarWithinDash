@@ -17,7 +17,7 @@ enum MotorcycleProfile: String, CaseIterable {
     case symHusky150, symHusky300, symCruisym400, symCruisym250, symFiddle5, symHusky300_26, symHusky150_26, symJiumei
     case kaiweiT502X
 
-    enum Transport { case easyConn, yunmo, thinkerRide, shouqu, erya, kove24, kove450RRH264, kove800XEY }
+    enum Transport { case easyConn, yunmo, symYunmo, thinkerRide, shouqu, erya, kove24, kove450RRH264, kove800XEY }
     var transport: Transport {
         switch self {
         case .koveInstrument, .kove650, .kove450RR: return .erya
@@ -25,17 +25,18 @@ enum MotorcycleProfile: String, CaseIterable {
         case .kove800XTravel24: return .kove24
         case .kove450RRManIsland2: return .kove450RRH264
         case .shouqu, .shouqu5, .shouqu62, .shouqu5JPEG: return .shouqu
-        case .kove625X, .moriniXCape1200, .symCruisym400, .symCruisym250, .symFiddle5, .symHusky300_26, .symHusky150_26: return .yunmo
+        case .kove625X, .moriniXCape1200: return .yunmo
+        case .symCruisym400, .symCruisym250, .symFiddle5, .symHusky300_26, .symHusky150_26: return .symYunmo
         case .kove450Rally, .kove800X, .kove450R: return .thinkerRide
         default: return .easyConn
         }
     }
-    /// 三阳 Yunmo 车机 26 款家族（巡弋 250/400 · 飞度 5）：共用同一套仪表实现——
-    /// Yunmo 协议、仪表上报 800×352、不回显示模式确认，CarPlay 按 2 倍 1600×704 超采样渲染。
-    /// 新增车型只需加 case 并挂进 transport 的 .yunmo 行，其余行为由 isSymYunmo 统一判定。
-    var isSymYunmo: Bool { self == .symCruisym400 || self == .symCruisym250 || self == .symFiddle5 || self == .symHusky300_26 || self == .symHusky150_26 }
-    /// Yunmo 仪表是否允许在未收到「显示模式确认」(A0/06) 时仅凭上报尺寸继续出画。
-    /// 凯越 625X 与三阳 Yunmo 车机实车都只上报 0x32 尺寸帧、不回 A0/06（摩托莫里尼除外）。
+    /// 三阳 Yunmo 车机 26 款家族（巡弋 250/400 · 飞度 5 · Husky 26 款）：独立 .symYunmo 传输 + SymYunmo* 协议栈，
+    /// 与通用 .yunmo（凯越 625X / 摩托莫里尼 X-Cape 1200）互不影响。仪表上报 800×352、不回显示模式确认，
+    /// CarPlay 按 2 倍 1600×704 超采样渲染，发送帧率固定 30 FPS。
+    var isSymYunmo: Bool { transport == .symYunmo }
+    /// 通用 Yunmo 仪表是否允许在未收到「显示模式确认」(A0/06) 时仅凭上报尺寸继续出画。
+    /// 凯越 625X 实车只上报 0x32 尺寸帧、不回 A0/06（摩托莫里尼需确认）；三阳走独立 SymYunmoConnection。
     var yunmoAllowsUnconfirmedMode: Bool { transport == .yunmo && self != .moriniXCape1200 }
     /// 三阳 Yunmo 车机的 JPEG 发送帧率固定 30（渲染端本来就恒 30，发送侧对齐，避免 45/60 设置放大带宽与软渲染压力）；nil = 按车型预设。
     var symYunmoSendFPS: Int? {
@@ -173,7 +174,7 @@ enum MotorcycleProfile: String, CaseIterable {
     }
     var fps: Int {
         if transport == .shouqu { return shouquVideoSize == nil ? 5 : 20 }
-        return transport == .yunmo || transport == .erya ? 10 : 30
+        return transport == .yunmo || transport == .symYunmo || transport == .erya ? 10 : 30
     }
     /// 本田车机固定把自己放在 P2P 网关位。
     var defaultAddress: String {
@@ -181,7 +182,7 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .zontes150D || self == .sundiroNS125LA || self == .kove450RRManIsland2 || self == .kove800XHard { return "192.168.13.1" }
         if self == .symHusky150 || self == .symHusky300 || self == .symJiumei { return "192.168.49.1" }
         if self == .zongshenRT150E { return "" }
-        return transport == .yunmo ? "192.168.4.1" : ""
+        return transport == .yunmo || transport == .symYunmo ? "192.168.4.1" : ""
     }
     var usesEryaPorts: Bool { transport == .erya || transport == .kove450RRH264 }
     var byteCatBLE: Bool { self == .kove450Rally }
@@ -201,6 +202,7 @@ enum MotorcycleProfile: String, CaseIterable {
         case .shouqu: return CWL("480×208 · JPEG · 目标 5 FPS · 仪表逐帧拉取")
         case .easyConn: return CWL("EasyConn / PXC · H.264 · 尺寸由仪表协商")
         case .yunmo: return CWL("Yunmo · JPEG · 目标 10 FPS · 尺寸由仪表协商")
+        case .symYunmo: return CWL("Yunmo · JPEG · 1600×704 超采样 → 800×352 · 帧率固定 30 FPS")
         case .kove24: return "ThinkerRide · H.264 · 600×1024"
         case .thinkerRide: return "ThinkerRide · H.264 · \(width)×\(height) · 30 FPS"
         }

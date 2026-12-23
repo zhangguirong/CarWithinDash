@@ -1,0 +1,159 @@
+package com.example.carwithin.symyunmo
+
+import android.os.SystemClock
+import com.example.carwithin.P2pController
+import java.io.BufferedInputStream
+import java.io.DataInputStream
+import java.io.EOFException
+import java.io.IOException
+import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketTimeoutException
+
+/**
+ * 三阳 26 款 Yunmo 仪表独立连接状态机（TCP 8200 + JPEG）。
+ *
+ * 与通用 `YunmoConnection`（凯越 625X / 摩托莫里尼 X-Cape 1200）完全分离：本类可以被单独演进，
+ * 改动三阳握手时序/发送窗口/退出语义不会触及通用 Yunmo 路径。P0 行为与迁移前一致。
+ */
+class SymYunmoConnection : AutoCloseable {
+    private val socket = Socket()
+    private val state = Object()
+    private var input: DataInputStream? = null
+    private var output: OutputStream? = null
+    private var width = 0
+    private var height = 0
+    private var sent = -1L
+    private var acknowledged = -1L
+    private var confirmed = false
+    private var failure: IOException? = null
+
+    @Volatile
+    private var closed = false
+
+    @Throws(Exception::class)
+    fun start(route: P2pController.Route, expectedWidth: Int, expectedHeight: Int) {
+        route.network()?.bindSocket(socket)
+        socket.bind(InetSocketAddress(route.local(), 0))
+        socket.connect(InetSocketAddress(route.remote(), SymYunmoPolicy.PORT), SymYunmoPolicy.CONNECT_TIMEOUT_MS)
+        socket.soTimeout = SymYunmoPolicy.READ_TIMEOUT_MS
+        socket.tcpNoDelay = true
+        input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+        output = socket.getOutputStream()
+        Thread({ read() }, "CarWithin SymYunmo receiver").start()
+        output!!.write(SymYunmoProtocol.simple(0xB0, 1, 0, 1))
+        for (attempt in 0 until SymYunmoPolicy.HANDSHAKE_ATTEMPTS) {
+            output!!.write(SymYunmoProtocol.simple(0xA0, 6))
+            synchronized(state) {
+                await({ confirmed }, SymYunmoPolicy.HANDSHAKE_WAIT_MS)
+                if (confirmed) break
+            }
+        }
+        synchronized(state) {
+            await({ width > 0 }, SymYunmoPolicy.DIMENSION_WAIT_MS)
+            if (width == 0) {
+                throw IOException("仪表未上报画面尺寸，请打开互联页面")
+            }
+            if (!confirmed && !SymYunmoPolicy.ALLOWS_UNCONFIRMED_MODE) {
+                throw IOException("Yunmo 仪表未确认显示模式，请确认仪表处于互联页面")
+            }
+            if (width != expectedWidth || height != expectedHeight) {
+                throw IOException("仪表尺寸为 ${width}×${height}，与此实验档不符")
+            }
+        }
+    }
+
+    private fun interface Condition {
+        fun ready(): Boolean
+    }
+
+    @Throws(Exception::class)
+    private fun await(condition: Condition, timeout: Long) {
+        val deadline = SystemClock.elapsedRealtime() + timeout
+        while (!condition.ready() && !closed && failure == null) {
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= 0) break
+            state.wait(remaining)
+        }
+        val error = failure
+        if (error != null) throw error
+        if (closed) throw EOFException("会话已关闭")
+    }
+
+    @Throws(Exception::class)
+    fun send(jpeg: ByteArray) {
+        val id: Long
+        synchronized(state) {
+            await({ sent - acknowledged < SymYunmoPolicy.WINDOW }, SymYunmoPolicy.ACK_WAIT_MS)
+            if (sent - acknowledged >= SymYunmoPolicy.WINDOW) throw SocketTimeoutException("仪表未确认 JPEG")
+            if (sent == SymYunmoProtocol.MAX_FRAME_ID) throw IOException("帧序号已用尽")
+            id = ++sent
+        }
+        val padded = (jpeg.size + 31) / 32 * 32
+        if (jpeg.isEmpty() || padded > (65535 - 1) * 32) throw IOException("JPEG 长度无效")
+        val header = SymYunmoProtocol.jpegHeader(padded / 32 + 1, jpeg.size, checksum(jpeg), id)
+        val stream = output ?: throw IOException("会话已关闭")
+        stream.write(header)
+        stream.write(jpeg)
+        stream.write(ByteArray(padded - jpeg.size))
+    }
+
+    private fun checksum(jpeg: ByteArray): Int {
+        var sum = 0
+        for (value in jpeg) sum += value.toInt() and 255
+        return sum
+    }
+
+    private fun read() {
+        try {
+            while (!closed) {
+                val frame = SymYunmoProtocol.read(input ?: break)
+                synchronized(state) {
+                    when {
+                        (frame.type == 0x32 || frame.type == 0x33) && frame.data.size >= 8 -> {
+                            val w = (((frame.data[4].toInt() and 255) * 256) + (frame.data[5].toInt() and 255)) and 1.inv()
+                            val h = (((frame.data[6].toInt() and 255) * 256) + (frame.data[7].toInt() and 255)) and 1.inv()
+                            if (w in 16..1920 && h in 16..1080) {
+                                if (width > 0 && (w != width || h != height)) {
+                                    throw IOException("仪表尺寸发生变化")
+                                }
+                                width = w
+                                height = h
+                            }
+                        }
+                        frame.type == 0x34 -> throw IOException("仪表拒绝显示请求")
+                        frame.type == 0xA0 && frame.data.isNotEmpty() -> {
+                            when (frame.data[0].toInt() and 255) {
+                                6 -> confirmed = true
+                                5, 2 -> throw IOException("仪表已退出互联")
+                                0 -> if (frame.data.size >= 5) {
+                                    var id = 0L
+                                    for (j in 0 until 4) {
+                                        id = id or ((frame.data[j + 1].toLong() and 255L) shl (j * 8))
+                                    }
+                                    if (id <= sent && id > acknowledged) acknowledged = id
+                                }
+                            }
+                        }
+                    }
+                    state.notifyAll()
+                }
+            }
+        } catch (error: IOException) {
+            synchronized(state) {
+                if (!closed) failure = error
+                state.notifyAll()
+            }
+        }
+    }
+
+    override fun close() {
+        closed = true
+        try {
+            socket.close()
+        } catch (_: IOException) {
+        }
+        synchronized(state) { state.notifyAll() }
+    }
+}

@@ -18,6 +18,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
+import com.example.carwithin.symyunmo.SymYunmoPolicy
 import com.example.carwithin.vendor.carlife.CarLifeLink
 import com.example.carwithin.vendor.media.H264Decoder
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1001,7 +1002,7 @@ class ProjectionService : Service() {
         val (preferredWidth, preferredHeight) = if (state.value.model.isSymYunmo) {
             // 三阳 Yunmo：百度 CarLife+ 宿主对 1600×704 会回退 1280×720，直接按仪表上报尺寸请求，
             // 避免宿主回退抬高 instrumentDecoder 软转码负载（仪表发送尺寸仍为 800×352）。
-            checkNotNull(state.value.model.profile).let { it.yunmoSendWidth() to it.yunmoSendHeight() }
+            SymYunmoPolicy.SEND_WIDTH to SymYunmoPolicy.SEND_HEIGHT
         } else if (fullAmap || usesPortraitDefault) {
             resolvedCanvasFor(state.value.resolutionMode)
         } else if (state.value.model.isInstrument) {
@@ -1230,10 +1231,8 @@ class ProjectionService : Service() {
             StreamProfile(preset.width(), preset.height(), settings.fps.coerceAtMost(30),
                 preset.bitrate(), 0, StreamProfile.Scale.FIT)
         } else if (model.isSymYunmo) {
-            // 三阳 Yunmo 车机：JPEG 发送帧率固定 30（FramePacing 校验上限），跟随设置可能撞「FPS须为5–30」。
-            StreamProfile(preset.width(), preset.height(), settings.fps.coerceAtMost(30),
-                preset.bitrate(), 0, StreamProfile.Scale.FIT, StreamProfile.Codec.JPEG, 80,
-                StreamProfile.Transport.YUNMO_TCP)
+            // 三阳 Yunmo 车机：独立 SYM_YUNMO_TCP 传输，发送帧率按设置取 min(30)（FramePacing 上限 30）。
+            StreamProfile.symYunmo(settings.fps.coerceAtMost(SymYunmoPolicy.SEND_FPS_LIMIT))
         } else preset
         var canvasW = profile.width()
         var canvasH = profile.height()

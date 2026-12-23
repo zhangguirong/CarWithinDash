@@ -127,8 +127,8 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     val usesEasyConnBle get() = profile?.easyConnBle() == true
     val is500rr get() = profile?.zxmoto500rr() == true
     val isSymHusky get() = this == SYM_HUSKY_150 || this == SYM_HUSKY_300 || this == SYM_JIUMEI
-    /** 三阳 Yunmo 车机 26 款家族（巡弋 250/400 · 飞度 5），行为全部按巡弋 400 实车实现统一判定。 */
-    val isSymYunmo get() = this == SYM_CRUISYM_400 || this == SYM_CRUISYM_250 || this == SYM_FIDDLE_5 || this == SYM_HUSKY_300_26 || this == SYM_HUSKY_150_26
+    /** 三阳 Yunmo 车机 26 款家族：判定单一来源为 profile 的独立 transport（SYM_YUNMO_TCP）。 */
+    val isSymYunmo get() = profile?.transport() == StreamProfile.Transport.SYM_YUNMO_TCP
     val preferGateway get() = this == VOGE_250RR || profile?.legacyPxc() == true || is500rr || this == GAOKIN_STORR500 || this == VOGE_DS625X_2026
     val usesManualGateway get() = preferGateway || this == HAOJUE_UFR150_VVL ||
         this == QJ_SAI_600_RS || this == KOVE_800X_TRAVEL_2023
@@ -142,7 +142,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     }
     private val defaultGateway get() = when (profile?.transport()) {
         StreamProfile.Transport.ZXMOTO_500RR_TCP -> if (this == ZXMOTO_500RR_2025) "192.168.13.1" else "192.168.21.1"
-        StreamProfile.Transport.YUNMO_TCP -> "192.168.4.1"
+        StreamProfile.Transport.YUNMO_TCP, StreamProfile.Transport.SYM_YUNMO_TCP -> "192.168.4.1"
         StreamProfile.Transport.KOVE_450RR_TCP, StreamProfile.Transport.KOVE_800X_EY_TCP,
         StreamProfile.Transport.ZONTES_150D_TCP -> "192.168.13.1"
         StreamProfile.Transport.NWT150_PRO_2025_TCP, StreamProfile.Transport.SYM_HUSKY_TCP,

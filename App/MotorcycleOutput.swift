@@ -75,6 +75,7 @@ final class MotorcycleOutput {
         private let eryaVideoPort: UInt16
         private let eryaControlPort: UInt16
         private let yunmo: YunmoConnection?
+        private let symYunmo: SymYunmoConnection?
         private let thinker: ThinkerRideConnection?
         private let shouqu: ShouquConnection?
         private let localAddress: String
@@ -111,6 +112,7 @@ final class MotorcycleOutput {
             self.localAddress = localAddress; self.targetAddress = targetAddress; self.device = device
             self.yunmo = profile.transport == .yunmo ? YunmoConnection(kove625X: profile == .kove625X,
                 allowsUnconfirmedMode: profile.yunmoAllowsUnconfirmedMode, log: onLog) : nil
+            self.symYunmo = profile.transport == .symYunmo ? SymYunmoConnection(log: onLog) : nil
             self.thinker = profile.transport == .thinkerRide ? ThinkerRideConnection(profile: profile, log: onLog) : nil
             self.shouqu = profile.transport == .shouqu ? ShouquConnection(local: localAddress, target: targetAddress, videoSize: profile.shouquVideoSize, jpeg5: profile == .shouqu5JPEG, pushVideo: profile == .shouqu62, log: onLog) : nil
             self.onState = onState
@@ -127,6 +129,7 @@ final class MotorcycleOutput {
                     else if let kove450RR { size = try kove450RR.start() }
                     else if let shouqu { size = try shouqu.start() }
                     else if let yunmo { size = try yunmo.start(local: localAddress, target: targetAddress) }
+                    else if let symYunmo { size = try symYunmo.start(local: localAddress, target: targetAddress) }
                     else if let thinker, let device { size = try thinker.start(local: localAddress, target: targetAddress, device: device) }
                     else { throw ConfigurationError(CWL("请先扫描并选择仪表蓝牙。")) }
                     guard active else { return }
@@ -137,7 +140,7 @@ final class MotorcycleOutput {
                     var first = true
                     var nextFrame = ProcessInfo.processInfo.systemUptime
                     while active {
-                        try erya?.checkHealth(); try yunmo?.checkHealth(); try thinker?.checkHealth(); try shouqu?.checkHealth()
+                        try erya?.checkHealth(); try yunmo?.checkHealth(); try symYunmo?.checkHealth(); try thinker?.checkHealth(); try shouqu?.checkHealth()
                         try kove450RR?.checkHealth(suspendInput: { setKoveInputPaused(true) },
                             resumeInput: { setKoveInputPaused(false) }, requestKeyframe: requestKeyframe,
                             state: { report($0) })
@@ -150,8 +153,8 @@ final class MotorcycleOutput {
                         if remaining > 0 { Thread.sleep(forTimeInterval: min(remaining, 0.04)); continue }
                         nextFrame = ProcessInfo.processInfo.systemUptime + 1.0 / Double(sendFPS)
                         guard active else { break }
-                        if yunmo != nil || (shouqu != nil && profile.shouquVideoSize == nil) || (erya != nil && !ityH264) {
-                            try yunmo?.waitWritable(); try erya?.waitWritable()
+                        if yunmo != nil || symYunmo != nil || (shouqu != nil && profile.shouquVideoSize == nil) || (erya != nil && !ityH264) {
+                            try yunmo?.waitWritable(); try symYunmo?.waitWritable(); try erya?.waitWritable()
                             let jpeg: Data? = try queue.sync {
                                 guard active, let image = latest else { return nil }
                                 return try autoreleasepool { () -> Data? in
@@ -166,7 +169,7 @@ final class MotorcycleOutput {
                                 }
                             }
                             guard let jpeg else { continue }
-                            try erya?.send(jpeg); try yunmo?.send(jpeg); try shouqu?.send(jpeg)
+                            try erya?.send(jpeg); try yunmo?.send(jpeg); try symYunmo?.send(jpeg); try shouqu?.send(jpeg)
                             report("正在投屏 · \(encodeWidth)×\(encodeHeight) · JPEG · \(sendFPS) FPS")
                             continue
                         }
@@ -224,14 +227,14 @@ final class MotorcycleOutput {
                         else { report("\(profile.title)连接失败：\(error.localizedDescription)") }
                     }
                 }
-                erya?.close(); kove450RR?.close(); yunmo?.close(); thinker?.close(); shouqu?.close()
+                erya?.close(); kove450RR?.close(); yunmo?.close(); symYunmo?.close(); thinker?.close(); shouqu?.close()
                 queue.async { [self] in close() }
             }
         }
 
         private var active: Bool { lock.withLock { !cancelled } }
 
-        func cancel(koveReason: String) { lock.withLock { cancelled = true }; erya?.close(); kove450RR?.close(reason: koveReason); yunmo?.close(); thinker?.close(); shouqu?.close() }
+        func cancel(koveReason: String) { lock.withLock { cancelled = true }; erya?.close(); kove450RR?.close(reason: koveReason); yunmo?.close(); symYunmo?.close(); thinker?.close(); shouqu?.close() }
 
         private func setKoveInputPaused(_ paused: Bool) {
             queue.sync {
@@ -528,7 +531,7 @@ final class MotorcycleOutput {
 
         func close() {
             lock.withLock { acceptingFrames = false }
-            erya?.close(); kove450RR?.close(); yunmo?.close(); thinker?.close(); shouqu?.close()
+            erya?.close(); kove450RR?.close(); yunmo?.close(); symYunmo?.close(); thinker?.close(); shouqu?.close()
             decoder?.invalidate()
             decoder = nil
             encoder?.invalidate()
