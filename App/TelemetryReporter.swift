@@ -9,6 +9,11 @@ import UIKit
 
 private var telemetryCrashMarkerPath: UnsafeMutablePointer<CChar>?
 
+/// 顶层无捕获函数，可转成 C 函数指针交给 `NSSetUncaughtExceptionHandler`。
+private func telemetryUncaughtExceptionHandler(_ exception: NSException) {
+    TelemetryReporter.recordUncaughtException(exception)
+}
+
 /// 信号处理器内只做 async-signal-safe 的标记文件写入（不分配 Swift 对象），下次启动补建 crash 事件。
 private let telemetryCrashSignalHandler: @convention(c) (Int32) -> Void = { sig in
     guard let path = telemetryCrashMarkerPath else { return }
@@ -52,6 +57,8 @@ private final class TelemetryNetworkState: @unchecked Sendable {
             self.lock.lock()
             self.value = next
             self.lock.unlock()
+            // 网络可用或切换网络（热点→蜂窝、热点→另一 Wi-Fi 等）：立即补传队列（投屏中由 autoFlush 拦截），无需等下次冷启动。
+            if next != "none" { TelemetryReporter.autoFlush() }
         }
     }
 
@@ -82,6 +89,10 @@ enum TelemetryReporter {
     private static var installed = false
     private static var seen: [String: TimeInterval] = [:]
     private static var lastProfileValue: String?
+    /// 投屏中（由 ReceiverViewController 的 running 同步）：自动补传必须跳过，避免干扰流式投屏。
+    private static var projecting = false
+    /// 手动上报在离线/失败时置 true：即使自动上报开关关闭，网络恢复后也允许补传这条手动事件。
+    private static var pendingManualUpload = false
 
     private static let directory: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -135,7 +146,23 @@ enum TelemetryReporter {
         installCrashHandlers()
         networkState.attach(monitor)
         monitor.start(queue: DispatchQueue(label: "CarWithin.telemetry.network"))
+        // 回到前台（例如从控制中心切回 Wi-Fi/蜂窝）立即尝试补传，不需要重新启动 App。
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
+                                                   object: nil, queue: .main) { _ in
+            TelemetryReporter.autoFlush()
+        }
         flush()
+    }
+
+    /// 投屏状态变化（ReceiverViewController.running）；离开投屏时补传之前积压的事件。
+    static func setProjecting(_ active: Bool) {
+        stateLock.lock(); projecting = active; stateLock.unlock()
+        if !active { autoFlush() }
+    }
+
+    private static var isProjecting: Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return projecting
     }
 
     /// 自动上报（不立即联网，等冷启动/手动/重新开启时 flush）。
@@ -170,17 +197,31 @@ enum TelemetryReporter {
             let msg = String((trimmed.isEmpty ? "(用户未填写)" : trimmed).prefix(500))
             let logs = redact(LocalDiagnosticLog.recentLines(maxLines: maxLogLines, maxBytes: maxLogBytes))
             let event = buildEvent(errType: "manual", msg: msg, profile: lastProfile, stack: nil, logs: logs)
-            if let line = serialize(event) { appendLineSync(line) }
-            uploadPendingSync()
+            // 手动事件插到队首，有积压时也保证这一条进入首批上传，尽快在 GitHub 可见。
+            if let line = serialize(event) { appendLineSync(line, front: true) }
+            let sent = uploadPendingSync()
+            stateLock.lock(); pendingManualUpload = !sent; stateLock.unlock()
         }
     }
 
-    static func flush() {
+    static func flush() { flush(forcingManual: false) }
+
+    private static func flush(forcingManual: Bool) {
         queue.async {
             processPendingCrashMarkersSync()
-            guard isEnabled else { return }
-            uploadPendingSync()
+            guard isEnabled || forcingManual else { return }
+            _ = uploadPendingSync()
         }
+    }
+
+    /// 网络恢复 / 回到前台 / 结束投屏时的自动补传；投屏流式进行中不发起网络请求。
+    fileprivate static func autoFlush() {
+        guard !isProjecting else { return }
+        stateLock.lock()
+        let manual = pendingManualUpload
+        stateLock.unlock()
+        guard isEnabled || manual else { return }
+        flush(forcingManual: true)
     }
 
     // MARK: - Crash
@@ -189,21 +230,25 @@ enum TelemetryReporter {
         if telemetryCrashMarkerPath == nil {
             telemetryCrashMarkerPath = strdup(crashMarkerURL.path)
         }
-        NSSetUncaughtExceptionHandler { exception in
-            guard isEnabled else { return }
-            let name = exception.name.rawValue
-            let reason = exception.reason ?? ""
-            let stack = Thread.callStackSymbols.joined(separator: "\n")
-            let logs = redact(LocalDiagnosticLog.recentLines(maxLines: maxLogLines, maxBytes: maxLogBytes))
-            let event = buildEvent(
-                errType: "crash", msg: String("\(name): \(reason)".prefix(200)), profile: lastProfile,
-                stack: prefixBytes(stack, maxBytes: maxStackBytes), logs: logs
-            )
-            if let line = serialize(event) { appendLineSync(line) }
-        }
+        NSSetUncaughtExceptionHandler(telemetryUncaughtExceptionHandler)
         for sig in [SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
             signal(sig, telemetryCrashSignalHandler)
         }
+    }
+
+    /// C 异常处理器入口；`NSSetUncaughtExceptionHandler` 需要无捕获的 C 函数指针，
+    /// 因此由文件顶部全局函数转发到这里，不能直接在闭包里隐式捕获类型上下文。
+    fileprivate static func recordUncaughtException(_ exception: NSException) {
+        guard isEnabled else { return }
+        let name = exception.name.rawValue
+        let reason = exception.reason ?? ""
+        let stack = Thread.callStackSymbols.joined(separator: "\n")
+        let logs = redact(LocalDiagnosticLog.recentLines(maxLines: maxLogLines, maxBytes: maxLogBytes))
+        let event = buildEvent(
+            errType: "crash", msg: String("\(name): \(reason)".prefix(200)), profile: lastProfile,
+            stack: prefixBytes(stack, maxBytes: maxStackBytes), logs: logs
+        )
+        if let line = serialize(event) { appendLineSync(line) }
     }
 
     private static func processPendingCrashMarkersSync() {
@@ -270,23 +315,24 @@ enum TelemetryReporter {
         return String(data: data, encoding: .utf8)
     }
 
-    private static func appendLineSync(_ line: String) {
+    private static func appendLineSync(_ line: String, front: Bool = false) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var lines: [String] = []
         if let text = try? String(contentsOf: queueURL, encoding: .utf8) {
             lines = text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
         }
-        lines.append(line)
-        if lines.count > maxQueue { lines = Array(lines.suffix(maxQueue)) }
+        if front { lines.insert(line, at: 0) } else { lines.append(line) }
+        if lines.count > maxQueue { lines = Array(front ? lines.prefix(maxQueue) : lines.suffix(maxQueue)) }
         try? Data((lines.joined(separator: "\n") + "\n").utf8).write(to: queueURL, options: .atomic)
     }
 
-    private static func uploadPendingSync() {
-        guard let text = try? String(contentsOf: queueURL, encoding: .utf8) else { return }
+    @discardableResult
+    private static func uploadPendingSync() -> Bool {
+        guard let text = try? String(contentsOf: queueURL, encoding: .utf8) else { return true }
         let all = text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
-        guard !all.isEmpty else { return }
+        guard !all.isEmpty else { return true }
         let batch = Array(all.prefix(maxBatch))
-        guard let body = ("[" + batch.joined(separator: ",") + "]").data(using: .utf8) else { return }
+        guard let body = ("[" + batch.joined(separator: ",") + "]").data(using: .utf8) else { return false }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 20
@@ -302,12 +348,16 @@ enum TelemetryReporter {
         task.resume()
         if semaphore.wait(timeout: .now() + 25) == .timedOut {
             task.cancel()
-            return
+            return false
         }
-        guard (200...299).contains(status) || (400...499).contains(status) else { return }
+        guard (200...299).contains(status) || (400...499).contains(status) else { return false }
         let remaining = Array(all.dropFirst(batch.count))
         let data = remaining.isEmpty ? Data() : Data((remaining.joined(separator: "\n") + "\n").utf8)
         try? data.write(to: queueURL, options: .atomic)
+        if remaining.isEmpty {
+            stateLock.lock(); pendingManualUpload = false; stateLock.unlock()
+        }
+        return true
     }
 
     // MARK: - Helpers

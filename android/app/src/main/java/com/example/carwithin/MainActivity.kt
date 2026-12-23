@@ -15,6 +15,9 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -199,6 +202,13 @@ class MainActivity : ComponentActivity() {
     private var unrestricted by mutableStateOf(true)
     private var autoPipEnabled = true
     private var suppressAutoPiP = false
+    /** 网络恢复/切网时若 App 在前台且未投屏，立即补传日志队列，不必等下次冷启动。 */
+    private val telemetryNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { requestTelemetryFlushIfIdle() }
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) requestTelemetryFlushIfIdle()
+        }
+    }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
@@ -217,6 +227,7 @@ class MainActivity : ComponentActivity() {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             projection = (binder as ProjectionService.LocalBinder).service
             if (resumed) projection?.resumeAntBattery()
+            requestTelemetryFlushIfIdle()
             runCarLifeShortcut()
         }
 
@@ -331,6 +342,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Telemetry.install(this)
         Telemetry.flushAsync(this)
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(telemetryNetworkCallback)
+        }
         fullAmapEnabled = Build.VERSION.SDK_INT >= 29 && navigationPreferences.getBoolean("full_amap", false)
         autoPipEnabled = dashboardPrefs().getBoolean("auto_pip", true)
         enableEdgeToEdge()
@@ -345,6 +359,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         resumed = true
         projection?.resumeAntBattery()
+        requestTelemetryFlushIfIdle()
         unrestricted = isUnrestricted()
         installedHosts = LocalCarLifeHost.installed(this)
         honorAdapterNeedsHost = LocalCarLifeHost.honorAdapterNeedsSeparateHost { name ->
@@ -433,6 +448,17 @@ class MainActivity : ComponentActivity() {
             }.also { barHandler.postDelayed(it, 300) }
         }
         return true
+    }
+
+    /** 投屏进行中不发网络请求（沿用日志上报设计约束）；否则立即补传离线积压队列。 */
+    private fun flushTelemetryIfIdle() {
+        val current = projection?.state?.value ?: return
+        if (current.carLifeRunning || current.outputRunning) return
+        Telemetry.flushAsync(this)
+    }
+
+    private fun requestTelemetryFlushIfIdle() {
+        runOnUiThread { if (resumed) flushTelemetryIfIdle() }
     }
 
     override fun onPause() {
@@ -2799,6 +2825,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(telemetryNetworkCallback)
+        }
         if (bound) unbindService(connection)
         super.onDestroy()
     }

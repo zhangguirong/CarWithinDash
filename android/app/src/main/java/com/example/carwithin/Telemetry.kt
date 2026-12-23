@@ -127,15 +127,18 @@ internal object Telemetry {
                     stack = null, profile = lastProfile,
                     logs = logProvider?.let { provider -> redact(provider() ?: "").takeBytes(MAX_LOG_BYTES) },
                 )
-                appendQueueSync(context, json)
+                // 手动事件插到队首，有积压时也保证这一条进入首批上传，尽快在 GitHub 可见。
+                appendQueueSync(context, json, front = true)
                 uploadPending(context)
             }
         }.start()
     }
 
-    // ---- 冷启动批量上传：只在有网时执行，2xx 后清队列 ----
+    // ---- 批量上传：只在有网时执行，2xx 后清队列（冷启动 / 网络恢复 / 回到前台 / 关闭投屏时触发） ----
     internal fun flushAsync(context: Context) {
-        Thread { runCatching { uploadPending(context.applicationContext) } }.start()
+        val app = context.applicationContext
+        if (!hasNetwork(app)) return
+        Thread { runCatching { uploadPending(app) } }.start()
     }
 
     internal fun hasNetwork(context: Context): Boolean {
@@ -144,32 +147,39 @@ internal object Telemetry {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    private fun uploadPending(context: Context) {
-        val file = queueFile(context)
-        if (!file.exists() || !hasNetwork(context)) return
-        val lines = synchronizedQueue { file.readLines().filter { it.isNotBlank() } }
-        if (lines.isEmpty()) return
-        val batch = lines.take(DAILY_LIMIT)
-        val payload = "[" + batch.joinToString(",") + "]"
-        val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 15_000
-        conn.doOutput = true
-        conn.setRequestProperty("Content-Type", "application/json")
-        conn.setRequestProperty("X-Report-Key", REPORT_KEY)
-        try {
-            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-            val code = conn.responseCode
-            // 2xx：已受理，逐条删除；429/4xx：内容被拒，同样丢弃避免无限重试；5xx/网络错误：保留
-            if (code in 200..299 || code in 400..499) {
-                val remaining = lines.drop(batch.size)
-                synchronizedQueue {
-                    file.writeText(if (remaining.isEmpty()) "" else remaining.joinToString("\n") + "\n")
+    private val uploadLock = Any()
+
+    /** 返回 true 表示队列已被网关受理（或队列为空），false 表示离线/失败需稍后重试。 */
+    private fun uploadPending(context: Context): Boolean {
+        synchronized(uploadLock) {
+            val file = queueFile(context)
+            if (!file.exists() || !hasNetwork(context)) return false
+            val lines = synchronizedQueue { file.readLines().filter { it.isNotBlank() } }
+            if (lines.isEmpty()) return true
+            val batch = lines.take(DAILY_LIMIT)
+            val payload = "[" + batch.joinToString(",") + "]"
+            val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("X-Report-Key", REPORT_KEY)
+            try {
+                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                // 2xx：已受理，逐条删除；429/4xx：内容被拒，同样丢弃避免无限重试；5xx/网络错误：保留
+                if (code in 200..299 || code in 400..499) {
+                    val remaining = lines.drop(batch.size)
+                    synchronizedQueue {
+                        file.writeText(if (remaining.isEmpty()) "" else remaining.joinToString("\n") + "\n")
+                    }
+                    return true
                 }
+                return false
+            } finally {
+                conn.disconnect()
             }
-        } finally {
-            conn.disconnect()
         }
     }
 
@@ -180,11 +190,12 @@ internal object Telemetry {
     private fun queueFile(context: Context) =
         File(context.filesDir, "telemetry/queue.jsonl").apply { parentFile?.mkdirs() }
 
-    private fun appendQueueSync(context: Context, json: String) {
+    private fun appendQueueSync(context: Context, json: String, front: Boolean = false) {
         synchronizedQueue {
             val file = queueFile(context)
             val existing = if (file.exists()) file.readLines().filter { it.isNotBlank() } else emptyList()
-            val next = (existing + json).takeLast(MAX_QUEUE)
+            val next = if (front) (listOf(json) + existing).take(MAX_QUEUE)
+                       else (existing + json).takeLast(MAX_QUEUE)
             file.writeText(next.joinToString("\n") + "\n")
         }
     }
