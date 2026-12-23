@@ -62,6 +62,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -89,6 +90,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
@@ -326,6 +329,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Telemetry.install(this)
+        Telemetry.flushAsync(this)
         fullAmapEnabled = Build.VERSION.SDK_INT >= 29 && navigationPreferences.getBoolean("full_amap", false)
         autoPipEnabled = dashboardPrefs().getBoolean("auto_pip", true)
         enableEdgeToEdge()
@@ -971,6 +976,51 @@ class MainActivity : ComponentActivity() {
                                     Group("CarLife") {
                                         Setting(Icons.AutoMirrored.Outlined.ArrowForward, Blue, "仅连接 CarLife", enabled = !state.carLifeRunning && service != null) {
                                             service?.startCarLife()
+                                        }
+                                    }
+                                    // 问题上报（P0）：自动上报默认开、可在下方开关关闭；手动上报不受开关限制。
+                                    Group("问题上报") {
+                                        var telemetryEnabled by remember { mutableStateOf(Telemetry.enabled(this@MainActivity)) }
+                                        Setting(Icons.AutoMirrored.Outlined.Send, Green, "自动上报错误日志", chevron = false,
+                                            onClick = {
+                                                val on = !telemetryEnabled
+                                                telemetryEnabled = on
+                                                Telemetry.setEnabled(this@MainActivity, on)
+                                                if (on) Telemetry.flushAsync(this@MainActivity)
+                                            },
+                                            trailing = {
+                                                Switch(telemetryEnabled, onCheckedChange = { on ->
+                                                    telemetryEnabled = on
+                                                    Telemetry.setEnabled(this@MainActivity, on)
+                                                    if (on) Telemetry.flushAsync(this@MainActivity)
+                                                })
+                                            })
+                                        Rule()
+                                        var manualReport by remember { mutableStateOf(false) }
+                                        Setting(Icons.Outlined.Email, Indigo, "上报问题", chevron = false) {
+                                            manualReport = true
+                                        }
+                                        if (manualReport) {
+                                            var reportText by remember { mutableStateOf("") }
+                                            AlertDialog(
+                                                onDismissRequest = { manualReport = false },
+                                                title = { Text("上报问题") },
+                                                text = {
+                                                    OutlinedTextField(value = reportText, onValueChange = { reportText = it },
+                                                        placeholder = { Text("描述问题，可留空（会附带留存日志）") }, minLines = 2)
+                                                },
+                                                confirmButton = {
+                                                    TextButton(onClick = {
+                                                        manualReport = false
+                                                        Telemetry.reportManual(this@MainActivity, reportText) {
+                                                            Telemetry.retainedLogTail(service ?: this@MainActivity)
+                                                        }
+                                                        android.widget.Toast.makeText(this@MainActivity,
+                                                            "已提交，有网络时自动发送", android.widget.Toast.LENGTH_SHORT).show()
+                                                    }) { Text("发送") }
+                                                },
+                                                dismissButton = { TextButton(onClick = { manualReport = false }) { Text("取消") } },
+                                            )
                                         }
                                     }
                                     Group("连接日志") {

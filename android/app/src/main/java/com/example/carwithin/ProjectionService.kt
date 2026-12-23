@@ -977,7 +977,7 @@ class ProjectionService : Service() {
     private fun canvasKey(host: LocalCarLifeHost?): String? {
         val model = state.value.model
         if (model == InstrumentModel.IMPORTED || host != LocalCarLifeHost.BAIDU_CARLIFE || !model.isInstrument ||
-            model == InstrumentModel.CFMOTO_800MTX || model == InstrumentModel.KAIWEI_T502X ||
+            model.isSymYunmo || model == InstrumentModel.CFMOTO_800MTX || model == InstrumentModel.KAIWEI_T502X ||
             getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false)) return null
         return "instrument_canvas_" + model.name + "_" + displayArea(model).encode()
     }
@@ -998,7 +998,11 @@ class ProjectionService : Service() {
             getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false)
         val usesPortraitDefault = state.value.model == InstrumentModel.CFMOTO_800MTX ||
             state.value.model == InstrumentModel.KAIWEI_T502X || state.value.model.isSymHusky
-        val (preferredWidth, preferredHeight) = if (fullAmap || usesPortraitDefault) {
+        val (preferredWidth, preferredHeight) = if (state.value.model.isSymYunmo) {
+            // 三阳 Yunmo：百度 CarLife+ 宿主对 1600×704 会回退 1280×720，直接按仪表上报尺寸请求，
+            // 避免宿主回退抬高 instrumentDecoder 软转码负载（仪表发送尺寸仍为 800×352）。
+            checkNotNull(state.value.model.profile).let { it.yunmoSendWidth() to it.yunmoSendHeight() }
+        } else if (fullAmap || usesPortraitDefault) {
             resolvedCanvasFor(state.value.resolutionMode)
         } else if (state.value.model.isInstrument) {
             val model = state.value.model
@@ -1017,7 +1021,7 @@ class ProjectionService : Service() {
         val audio = if (state.value.model == InstrumentModel.BROWSER && state.value.browserSound)
             previous?.browserAudio ?: BrowserAudioFeed() else null
         val recoverySize = fallback ?: if (target == null && host == LocalCarLifeHost.BAIDU_CARLIFE &&
-            size != (848 to 480) && !fullAmap && !usesPortraitDefault)
+            size != (848 to 480) && !fullAmap && !usesPortraitDefault && !state.value.model.isSymYunmo)
             if (remembered != null && remembered != (preferredWidth to preferredHeight)) preferredWidth to preferredHeight
             else 848 to 480 else null
         val session = CarLifeSession(effectiveFps, size.first, size.second, audio, host, retryStarterRestart, recoverySize)
@@ -1241,8 +1245,8 @@ class ProjectionService : Service() {
                 main.post {
                     canvasW = width
                     canvasH = height
-                    if (output === session && !testPattern && model != InstrumentModel.CFMOTO_800MTX &&
-                        model != InstrumentModel.KAIWEI_T502X &&
+                    if (output === session && !testPattern && !model.isSymYunmo &&
+                        model != InstrumentModel.CFMOTO_800MTX && model != InstrumentModel.KAIWEI_T502X &&
                         !getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false) &&
                         (width != profile.width() || height != profile.height())) {
                         scheduleCanvas(instrumentCanvas(profile, displayArea(model), width, height))
@@ -1268,6 +1272,15 @@ class ProjectionService : Service() {
                         val message = reason ?: failed ?: "仪表投屏会话已结束"
                         stopOutput(message)
                         mutableState.update { it.copy(outputFailure = message) }
+                        // 关键报错自动上报：会话异常结束（含握手/协商/校验失败与掉线）。
+                        // 正常的「投屏已停止」走 stopOutput 直调，不会进这里。
+                        runCatching {
+                            Telemetry.report(
+                                this@ProjectionService, errType = "instrument_session_end",
+                                msg = message, profile = state.value.model.title,
+                                logProvider = { Telemetry.retainedLogTail(this@ProjectionService) },
+                            )
+                        }
                         if (needsVehicleNavigation) {
                             autoOutput = false
                             endVehicleNavigation()
@@ -1558,6 +1571,7 @@ class ProjectionService : Service() {
 
     internal fun record(message: String) {
         if (message.isBlank()) return
+        Telemetry.lastProfile = runCatching { state.value.model.title }.getOrNull() ?: Telemetry.lastProfile
         android.util.Log.i("CarWithin", message)
         val stamp = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.ROOT).format(java.util.Date())
         val line = "$stamp $message"

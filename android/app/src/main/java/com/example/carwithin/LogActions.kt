@@ -13,9 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
-private val hardwareAddress = Regex("""(?i)\b(?:[a-f0-9]{2}[:-]){5}[a-f0-9]{2}\b""")
-private val secretLine = Regex("""(?i)(?:password|passphrase|psk|token|密码|密钥|WIFI:S:|authorization)\s*[:=：]?.*""")
-internal fun logForSharing(text: String) = text.replace(hardwareAddress, "[MAC]").replace(secretLine, "[敏感内容已隐藏]")
+internal fun logForSharing(text: String) = Telemetry.redact(text)
 
 @Composable
 internal fun LogActions(service: ProjectionService?, logs: List<String>) {
