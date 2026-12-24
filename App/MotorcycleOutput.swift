@@ -1,6 +1,7 @@
 import CoreImage
 import Foundation
 import ImageIO
+import TDSCarKitCore
 import VideoToolbox
 
 final class MotorcycleOutput {
@@ -76,6 +77,7 @@ final class MotorcycleOutput {
         private let eryaControlPort: UInt16
         private let yunmo: YunmoConnection?
         private var symConnection: SymYunmoConnection?
+        private let symAdaptive: SymYunmoAdaptiveLoad
         private var symStreamingSince: Double = 0
         private let thinker: ThinkerRideConnection?
         private let shouqu: ShouquConnection?
@@ -115,6 +117,13 @@ final class MotorcycleOutput {
             self.yunmo = profile.transport == .yunmo ? YunmoConnection(kove625X: profile == .kove625X,
                 allowsUnconfirmedMode: profile.yunmoAllowsUnconfirmedMode, log: onLog) : nil
             self.symConnection = nil
+            // 三阳 Yunmo 载荷自适应跨 B1 重连继承档位；档位变化时写诊断日志。
+            self.symAdaptive = SymYunmoAdaptiveLoad { from, to in
+                let fromQuality = Int(SymYunmoAdaptiveLoad.qualityFor(from) * 100)
+                let toQuality = Int(SymYunmoAdaptiveLoad.qualityFor(to) * 100)
+                let action = to > from ? "回升" : "降载"
+                onLog("Yunmo 自适应\(action)：q\(fromQuality)@\(SymYunmoAdaptiveLoad.fpsFor(from))fps → q\(toQuality)@\(SymYunmoAdaptiveLoad.fpsFor(to))fps")
+            }
             self.thinker = profile.transport == .thinkerRide ? ThinkerRideConnection(profile: profile, log: onLog) : nil
             self.shouqu = profile.transport == .shouqu ? ShouquConnection(local: localAddress, target: targetAddress, videoSize: profile.shouquVideoSize, jpeg5: profile == .shouqu5JPEG, pushVideo: profile == .shouqu62, log: onLog) : nil
             self.onState = onState
@@ -181,7 +190,8 @@ final class MotorcycleOutput {
         private var isSymYunmo: Bool { profile.transport == .symYunmo }
         private func currentSymYunmo() -> SymYunmoConnection? { lock.withLock { symConnection } }
         private func prepareSymYunmo() {
-            let connection = SymYunmoConnection(log: onLog)
+            let connection = SymYunmoConnection(log: onLog, adaptive: symAdaptive)
+            symAdaptive.startSession()
             lock.withLock {
                 symConnection = connection
                 symStreamingSince = 0
@@ -211,7 +221,7 @@ final class MotorcycleOutput {
             queue.sync { encodeWidth = size.0; encodeHeight = size.1 }
             report("仪表已连接，等待 CarPlay 画面…")
             let ityH264 = profile == .kove650
-            let sendFPS = ityH264 ? 25 : profile.symYunmoSendFPS ?? profile.fps
+            let baseSendFPS = ityH264 ? 25 : profile.symYunmoSendFPS ?? profile.fps
             var first = true
             var nextFrame = ProcessInfo.processInfo.systemUptime
             while active {
@@ -227,6 +237,7 @@ final class MotorcycleOutput {
                     if let kove450RR, !kove450RR.waitingForRecoveryPicture { report(CWL("仪表已连接，等待有效 CarPlay 关键帧…")) }
                     Thread.sleep(forTimeInterval: 0.05); continue
                 }
+                let sendFPS = sym != nil ? symAdaptive.fps() : baseSendFPS
                 let remaining = nextFrame - ProcessInfo.processInfo.systemUptime
                 if remaining > 0 { Thread.sleep(forTimeInterval: min(remaining, 0.04)); continue }
                 nextFrame = ProcessInfo.processInfo.systemUptime + 1.0 / Double(sendFPS)
@@ -237,7 +248,8 @@ final class MotorcycleOutput {
                         guard active, let image = latest else { return nil }
                         return try autoreleasepool { () -> Data? in
                             let fitted = try fittedImage(image)
-                            let qualities: [Double] = shouqu == nil ? [0.6] : [0.65, 0.5, 0.35, 0.2]
+                            let qualities: [Double] = sym != nil ? [symAdaptive.quality()] :
+                                (shouqu == nil ? [0.6] : [0.65, 0.5, 0.35, 0.2])
                             for quality in qualities {
                                 if let data = compositor.jpegRepresentation(of: CIImage(cvPixelBuffer: fitted),
                                     colorSpace: CGColorSpaceCreateDeviceRGB(), options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: quality]),

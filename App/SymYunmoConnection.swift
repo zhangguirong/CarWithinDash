@@ -4,6 +4,7 @@
 // Adapted from MOTO-HUB YunmoTransport.kt (16b14b8); Copyright (C) 2026 Vincenzo Buonomano and contributors.
 import Darwin
 import Foundation
+import TDSCarKitCore
 
 final class SymYunmoConnection: @unchecked Sendable {
     private static let checkQueue = DispatchQueue(label: "CarWithin.SymYunmo.wifiCheck", qos: .utility)
@@ -18,9 +19,11 @@ final class SymYunmoConnection: @unchecked Sendable {
     private var acked: Int64 = -1
     private var lastAck = ProcessInfo.processInfo.systemUptime
     private let log: (String) -> Void
+    private let adaptive: SymYunmoAdaptiveLoad?
 
-    init(log: @escaping (String) -> Void) {
+    init(log: @escaping (String) -> Void, adaptive: SymYunmoAdaptiveLoad? = nil) {
         self.log = log
+        self.adaptive = adaptive
     }
 
     func start(local: String, target: String) throws -> (Int, Int) {
@@ -96,6 +99,7 @@ final class SymYunmoConnection: @unchecked Sendable {
                     }
                     else if let id = SymYunmoProtocol.ack(f.payload), Int64(id) <= sent, Int64(id) > acked {
                         acked = Int64(id); lastAck = ProcessInfo.processInfo.systemUptime
+                        adaptive?.onAck(ackId: acked)
                     }
                 case 0x34: error = TailingError.protocolFailure("Yunmo 仪表拒绝显示请求")
                 default: break
@@ -110,28 +114,46 @@ final class SymYunmoConnection: @unchecked Sendable {
 
     func send(_ jpeg: Data) throws {
         let (socket, id) = try reserve()
-        try socket.write(SymYunmoProtocol.jpeg(jpeg, id: id), timeout: SymYunmoPolicy.writeTimeout)
+        do {
+            try socket.write(SymYunmoProtocol.jpeg(jpeg, id: id), timeout: SymYunmoPolicy.writeTimeout)
+        } catch {
+            adaptive?.onCongestion(severe: true)
+            throw error
+        }
+        adaptive?.onFrameSent(id: Int64(id))
+        adaptive?.tick()
     }
 
     func checkHealth() throws { condition.lock(); defer { condition.unlock() }; try checkLocked() }
 
     func waitWritable() throws {
         condition.lock(); defer { condition.unlock() }
+        let started = ProcessInfo.processInfo.systemUptime
         let deadline = Date().addingTimeInterval(SymYunmoPolicy.ackWait)
         while !closed && error == nil && sent - acked >= SymYunmoPolicy.window {
-            if !condition.wait(until: deadline) { throw TailingError.timeout("Yunmo 等待图片确认") }
+            if !condition.wait(until: deadline) {
+                adaptive?.onCongestion(severe: true)
+                throw TailingError.timeout("Yunmo 等待图片确认")
+            }
         }
+        adaptive?.onWindowWait(waitedMs: (ProcessInfo.processInfo.systemUptime - started) * 1000)
         try checkLocked()
     }
 
     private func reserve() throws -> (TailingSocket, UInt32) {
         condition.lock(); defer { condition.unlock() }
+        let started = ProcessInfo.processInfo.systemUptime
         let deadline = Date().addingTimeInterval(SymYunmoPolicy.ackWait)
         while !closed && error == nil && sent - acked >= SymYunmoPolicy.window {
-            if !condition.wait(until: deadline) { throw TailingError.timeout("Yunmo 等待图片确认") }
+            if !condition.wait(until: deadline) {
+                adaptive?.onCongestion(severe: true)
+                throw TailingError.timeout("Yunmo 等待图片确认")
+            }
         }
         try checkLocked()
+        adaptive?.onWindowWait(waitedMs: (ProcessInfo.processInfo.systemUptime - started) * 1000)
         if sent >= 0 && sent > acked && ProcessInfo.processInfo.systemUptime - lastAck > SymYunmoPolicy.ackWait {
+            adaptive?.onCongestion(severe: true)
             throw TailingError.timeout("Yunmo 图片确认超时")
         }
         guard let socket, sent < Int64(UInt32.max) else { throw TailingError.closed }

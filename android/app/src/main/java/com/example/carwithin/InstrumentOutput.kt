@@ -419,6 +419,7 @@ internal class InstrumentOutput(
     onTransportLost: (String) -> Unit,
     imported: VehicleProfile? = null,
     onInput: (Boolean, ByteArray) -> Unit = { _, _ -> },
+    symAdaptive: com.example.carwithin.symyunmo.SymYunmoAdaptiveLoad? = null,
 ) {
     private val session = MirrorSession(context, route, null, false, profile, preview?.source(profile, displayArea, context.applicationContext), object : MirrorSession.Listener {
         override fun log(message: String) {
@@ -434,7 +435,7 @@ internal class InstrumentOutput(
         override fun input(button: Boolean, payload: ByteArray) = onInput(button, payload)
         override fun acknowledged(elapsed: Long) = onAcknowledged(elapsed)
         override fun transportLost(reason: String) = onTransportLost(reason)
-    }, thinkerRideBle)
+    }, thinkerRideBle, symAdaptive)
 
     init { session.externalProfile(imported) }
 

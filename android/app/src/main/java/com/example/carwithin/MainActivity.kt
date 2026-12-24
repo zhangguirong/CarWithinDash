@@ -6,6 +6,7 @@ import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.PictureInPictureParams
 import android.content.res.Configuration
+import android.util.Log
 import android.util.Rational
 import android.content.ComponentName
 import android.content.Context
@@ -141,6 +142,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.graphics.Color as UiColor
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -205,6 +209,16 @@ class MainActivity : ComponentActivity() {
     private var autoPipEnabled = true
     /** 启动车联宿主会立刻把本页切到后台：仅抑制那次离开触发的自动画中画（用时间戳，不能依赖会被 onPause 清掉的 Handler 回调）。 */
     private var suppressAutoPiPUntil = 0L
+    /** onUserLeaveHint 与 onPause 兜底同一次离开只请求一次，避免重复进入 PiP。 */
+    private var lastAutoPiPRequestAt = 0L
+    /** 启动车联宿主后，等首帧就绪自动把 CarWithin 切回前台（不需要用户手动从宿主返回）。 */
+    private var returnToCarWithinOnPicture = false
+    /** 上一次通过 armEnterPipFlag 给系统置位的时间（3s 内不重复）。 */
+    private var lastPipArmAt = 0L
+    /** API 31+：已通过 setPictureInPictureParams(autoEnterEnabled=true) 交给系统自动进入画中画。 */
+    private var autoEnterPipArmed = false
+    /** 仅用于模拟器（无可用 CarLife 画面源）验证 API 31+ auto-enter 的调试开关；正常构建必须为 false。 */
+    private val pipDebugForce = false
     /** 网络恢复/切网时若 App 在前台且未投屏，立即补传日志队列，不必等下次冷启动。 */
     private val telemetryNetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { requestTelemetryFlushIfIdle() }
@@ -213,19 +227,74 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        Log.i("CarWithinPip", "onNewIntent (reused instance, launchMode=singleTask)")
+    }
+
+    /** 启动宿主后首帧已就绪：把本任务带回到前台（宿主继续留在后台推流）。 */
+    private fun bringSelfToFront() {
+        val moved = runCatching {
+            getSystemService(ActivityManager::class.java)?.moveTaskToFront(taskId, 0)
+        }.isSuccess
+        Log.i("CarWithinPip", "bringSelfToFront moveTaskToFront=$moved")
+        if (moved) return
+        runCatching {
+            startActivity(Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }.onFailure { Log.w("CarWithinPip", "bringSelfToFront fallback failed", it) }
+    }
+
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         floatingPreview = isInPictureInPictureMode
+        Log.i("CarWithinPip", "onPictureInPictureModeChanged inPip=$isInPictureInPictureMode")
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (!autoPipEnabled || android.os.SystemClock.elapsedRealtime() < suppressAutoPiPUntil) return
-        val current = projection?.state?.value ?: return
-        if (!current.carLifeRunning || !current.pictureReady) return
+        requestAutoPiP("onUserLeaveHint")
+    }
+
+    /**
+     * 离开本页时自动进入画中画。
+     * 部分 ROM（如 EMUI 9）在切到桌面/手势返回时不会调用 onUserLeaveHint，因此 onPause 也做兜底；
+     * 两者共用同一套判断，并用时间戳保证同一次离开只请求一次。
+     */
+    private fun requestAutoPiP(source: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val live = projection?.state?.value
+        Log.i("CarWithinPip", "$source auto=$autoPipEnabled suppress=${suppressAutoPiPUntil - now} projection=${projection != null} carLife=${live?.carLifeRunning} pictureReady=${live?.pictureReady} pipFeature=${packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)} inPip=$isInPictureInPictureMode")
+        if (!autoPipEnabled) return
+        if (now < suppressAutoPiPUntil) {
+            Log.i("CarWithinPip", "skip: suppressed ${suppressAutoPiPUntil - now}ms")
+            return
+        }
+        if (now - lastAutoPiPRequestAt in 0 until 1500) {
+            Log.i("CarWithinPip", "skip: already requested ${now - lastAutoPiPRequestAt}ms ago")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 31 && autoEnterPipArmed) {
+            // Android 12+：系统按 autoEnterEnabled 自动平滑进入画中画，不再主动调用。
+            Log.i("CarWithinPip", "skip: API31+ auto-enter armed, system handles PiP")
+            return
+        }
+        val current = live ?: run {
+            Log.i("CarWithinPip", "skip: no projection state")
+            return
+        }
+        if (!current.carLifeRunning || !current.pictureReady) {
+            Log.i("CarWithinPip", "skip: carLife=${current.carLifeRunning} pictureReady=${current.pictureReady}")
+            return
+        }
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) || isInPictureInPictureMode) return
+        lastAutoPiPRequestAt = now
         runCatching { openFloatingWindow(current) }
-            .onFailure { projection?.record("自动画中画失败：${it.message ?: it}") }
+            .onFailure {
+                Log.w("CarWithinPip", "auto PiP failed", it)
+                projection?.record("自动画中画失败：${it.message ?: it}")
+            }
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -362,6 +431,9 @@ class MainActivity : ComponentActivity() {
         resumed = true
         // 已回到本页说明「启动车联宿主导致的离开」结束，之后切后台恢复正常自动画中画。
         suppressAutoPiPUntil = 0L
+        lastAutoPiPRequestAt = 0L
+        returnToCarWithinOnPicture = false
+        Log.i("CarWithinPip", "onResume")
         projection?.resumeAntBattery()
         requestTelemetryFlushIfIdle()
         unrestricted = isUnrestricted()
@@ -370,6 +442,12 @@ class MainActivity : ComponentActivity() {
         honorAdapterNeedsHost = LocalCarLifeHost.honorAdapterNeedsSeparateHost { name ->
             runCatching { packageManager.getPackageInfo(name, 0) }.isSuccess
         }
+        scheduleArmEnterPipFlag()
+    }
+
+    /** 延迟置位：刚退出画中画/恢复前台时窗口尚未稳定，立即启动空壳可能不会触发系统置位。 */
+    private fun scheduleArmEnterPipFlag(delayMs: Long = 400) {
+        runCatching { window?.decorView?.postDelayed({ if (resumed) armEnterPipFlag() }, delayMs) }
     }
 
     private fun startLocalCarLife(service: ProjectionService) {
@@ -384,6 +462,8 @@ class MainActivity : ComponentActivity() {
             // 用截止时间而不是 postDelayed：宿主启动后本页 onPause 会清空 barHandler 的回调，
             // 旧实现的 suppress 标志因此永远为 true，之后手动切后台再也无法自动进入画中画。
             suppressAutoPiPUntil = android.os.SystemClock.elapsedRealtime() + 4000
+            // 宿主启动后等 CarLife 首帧就绪，自动把 CarWithin 切回前台。
+            returnToCarWithinOnPicture = true
             host.launch(this, service::record)
         }
     }
@@ -443,7 +523,59 @@ class MainActivity : ComponentActivity() {
         runOnUiThread { if (resumed) flushTelemetryIfIdle() }
     }
 
+    /**
+     * 让系统把本 Activity 标记为 supportsEnterPipOnTaskSwitch（Android 9 允许在 onPause 进入画中画的前提）。
+     * 把本任务再 bringToFront 一次：任务已在前台，界面不变，但系统走 moveTaskToFrontLocked 时会把当前
+     * 顶层 Activity（就是本页）标记为该标志。EMUI 9 手势回桌面不回调 onUserLeaveHint、也不置这个标志，
+     * 不提前置位时 onPause 里 enterPictureInPictureMode 会被系统拒绝（返回 false）。
+     * 仅在投屏已出画面时执行，3 秒内最多一次。
+     */
+    private fun armEnterPipFlag() {
+        if (!autoPipEnabled) return
+        val live = projection?.state?.value ?: return
+        if (!pipDebugForce && (!live.carLifeRunning || !live.pictureReady)) return
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        if (isInPictureInPictureMode) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastPipArmAt < 3000) return
+        lastPipArmAt = now
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Android 12+：注册 setAutoEnterEnabled(true)，由系统负责离开时的平滑画中画过渡。
+            applyAutoEnterPipParams()
+            return
+        }
+        val moved = runCatching {
+            getSystemService(ActivityManager::class.java)?.moveTaskToFront(taskId, ActivityManager.MOVE_TASK_NO_USER_ACTION)
+        }.isSuccess
+        Log.i("CarWithinPip", "armEnterPipFlag via moveTaskToFront moved=$moved")
+    }
+
+    /** Android 12+（API 31）：设置 autoEnterEnabled，离开 App 时由系统自动进入画中画（手势过渡更平滑）。 */
+    @android.annotation.TargetApi(31)
+    private fun applyAutoEnterPipParams() {
+        if (Build.VERSION.SDK_INT < 31) return
+        val live = projection?.state?.value
+        val ready = live != null && live.carLifeRunning && live.pictureReady
+        val enabled = autoPipEnabled && (pipDebugForce || ready) &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) && !isInPictureInPictureMode
+        val builder = PictureInPictureParams.Builder()
+        if (live != null && live.width > 0 && live.height > 0) {
+            val ratio = (live.width.toFloat() / live.height.coerceAtLeast(1)).coerceIn(0.5f, 2.3f)
+            builder.setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
+        }
+        builder.setAutoEnterEnabled(enabled)
+        builder.setSeamlessResizeEnabled(enabled)
+        runCatching { setPictureInPictureParams(builder.build()) }
+            .onSuccess {
+                autoEnterPipArmed = enabled
+                Log.i("CarWithinPip", "applyAutoEnterPipParams enabled=$enabled")
+            }
+            .onFailure { Log.w("CarWithinPip", "applyAutoEnterPipParams failed", it) }
+    }
+
     override fun onPause() {
+        // 在 super.onPause() 前兜底：EMUI 9 等 ROM 切桌面时不一定回调 onUserLeaveHint。
+        requestAutoPiP("onPause")
         heldBarKeys.clear()
         barHandler.removeCallbacksAndMessages(null)
         pendingBar = null
@@ -502,6 +634,20 @@ class MainActivity : ComponentActivity() {
         var releaseError by remember { mutableStateOf<String?>(null) }
         val service = projection
         val state = service?.state?.collectAsState()?.value ?: ProjectionState()
+        // 观测宿主在后台时链路状态（切回 CarWithin 后宿主进入后台，看 carLifeRunning/pictureReady 是否保持）。
+        LaunchedEffect(state.carLifeRunning, state.pictureReady) {
+            Log.i("CarWithinHost", "state carLife=${state.carLifeRunning} pictureReady=${state.pictureReady} resumed=$resumed")
+        }
+        LaunchedEffect(state.carLifeRunning, state.pictureReady, resumed) {
+            if (resumed && state.carLifeRunning && state.pictureReady) scheduleArmEnterPipFlag()
+            if (!resumed && returnToCarWithinOnPicture && state.carLifeRunning && state.pictureReady) {
+                returnToCarWithinOnPicture = false
+                Log.i("CarWithinHost", "CarLife 首帧就绪，自动切回 CarWithin")
+                service?.record("CarLife 画面已出，自动切回 CarWithin（宿主保留在后台）")
+                bringSelfToFront()
+            }
+            if (!state.carLifeRunning) returnToCarWithinOnPicture = false
+        }
         val pageState = rememberSaveableStateHolder()
         LaunchedEffect(resumed, state.pictureReady, state.fullAmapPending) {
             if (resumed && state.pictureReady && state.fullAmapPending && service != null) {
@@ -823,6 +969,7 @@ class MainActivity : ComponentActivity() {
                                                     autoPip = enabled
                                                     autoPipEnabled = enabled
                                                     dashboardPrefs().edit().putBoolean("auto_pip", enabled).apply()
+                                                    applyAutoEnterPipParams()
                                                 })
                                             })
                                     }
@@ -1059,6 +1206,7 @@ class MainActivity : ComponentActivity() {
                                 autoPip = enabled
                                 autoPipEnabled = enabled
                                 dashboardPrefs().edit().putBoolean("auto_pip", enabled).apply()
+                                applyAutoEnterPipParams()
                             },
                             onOpenPiP = { openFloatingWindow(state) },
                             onOpenBatterySettings = ::openAppDetails,
@@ -1266,8 +1414,10 @@ class MainActivity : ComponentActivity() {
 
     private fun openFloatingWindow(state: ProjectionState) {
         val ratio = (state.width.toFloat() / state.height.coerceAtLeast(1)).coerceIn(0.5f, 2.3f)
-        enterPictureInPictureMode(PictureInPictureParams.Builder()
-            .setAspectRatio(Rational((ratio * 1000).toInt(), 1000)).build())
+        val params = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational((ratio * 1000).toInt(), 1000)).build()
+        val result = runCatching { enterPictureInPictureMode(params) }
+        Log.i("CarWithinPip", "enterPictureInPictureMode result=$result")
     }
 
     @Composable
@@ -1367,14 +1517,19 @@ class MainActivity : ComponentActivity() {
                     Text(profile.brand, color = DashboardPalette.secondaryText, fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Spacer(Modifier.width(6.dp))
-                    Text(
-                        profile.model,
-                        color = DashboardPalette.primaryText,
-                        fontSize = 28.sp,
+                    // 车型自动缩字（对齐 iOS 32pt·0.45：28sp 向下缩到 13sp），长车型名不再被截断成「HUSKY AD...」。
+                    // 注意：LocalTextStyle.current 的读取要放在 BasicText 调用之外（该重载非 @Composable 上下文）。
+                    val modelStyle = LocalTextStyle.current.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        color = DashboardPalette.primaryText,
+                    )
+                    BasicText(
+                        text = profile.model,
                         modifier = Modifier.weight(1f, fill = false),
+                        style = modelStyle,
+                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 28.sp, stepSize = 1.sp),
                     )
                     if (profile.year.isNotBlank()) {
                         Spacer(Modifier.width(6.dp))
@@ -1671,61 +1826,24 @@ class MainActivity : ComponentActivity() {
                     icon = Icons.Outlined.CheckCircle,
                     onClick = onOpenBatterySettings,
                 )
-                val selfMissing = !unrestricted
-                if (selfMissing || host != null) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(start = 29.dp, end = 2.dp, bottom = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        if (selfMissing) DashboardBatteryMissingRow("CarWithin 省电策略", onOpenBatterySettings)
-                        if (host != null && !hostUnrestricted) {
-                            DashboardBatteryMissingRow("${host.title} 省电策略") { openHostBatterySettings(host) }
-                        }
-                        if (host != null) {
-                            // Android 无统一 API 查询宿主「自启动 / 后台活动」，固定常驻提醒手动确认。
-                            Text(
-                                "请在宿主应用信息中允许「自启动 / 后台活动」（无法自动检测），投屏时不要划掉宿主 App。",
-                                color = DashboardPalette.secondaryText,
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp,
-                                modifier = Modifier.padding(top = 2.dp).clickable { openPackageDetails(host.packageName) },
-                            )
-                        }
-                    }
+                if (host != null) {
+                    // 当前宿主省电策略：与「后台保持（省电策略）」同款行样式，显示宿主名称。
+                    DashboardInfoRow(
+                        title = "${host.title} 省电策略",
+                        value = if (hostUnrestricted) "已允许" else "去设置",
+                        icon = Icons.Outlined.CheckCircle,
+                        onClick = { openHostBatterySettings(host) },
+                    )
+                    // Android 无统一 API 查询宿主「自启动 / 后台活动」，固定常驻提醒（不可点击）。
+                    Text(
+                        "请在宿主应用信息中允许「自启动/后台活动」，投屏时不要划掉${host.title}。",
+                        color = DashboardPalette.secondaryText,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        modifier = Modifier.padding(start = 29.dp, end = 2.dp, top = 2.dp, bottom = 4.dp),
+                    )
                 }
             }
-        }
-    }
-
-    @Composable
-    private fun DashboardBatteryMissingRow(title: String, onClick: () -> Unit) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp).clickable(onClick = onClick),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("⚠", color = DashboardPalette.statusOrange, fontSize = 12.sp)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                title,
-                color = DashboardPalette.statusOrange,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "未允许 · 去设置",
-                color = DashboardPalette.statusOrange,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = null,
-                tint = DashboardPalette.statusOrange,
-                modifier = Modifier.size(16.dp),
-            )
         }
     }
 
@@ -2839,8 +2957,11 @@ class MainActivity : ComponentActivity() {
     /** HyperOS freezes apps a few seconds after screen off unless their battery policy is unrestricted. */
     private fun isUnrestricted() = isUnrestricted(packageName)
 
-    private fun isUnrestricted(pkg: String) =
-        getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(pkg)
+    /** 查询不到状态（异常 / 返回 null）时按「去设置」处理。 */
+    private fun isUnrestricted(pkg: String): Boolean =
+        runCatching {
+            getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(pkg)
+        }.getOrNull() ?: false
 
     private fun openAppDetails() {
         // B1：电池优化白名单引导优先拉起系统「忽略电池优化」请求弹窗，失败再回退应用详情。

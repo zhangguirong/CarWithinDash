@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// 三阳 Yunmo JPEG 载荷自适应（仅 SYM_YUNMO_TCP，其他车型不受影响）。
+//
+// 依据仪表每帧回执 A0{0, 帧号} 统计 ACK 往返延迟（RTT）：
+// - 快降：ACK 超时 / 写超时直接降至少 2 档；高 RTT 持续 2s 或窗口满等待 ≥600ms 降 1 档；
+// - 慢升：低 RTT 连续稳定 60s（降级后稳定窗口逐次加倍，上限 240s）升 1 档，直到回到 L0；
+// - 重连继承当前档位（不清零、不回满档），仅清统计并进入 30s 观察冷却，避免重连即冲高再次超时。
+//
+// 与 Android SymYunmoAdaptiveLoad.kt 阈值和档位语义保持一致；时间统一为毫秒，时钟可注入以便确定性单测。
+import Foundation
+
+public final class SymYunmoAdaptiveLoad: @unchecked Sendable {
+    public static let maxLevel = 3
+    /// ACK 平均 RTT 超过该值视为拥塞，持续 highRttHoldMs 后降档。
+    public static let highRttMs = 1_200.0
+    public static let highRttHoldMs = 2_000.0
+    /// ACK 平均 RTT 低于该值且无超时才计入稳定窗口。
+    public static let lowRttMs = 500.0
+    public static let stableWindowMs = 60_000.0
+    public static let maxStableWindowMs = 240_000.0
+    public static let downgradeCooldownMs = 30_000.0
+    public static let upgradeCooldownMs = 10_000.0
+    /// 窗口满等待达到该时长视为轻度拥塞（正常 30fps 等 1 帧约 33ms，不触发）。
+    public static let windowWaitCongestionMs = 600.0
+
+    private static let qualities = [0.6, 0.52, 0.44, 0.38]
+    private static let frameRates = [30, 20, 15, 10]
+    private static let maxRttSamples = 8
+    private static let maxPending = 64
+
+    public static func qualityFor(_ level: Int) -> Double { qualities[clamped(level)] }
+    public static func fpsFor(_ level: Int) -> Int { frameRates[clamped(level)] }
+    private static func clamped(_ level: Int) -> Int { min(max(level, 0), maxLevel) }
+
+    private let lock = NSLock()
+    private let clockMs: () -> Double
+    private let onLevelChange: ((Int, Int) -> Void)?
+    private var level = 0
+    private var stableWindow = SymYunmoAdaptiveLoad.stableWindowMs
+    private var cooldownUntil = 0.0
+    private var highRttSince = -1.0
+    private var stableSince = -1.0
+    private var rttSamples: [Double] = []
+    private var pending: [(id: Int64, sentAt: Double)] = []
+
+    public init(clockMs: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime * 1000 },
+                onLevelChange: ((Int, Int) -> Void)? = nil) {
+        self.clockMs = clockMs
+        self.onLevelChange = onLevelChange
+    }
+
+    public func level() -> Int { lock.withLock { level } }
+    public func quality() -> Double { lock.withLock { Self.qualityFor(level) } }
+    public func fps() -> Int { lock.withLock { Self.fpsFor(level) } }
+    public func stableWindowMs() -> Double { lock.withLock { stableWindow } }
+    /// 无样本时返回 -1，不参与升降判定。
+    public func averageRttMs() -> Double {
+        lock.withLock { rttSamples.isEmpty ? -1 : rttSamples.reduce(0, +) / Double(rttSamples.count) }
+    }
+
+    /// B1 重连：继承档位，清空统计并进入观察冷却，避免重连后立刻冲回高载荷。
+    public func startSession(nowMs: Double? = nil) {
+        let now = nowMs ?? clockMs()
+        lock.withLock {
+            rttSamples.removeAll(keepingCapacity: true)
+            pending.removeAll(keepingCapacity: true)
+            highRttSince = -1
+            stableSince = -1
+            cooldownUntil = now + Self.downgradeCooldownMs
+        }
+    }
+
+    /// 每帧写出成功后登记发送时刻，供 ACK 到达时计算 RTT。
+    public func onFrameSent(id: Int64, nowMs: Double? = nil) {
+        let now = nowMs ?? clockMs()
+        lock.withLock {
+            pending.append((id, now))
+            while pending.count > Self.maxPending { pending.removeFirst() }
+        }
+    }
+
+    /// 收到 ACK 时结算该帧及之前所有未确认帧的 RTT（仪表可能批量回执）。
+    public func onAck(ackId: Int64, nowMs: Double? = nil) {
+        let now = nowMs ?? clockMs()
+        lock.withLock {
+            var remaining: [(id: Int64, sentAt: Double)] = []
+            var settled: [Double] = []
+            for item in pending {
+                if item.id <= ackId {
+                    let rtt = now - item.sentAt
+                    if rtt >= 0 { settled.append(rtt) }
+                } else {
+                    remaining.append(item)
+                }
+            }
+            pending = remaining
+            for rtt in settled {
+                rttSamples.append(rtt)
+                if rttSamples.count > Self.maxRttSamples { rttSamples.removeFirst() }
+            }
+        }
+    }
+
+    /// 拥塞信号：severe 为 ACK/写超时，直接降至少 L2；否则降 1 档。返回新档位。
+    @discardableResult
+    public func onCongestion(severe: Bool, nowMs: Double? = nil) -> Int {
+        let now = nowMs ?? clockMs()
+        return lock.withLock { applyCongestion(severe: severe, now: now) }
+    }
+
+    /// 窗口满实际等待耗时超过阈值时视为轻度拥塞。
+    @discardableResult
+    public func onWindowWait(waitedMs: Double, nowMs: Double? = nil) -> Int {
+        let now = nowMs ?? clockMs()
+        return waitedMs >= Self.windowWaitCongestionMs ? onCongestion(severe: false, nowMs: now) : level()
+    }
+
+    /// 每帧检查：高 RTT 持续触发降档；低 RTT 稳定满稳定窗口后升 1 档。
+    @discardableResult
+    public func tick(nowMs: Double? = nil) -> Int {
+        let now = nowMs ?? clockMs()
+        return lock.withLock {
+            let avg = rttSamples.isEmpty ? -1 : rttSamples.reduce(0, +) / Double(rttSamples.count)
+            if avg >= Self.highRttMs {
+                if highRttSince < 0 { highRttSince = now }
+                stableSince = -1
+                if now - highRttSince >= Self.highRttHoldMs {
+                    return applyCongestion(severe: false, now: now)
+                }
+                return level
+            }
+            highRttSince = -1
+            if avg >= 0 && avg <= Self.lowRttMs && now >= cooldownUntil {
+                if stableSince < 0 { stableSince = now }
+                if level > 0 && now - stableSince >= stableWindow {
+                    let from = level
+                    level -= 1
+                    stableSince = -1
+                    rttSamples.removeAll(keepingCapacity: true)
+                    cooldownUntil = now + Self.upgradeCooldownMs
+                    onLevelChange?(from, level)
+                }
+            } else {
+                stableSince = -1
+            }
+            return level
+        }
+    }
+
+    /// 调用方已持有 lock；与 onCongestion 共享降级逻辑，避免重复加锁。
+    private func applyCongestion(severe: Bool, now: Double) -> Int {
+        let target = severe ? min(max(level + 2, 2), Self.maxLevel) : min(level + 1, Self.maxLevel)
+        stableWindow = min(stableWindow * 2, Self.maxStableWindowMs)
+        cooldownUntil = now + Self.downgradeCooldownMs
+        highRttSince = -1
+        stableSince = -1
+        rttSamples.removeAll(keepingCapacity: true)
+        pending.removeAll(keepingCapacity: true)
+        if target != level {
+            let from = level
+            level = target
+            onLevelChange?(from, target)
+        }
+        return level
+    }
+}

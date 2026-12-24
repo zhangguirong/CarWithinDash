@@ -18,6 +18,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
+import com.example.carwithin.symyunmo.SymYunmoAdaptiveLoad
 import com.example.carwithin.symyunmo.SymYunmoPolicy
 import com.example.carwithin.symyunmo.SymYunmoPower
 import com.example.carwithin.vendor.carlife.CarLifeLink
@@ -335,6 +336,15 @@ class ProjectionService : Service() {
     /** B1：三阳 Yunmo 掉线后每 2s 重连一次，最多 3 次；稳定出流 60s 重置计数。 */
     private var symReconnectAttempts = 0
     private var symStreamStartMs = 0L
+    /** 三阳 Yunmo 载荷自适应：跨 B1 重连继承档位，档位变化时写诊断日志。 */
+    private val symAdaptive = SymYunmoAdaptiveLoad { from, to ->
+        val fromQuality = SymYunmoAdaptiveLoad.qualityFor(from)
+        val fromFps = SymYunmoAdaptiveLoad.fpsFor(from)
+        val toQuality = SymYunmoAdaptiveLoad.qualityFor(to)
+        val toFps = SymYunmoAdaptiveLoad.fpsFor(to)
+        val action = if (to > from) "回升" else "降载"
+        main.post { record("Yunmo 自适应$action：q$fromQuality@${fromFps}fps → q$toQuality@${toFps}fps") }
+    }
     private val symReconnectTask = Runnable {
         if (autoOutput && output == null && state.value.model.isSymYunmo) startOutput(false)
     }
@@ -1310,6 +1320,7 @@ class ProjectionService : Service() {
                             // B1：官方 NetworkingOperator 2s 检查重连、最多 3 次；只对三阳 Yunmo 生效。
                             if (symReconnectAttempts < SymYunmoPolicy.RECONNECT_MAX_ATTEMPTS) {
                                 symReconnectAttempts++
+                                symAdaptive.startSession()
                                 record("Yunmo 投屏中断，${SymYunmoPolicy.RECONNECT_DELAY_MS}ms 后第 $symReconnectAttempts/${SymYunmoPolicy.RECONNECT_MAX_ATTEMPTS} 次重连")
                                 main.removeCallbacks(symReconnectTask)
                                 main.postDelayed(symReconnectTask, SymYunmoPolicy.RECONNECT_DELAY_MS)
@@ -1329,6 +1340,7 @@ class ProjectionService : Service() {
                 }
             },
             imported = settings.imported,
+            symAdaptive = if (state.value.model.isSymYunmo) symAdaptive else null,
             onInput = { button, payload ->
                 if (!testPattern && payload.size <= 512) main.post {
                     if (output !== session || !state.value.pictureReady) return@post

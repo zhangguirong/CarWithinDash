@@ -9,6 +9,7 @@ import java.io.*;
 import java.net.*;
 import java.nio.*;
 import java.util.*;
+import com.example.carwithin.symyunmo.SymYunmoAdaptiveLoad;
 import com.example.carwithin.symyunmo.SymYunmoConnection;
 import com.example.carwithin.symyunmo.SymYunmoPolicy;
 import java.util.concurrent.locks.LockSupport;
@@ -64,19 +65,27 @@ public final class MirrorSession {
     private volatile TailingConnection tailing;
     private volatile YunmoConnection yunmo;
     private volatile SymYunmoConnection symYunmo;
+    private final SymYunmoAdaptiveLoad symAdaptive;
     private volatile ZxmotoConnection zxmoto;
     private volatile Kove450RRConnection kove450RR;
     private volatile ThinkerRideConnection thinkerRide;
     private volatile ShouquConnection shouqu;
 
     public MirrorSession(android.content.Context context,P2pController.Route route,File capture,boolean repeatKey,StreamProfile profile,FrameSource source,Listener listener) {
-        this(context, route, capture, repeatKey, profile, source, listener, null);
+        this(context, route, capture, repeatKey, profile, source, listener, null, null);
     }
 
     MirrorSession(android.content.Context context, P2pController.Route route, File capture, boolean repeatKey,
                   StreamProfile profile, FrameSource source, Listener listener, ThinkerRideBle thinkerRideBle) {
+        this(context, route, capture, repeatKey, profile, source, listener, thinkerRideBle, null);
+    }
+
+    MirrorSession(android.content.Context context, P2pController.Route route, File capture, boolean repeatKey,
+                  StreamProfile profile, FrameSource source, Listener listener, ThinkerRideBle thinkerRideBle,
+                  SymYunmoAdaptiveLoad symAdaptive) {
         this.context=context.getApplicationContext();this.route=route;this.capture=capture;this.repeatKey=repeatKey;this.profile=profile;this.listener=listener;
         this.thinkerRideBle = thinkerRideBle;
+        this.symAdaptive = symAdaptive;
         this.source=source!=null?source:(canvas,paint,frame)->{
             canvas.save();canvas.scale(canvas.getWidth()/848f,canvas.getHeight()/480f);TestPattern.draw(canvas,paint,frame,profile.fps());canvas.restore();return true;
         };
@@ -782,8 +791,9 @@ public final class MirrorSession {
         String reason = null;
         // 三阳 26 款走独立 symyunmo 模块：1600×704 超采样渲染，按仪表上报的 800×352 缩回发送。
         // 握手时序、发送窗口、退出语义全部由 SymYunmoPolicy / SymYunmoConnection 控制。
+        // 载荷自适应仅在此路径生效：按仪表 ACK RTT 动态升降 JPEG 质量与发送帧率。
         int sendWidth = SymYunmoPolicy.SEND_WIDTH, sendHeight = SymYunmoPolicy.SEND_HEIGHT;
-        try (SymYunmoConnection connection = new SymYunmoConnection()) {
+        try (SymYunmoConnection connection = new SymYunmoConnection(symAdaptive)) {
             symYunmo = connection;
             if (stopped) return;
             listener.stats("正在协商 Yunmo 仪表…");
@@ -803,12 +813,14 @@ public final class MirrorSession {
                 }
                 if (source.draw(canvas,paint,count)) {
                     jpeg.reset();
-                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, profile.jpegQuality(), jpeg)) throw new IOException("JPEG 编码失败");
+                    int quality = symAdaptive != null ? symAdaptive.quality() : profile.jpegQuality();
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, jpeg)) throw new IOException("JPEG 编码失败");
                     connection.send(jpeg.toByteArray());
                     source.submitted();
                     if (++count == 1) listener.stats("Yunmo 仪表已开始发送 JPEG");
                 }
-                next = FramePacing.nextDeadline(SystemClock.elapsedRealtime(), next, profile.fps());
+                int fpsLimit = symAdaptive != null ? Math.min(profile.fps(), symAdaptive.fps()) : profile.fps();
+                next = FramePacing.nextDeadline(SystemClock.elapsedRealtime(), next, fpsLimit);
             }
         } catch (Exception failure) {
             if (!stopped) {

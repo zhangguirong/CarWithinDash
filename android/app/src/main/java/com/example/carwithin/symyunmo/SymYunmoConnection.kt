@@ -17,7 +17,9 @@ import java.net.SocketTimeoutException
  * 与通用 `YunmoConnection`（凯越 625X / 摩托莫里尼 X-Cape 1200）完全分离：本类可以被单独演进，
  * 改动三阳握手时序/发送窗口/退出语义不会触及通用 Yunmo 路径。P0 行为与迁移前一致。
  */
-class SymYunmoConnection : AutoCloseable {
+class SymYunmoConnection(
+    private val adaptive: SymYunmoAdaptiveLoad? = null,
+) : AutoCloseable {
     private val socket = Socket()
     private val state = Object()
     private var input: DataInputStream? = null
@@ -79,9 +81,11 @@ class SymYunmoConnection : AutoCloseable {
         fun ready(): Boolean
     }
 
+    /** 返回实际等待毫秒数，供自适应判定窗口满等待是否异常。 */
     @Throws(Exception::class)
-    private fun await(condition: Condition, timeout: Long) {
-        val deadline = SystemClock.elapsedRealtime() + timeout
+    private fun await(condition: Condition, timeout: Long): Long {
+        val started = SystemClock.elapsedRealtime()
+        val deadline = started + timeout
         while (!condition.ready() && !closed && failure == null) {
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= 0) break
@@ -90,14 +94,19 @@ class SymYunmoConnection : AutoCloseable {
         val error = failure
         if (error != null) throw error
         if (closed) throw EOFException("会话已关闭")
+        return SystemClock.elapsedRealtime() - started
     }
 
     @Throws(Exception::class)
     fun send(jpeg: ByteArray) {
         val id: Long
         synchronized(state) {
-            await({ sent - acknowledged < SymYunmoPolicy.WINDOW }, SymYunmoPolicy.ACK_WAIT_MS)
-            if (sent - acknowledged >= SymYunmoPolicy.WINDOW) throw SocketTimeoutException("仪表未确认 JPEG")
+            val waited = await({ sent - acknowledged < SymYunmoPolicy.WINDOW }, SymYunmoPolicy.ACK_WAIT_MS)
+            if (sent - acknowledged >= SymYunmoPolicy.WINDOW) {
+                adaptive?.onCongestion(true)
+                throw SocketTimeoutException("仪表未确认 JPEG")
+            }
+            adaptive?.onWindowWait(waited)
             if (sent == SymYunmoProtocol.MAX_FRAME_ID) throw IOException("帧序号已用尽")
             id = ++sent
         }
@@ -113,6 +122,8 @@ class SymYunmoConnection : AutoCloseable {
         } finally {
             synchronized(state) { writeStartedElapsed = 0L }
         }
+        adaptive?.onFrameSent(id)
+        adaptive?.tick()
     }
 
     /** B1：写阻塞超过 8s 判死链，关闭 socket 唤醒阻塞写，由上层 2s 后重连。 */
@@ -128,6 +139,7 @@ class SymYunmoConnection : AutoCloseable {
                 val started = writeStartedElapsed
                 if (started != 0L && SystemClock.elapsedRealtime() - started > SymYunmoPolicy.WRITE_TIMEOUT_MS) {
                     if (failure == null) failure = SocketTimeoutException("仪表写入超时")
+                    adaptive?.onCongestion(true)
                     abort = true
                 }
             }
@@ -174,7 +186,10 @@ class SymYunmoConnection : AutoCloseable {
                                     for (j in 0 until 4) {
                                         id = id or ((frame.data[j + 1].toLong() and 255L) shl (j * 8))
                                     }
-                                    if (id <= sent && id > acknowledged) acknowledged = id
+                                    if (id <= sent && id > acknowledged) {
+                                        acknowledged = id
+                                        adaptive?.onAck(id)
+                                    }
                                 }
                             }
                         }
