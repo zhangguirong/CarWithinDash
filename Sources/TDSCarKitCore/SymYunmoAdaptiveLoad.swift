@@ -35,7 +35,8 @@ public final class SymYunmoAdaptiveLoad: @unchecked Sendable {
     private let lock = NSLock()
     private let clockMs: () -> Double
     private let onLevelChange: ((Int, Int) -> Void)?
-    private var level = 0
+    // Swift 不允许属性与方法同名（level()），内部状态命名为 currentLevel。
+    private var currentLevel = 0
     private var stableWindow = SymYunmoAdaptiveLoad.stableWindowMs
     private var cooldownUntil = 0.0
     private var highRttSince = -1.0
@@ -49,9 +50,9 @@ public final class SymYunmoAdaptiveLoad: @unchecked Sendable {
         self.onLevelChange = onLevelChange
     }
 
-    public func level() -> Int { lock.withLock { level } }
-    public func quality() -> Double { lock.withLock { Self.qualityFor(level) } }
-    public func fps() -> Int { lock.withLock { Self.fpsFor(level) } }
+    public func level() -> Int { lock.withLock { currentLevel } }
+    public func quality() -> Double { lock.withLock { Self.qualityFor(currentLevel) } }
+    public func fps() -> Int { lock.withLock { Self.fpsFor(currentLevel) } }
     public func stableWindowMs() -> Double { lock.withLock { stableWindow } }
     /// 无样本时返回 -1，不参与升降判定。
     public func averageRttMs() -> Double {
@@ -127,40 +128,40 @@ public final class SymYunmoAdaptiveLoad: @unchecked Sendable {
                 if now - highRttSince >= Self.highRttHoldMs {
                     return applyCongestion(severe: false, now: now)
                 }
-                return level
+                return currentLevel
             }
             highRttSince = -1
             if avg >= 0 && avg <= Self.lowRttMs && now >= cooldownUntil {
                 if stableSince < 0 { stableSince = now }
-                if level > 0 && now - stableSince >= stableWindow {
-                    let from = level
-                    level -= 1
+                if currentLevel > 0 && now - stableSince >= stableWindow {
+                    let from = currentLevel
+                    currentLevel -= 1
                     stableSince = -1
                     rttSamples.removeAll(keepingCapacity: true)
                     cooldownUntil = now + Self.upgradeCooldownMs
-                    onLevelChange?(from, level)
+                    onLevelChange?(from, currentLevel)
                 }
             } else {
                 stableSince = -1
             }
-            return level
+            return currentLevel
         }
     }
 
     /// 调用方已持有 lock；与 onCongestion 共享降级逻辑，避免重复加锁。
     private func applyCongestion(severe: Bool, now: Double) -> Int {
-        let target = severe ? min(max(level + 2, 2), Self.maxLevel) : min(level + 1, Self.maxLevel)
+        let target = severe ? min(max(currentLevel + 2, 2), Self.maxLevel) : min(currentLevel + 1, Self.maxLevel)
         stableWindow = min(stableWindow * 2, Self.maxStableWindowMs)
         cooldownUntil = now + Self.downgradeCooldownMs
         highRttSince = -1
         stableSince = -1
         rttSamples.removeAll(keepingCapacity: true)
         pending.removeAll(keepingCapacity: true)
-        if target != level {
-            let from = level
-            level = target
+        if target != currentLevel {
+            let from = currentLevel
+            currentLevel = target
             onLevelChange?(from, target)
         }
-        return level
+        return currentLevel
     }
 }
