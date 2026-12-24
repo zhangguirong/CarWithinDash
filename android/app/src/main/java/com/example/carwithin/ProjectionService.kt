@@ -18,6 +18,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
+import com.example.carwithin.symeasyconn.SymEasyConnDecodeAdaptive
 import com.example.carwithin.symyunmo.SymYunmoAdaptiveLoad
 import com.example.carwithin.symyunmo.SymYunmoPolicy
 import com.example.carwithin.symyunmo.SymYunmoPower
@@ -344,6 +345,13 @@ class ProjectionService : Service() {
         val toFps = SymYunmoAdaptiveLoad.fpsFor(to)
         val action = if (to > from) "回升" else "降载"
         main.post { record("Yunmo 自适应$action：q$fromQuality@${fromFps}fps → q$toQuality@${toFps}fps") }
+    }
+    /** 三阳 EasyConn 独立解码自适应（Husky 150 / 23款 ADV 300 / 九妹），其他 EasyConn 车型不受影响。 */
+    private val symEasyConnAdaptive = SymEasyConnDecodeAdaptive { from, to ->
+        val fromFps = SymEasyConnDecodeAdaptive.targetFpsFor(from)
+        val toFps = SymEasyConnDecodeAdaptive.targetFpsFor(to)
+        val action = if (to > from) "回升" else "降载"
+        main.post { record("三阳 EasyConn 解码自适应$action：${fromFps}fps → ${toFps}fps") }
     }
     private val symReconnectTask = Runnable {
         if (autoOutput && output == null && state.value.model.isSymYunmo) startOutput(false)
@@ -1036,6 +1044,9 @@ class ProjectionService : Service() {
         } else if (state.value.model.isSymYunmo) {
             // 三阳 Yunmo：JPEG 通道 FramePacing 上限 30，画布请求与发送保持一致。
             state.value.fps.coerceAtMost(30)
+        } else if (state.value.model.isSymHusky) {
+            // 三阳 EasyConn：重连时按自适应档位限制宿主画布帧率（最低 30fps），与解码抽帧双端降载。
+            state.value.fps.coerceAtMost(symEasyConnAdaptive.targetFps())
         } else state.value.fps
         val remembered = canvasKey(host)?.let { cachedInstrumentSize(settings.getString(it,null)) }
         val size = target ?: browserSize ?: remembered ?: (preferredWidth to preferredHeight)
@@ -1047,6 +1058,9 @@ class ProjectionService : Service() {
             else 848 to 480 else null
         val session = CarLifeSession(effectiveFps, size.first, size.second, audio, host, retryStarterRestart, recoverySize)
         source = session
+        // 新 CarLife 会话（含重连）继承自适应档位并重置本次会话的解码恢复计数；
+        // 同一会话内的解码器重建不重置，避免恢复次数被绕过。
+        if (state.value.model.isSymHusky) symEasyConnAdaptive.startSession()
         previous?.close()
         session.attach(previewSurface)
         val hostLabel = host?.title ?: "车联组件"
@@ -1786,6 +1800,7 @@ class ProjectionService : Service() {
         private var sps: ByteArray? = null
         private var pps: ByteArray? = null
         @Volatile private var initialized = false
+        @Volatile private var canvasFps = 0
         private var received = 0L
         private var lastReceived = 0L
         private var lastRendered = 0L
@@ -1812,6 +1827,7 @@ class ProjectionService : Service() {
             initialized = true
             this.width = width
             this.height = height
+            this.canvasFps = fps
             dispatch { mutableState.update { it.copy(width = width, height = height) } }
             onState("CarLife 已协商 " + width + "×" + height + " · " + fps + " FPS，等待画面")
         }
@@ -1876,9 +1892,27 @@ class ProjectionService : Service() {
             val failed = instrumentDecoder
             dispatch {
                 if (failed !== instrumentDecoder) return@dispatch
-                stopOutput("仪表转码失败 · " + message)
-                record(message)
+                // 三阳 EasyConn 独立恢复：解码超时/异常先原地重建并降档，最多 3 次，不直接断整条投屏。
+                if (state.value.model.isSymHusky && symEasyConnAdaptive.canRecover()) {
+                    symEasyConnAdaptive.onDecodeFailure()
+                    val attempt = symEasyConnAdaptive.recoveryAttempts()
+                    record("三阳 EasyConn 解码异常，${SymEasyConnDecodeAdaptive.RECOVERY_COOLDOWN_MS}ms 后重建解码器（第 $attempt/${SymEasyConnDecodeAdaptive.RECOVERY_MAX_ATTEMPTS} 次）：$message")
+                    main.postDelayed({
+                        if (source === this && state.value.model.isSymHusky && instrumentDecoder === failed) {
+                            instrumentDecoder?.release()
+                            instrumentDecoder = null
+                            enableInstrument(true)
+                        }
+                    }, SymEasyConnDecodeAdaptive.RECOVERY_COOLDOWN_MS)
+                } else {
+                    stopOutput("仪表转码失败 · " + message)
+                    record(message)
+                }
             }
+        }
+
+        override fun onInputWait(waitedMs: Long) {
+            if (state.value.model.isSymHusky) symEasyConnAdaptive.onInputWait(waitedMs)
         }
 
         override fun onBitmap(bitmap: Bitmap) = preview.update(bitmap)
@@ -1916,6 +1950,11 @@ class ProjectionService : Service() {
                 val picture = pps ?: return
                 frame = Avc.join(Avc.join(serial, picture), bytes)
                 instrumentWaitingForKey = false
+            }
+            if (state.value.model.isSymHusky) {
+                val sourceFps = canvasFps.takeIf { it > 0 } ?: 60
+                if (!symEasyConnAdaptive.shouldFeed(key, sourceFps)) return
+                symEasyConnAdaptive.noteStable()
             }
             decoder.feed(frame, 0, frame.size, lastPts, width, height)
         }

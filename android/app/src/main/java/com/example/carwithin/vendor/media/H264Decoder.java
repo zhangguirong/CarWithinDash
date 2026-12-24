@@ -27,6 +27,9 @@ public final class H264Decoder {
         void onBitmap(Bitmap bitmap);
 
         void onDecoderError(String message);
+
+        /** 输入缓冲实际等待毫秒数，供上层做解码载荷自适应（三阳 EasyConn 独立策略）。 */
+        default void onInputWait(long waitedMs) {}
     }
 
     private static final int COLOR_FormatYUV420Flexible = 0x7F420888;
@@ -188,11 +191,15 @@ public final class H264Decoder {
     // ------------------------------------------------------------ 解码
 
     private void queue(byte[] data, int off, int len, long ptsUs) {
-        int index = codec.dequeueInputBuffer(8000);
+        long started = android.os.SystemClock.elapsedRealtime();
+        // 旧实现 8s + 40s = 48s 才判死链；缩短到 2s + 2s，让上层能快速重建而非长时间卡死。
+        int index = codec.dequeueInputBuffer(2000);
         if (index < 0) {
             drain();
-            index = codec.dequeueInputBuffer(40000);
+            index = codec.dequeueInputBuffer(2000);
         }
+        long waited = android.os.SystemClock.elapsedRealtime() - started;
+        listener.onInputWait(waited);
         if (index < 0) {
             throw new IllegalStateException("解码器输入缓冲区超时");
         }
