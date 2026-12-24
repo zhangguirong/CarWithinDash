@@ -4,7 +4,9 @@
 // Adapted from MOTO-HUB YunmoTransport.kt (16b14b8); Copyright (C) 2026 Vincenzo Buonomano and contributors.
 import Darwin
 import Foundation
+#if SWIFT_PACKAGE
 import TDSCarKitCore
+#endif
 
 final class SymYunmoConnection: @unchecked Sendable {
     private static let checkQueue = DispatchQueue(label: "CarWithin.SymYunmo.wifiCheck", qos: .utility)

@@ -1,7 +1,9 @@
 import CoreImage
 import Foundation
 import ImageIO
+#if SWIFT_PACKAGE
 import TDSCarKitCore
+#endif
 import VideoToolbox
 
 final class MotorcycleOutput {
@@ -118,12 +120,12 @@ final class MotorcycleOutput {
                 allowsUnconfirmedMode: profile.yunmoAllowsUnconfirmedMode, log: onLog) : nil
             self.symConnection = nil
             // 三阳 Yunmo 载荷自适应跨 B1 重连继承档位；档位变化时写诊断日志。
-            self.symAdaptive = SymYunmoAdaptiveLoad { from, to in
+            self.symAdaptive = SymYunmoAdaptiveLoad(onLevelChange: { from, to in
                 let fromQuality = Int(SymYunmoAdaptiveLoad.qualityFor(from) * 100)
                 let toQuality = Int(SymYunmoAdaptiveLoad.qualityFor(to) * 100)
                 let action = to > from ? "回升" : "降载"
                 onLog("Yunmo 自适应\(action)：q\(fromQuality)@\(SymYunmoAdaptiveLoad.fpsFor(from))fps → q\(toQuality)@\(SymYunmoAdaptiveLoad.fpsFor(to))fps")
-            }
+            })
             self.thinker = profile.transport == .thinkerRide ? ThinkerRideConnection(profile: profile, log: onLog) : nil
             self.shouqu = profile.transport == .shouqu ? ShouquConnection(local: localAddress, target: targetAddress, videoSize: profile.shouquVideoSize, jpeg5: profile == .shouqu5JPEG, pushVideo: profile == .shouqu62, log: onLog) : nil
             self.onState = onState
