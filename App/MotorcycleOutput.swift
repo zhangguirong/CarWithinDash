@@ -91,7 +91,8 @@ final class MotorcycleOutput {
         private var fittedBufferPool: CVPixelBufferPool?
         private var fittedBufferSize = (0, 0)
         private var lastKeyframe = -Double.infinity
-        private var lastCodecFailure = -Double.infinity
+        private var pullWatchdog = PullStallWatchdog()
+        private var codecCooldown = CodecCooldownRecovery()
         private var status = ""
         // Protected by lock; only the KOVE path attaches this revision to encoded frames.
         private var pictureRevision: UInt64 = 0
@@ -218,7 +219,10 @@ final class MotorcycleOutput {
                 try kove450RR?.checkHealth(suspendInput: { setKoveInputPaused(true) },
                     resumeInput: { setKoveInputPaused(false) }, requestKeyframe: requestKeyframe,
                     state: { report($0) })
-                let ready = queue.sync { latest != nil }
+                let ready = queue.sync { () -> Bool in
+                    refreshStalledInput(at: ProcessInfo.processInfo.systemUptime)
+                    return latest != nil
+                }
                 if !ready {
                     if let kove450RR, !kove450RR.waitingForRecoveryPicture { report(CWL("仪表已连接，等待有效 CarPlay 关键帧…")) }
                     Thread.sleep(forTimeInterval: 0.05); continue
@@ -255,10 +259,13 @@ final class MotorcycleOutput {
                 var revision: UInt64?
                 let result = queue.sync { () -> H264EncodedFrame? in
                     guard active, let image = latest else { return nil }
+                    let now = ProcessInfo.processInfo.systemUptime
                     if kove450RR != nil { revision = lock.withLock { pictureRevision } }
-                    return autoreleasepool {
-                        encode(image, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: first || kove450RR?.needsOpeningPicture == true)
+                    let frame = autoreleasepool {
+                        encode(image, at: now, forceKeyframe: first || kove450RR?.needsOpeningPicture == true)
                     }
+                    pullWatchdog.recordEncodeOutcome(succeeded: frame != nil, at: now)
+                    return frame
                 }
                 guard let result else {
                     if let kove450RR {
@@ -273,7 +280,10 @@ final class MotorcycleOutput {
                         Thread.sleep(forTimeInterval: 0.05)
                         recovered = queue.sync {
                             guard let image = latest else { return nil }
-                            return autoreleasepool { encode(image, at: ProcessInfo.processInfo.systemUptime, forceKeyframe: true) }
+                            let now = ProcessInfo.processInfo.systemUptime
+                            let frame = autoreleasepool { encode(image, at: now, forceKeyframe: true) }
+                            pullWatchdog.recordEncodeOutcome(succeeded: frame != nil, at: now)
+                            return frame
                         }
                     }
                     guard let recovered else { throw TailingError.timeout("等待 H.264 编码画面") }
@@ -419,8 +429,9 @@ final class MotorcycleOutput {
                         if kove450RR != nil { requestKeyframe() }
                         return
                     }
-                    guard ProcessInfo.processInfo.systemUptime - lastCodecFailure >= 0.5 else {
-                        requestKeyframe()
+                    let now = ProcessInfo.processInfo.systemUptime
+                    guard codecCooldown.canRebuild(at: now) else {
+                        requestKeyframeAfterCooldown(at: now)
                         return
                     }
                     decoder?.invalidate()
@@ -433,6 +444,7 @@ final class MotorcycleOutput {
                             self.lock.withLock { self.decodeError = error }
                         })
                     waitingForIDR = false
+                    codecCooldown.markRecovered()
                 }
                 guard let decoder, !picture.isEmpty else { return }
                 lock.withLock { decoded = nil; decodeError = nil }
@@ -444,8 +456,10 @@ final class MotorcycleOutput {
                     return (decoded, decodeError)
                 }
                 if let error { throw error }
-                if let image { latest = image }
-                else if kove450RR != nil, picture.contains(where: { (1...5).contains($0[0] & 31) }) {
+                if let image {
+                    latest = image
+                    pullWatchdog.recordDecodedFrame(at: ProcessInfo.processInfo.systemUptime)
+                } else if kove450RR != nil, picture.contains(where: { (1...5).contains($0[0] & 31) }) {
                     // The decoder completed a picture AU without producing an image.
                     // Parameter-only or metadata-only units may legitimately do that.
                     throw ConfigurationError(CWL("解码器未输出当前画面"))
@@ -457,7 +471,7 @@ final class MotorcycleOutput {
                 waitingForIDR = true
                 discardKovePicture()
                 logCodecFailure("解码", error)
-                requestKeyframe()
+                requestKeyframeAfterCooldown()
             }
         }
 
@@ -501,7 +515,7 @@ final class MotorcycleOutput {
         private func encodeFrame(_ image: CVPixelBuffer, at now: Double, forceKeyframe: Bool) -> H264EncodedFrame? {
             do {
                 if encoder == nil {
-                    guard now - lastCodecFailure >= 0.5 else { return nil }
+                    guard codecCooldown.canRebuild(at: now) else { return nil }
                     encoder = try H264Encoder(width: encodeWidth, height: encodeHeight,
                                               fps: profile == .kove650 ? 25 : profile.fps,
                                               bitrate: shouquSQBitrate ?? (kove450RR != nil ? Kove450RRProtocol.encoderBitrate : profile.width * profile.height * 3),
@@ -532,6 +546,7 @@ final class MotorcycleOutput {
                 lastKeyframe = -.infinity
                 lock.withLock { encoded = nil }
                 logCodecFailure("编码", error)
+                if waitingForIDR { requestKeyframeAfterCooldown() }
                 return nil
             }
         }
@@ -573,10 +588,55 @@ final class MotorcycleOutput {
             return buffer
         }
 
+        /// 输入解码帧长时间不更新（锁屏 -12903、CarPlay 停流）时请求刷新视频源；
+        /// 与 PR #393 的 KeyframeRequestSchedule/CodecCooldownRecovery 配合，避免只重发旧帧。
+        /// 调用方必须位于 Session 的串行 queue 上。
+        private func refreshStalledInput(at now: TimeInterval) {
+            let evaluation = pullWatchdog.evaluatePull(
+                at: now,
+                waitingForIDR: waitingForIDR,
+                canRebuildCodec: codecCooldown.canRebuild(at: now)
+            )
+            if evaluation.rebuildEncoder {
+                encoder?.invalidate()
+                encoder = nil
+                lock.withLock { encoded = nil }
+                lastKeyframe = -.infinity
+                onLog("\(profile.title) 连续未编码出画面，重建编码器")
+            }
+            guard evaluation.requestKeyframe else { return }
+            lastKeyframe = -.infinity
+            requestKeyframe()
+            onLog("\(profile.title) 输入画面停滞，已请求刷新视频源")
+        }
+
+        private func requestKeyframeAfterCooldown(at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+            handleCooldownKeyframeAction(codecCooldown.keyframeAction(at: now))
+        }
+
+        private func handleCooldownKeyframeAction(_ action: CodecCooldownRecovery.KeyframeAction) {
+            switch action {
+            case .requestNow:
+                lastKeyframe = -.infinity
+                requestKeyframe()
+            case .coalesced:
+                break
+            case let .scheduleAfter(delay: delay, token: token):
+                queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, self.lock.withLock({ !self.cancelled && self.acceptingFrames }) else { return }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    let stillNeeded = self.waitingForIDR
+                    if let next = self.codecCooldown.fireScheduledKeyframe(token: token, at: now, stillNeeded: stillNeeded) {
+                        self.handleCooldownKeyframeAction(next)
+                    }
+                }
+            }
+        }
+
         private func logCodecFailure(_ stage: String, _ error: Error) {
-            let now = ProcessInfo.processInfo.systemUptime
-            if now - lastCodecFailure > 4 { onLog("\(profile.title)\(stage)恢复：\(error.localizedDescription)") }
-            lastCodecFailure = now
+            if codecCooldown.recordFailure(at: ProcessInfo.processInfo.systemUptime) {
+                onLog("\(profile.title)\(stage)恢复：\(error.localizedDescription)")
+            }
         }
 
         private func report(_ message: String, revision: UInt64? = nil) {

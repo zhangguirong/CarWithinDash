@@ -200,8 +200,11 @@ class MainActivity : ComponentActivity() {
     private val navigationPreferences by lazy { getSharedPreferences("android_navigation", MODE_PRIVATE) }
     private var fullAmapEnabled by mutableStateOf(false)
     private var unrestricted by mutableStateOf(true)
+    /** onResume 递增，触发首页「后台保持」下宿主/自身省电策略状态重新查询。 */
+    private var batteryRefresh by mutableStateOf(0)
     private var autoPipEnabled = true
-    private var suppressAutoPiP = false
+    /** 启动车联宿主会立刻把本页切到后台：仅抑制那次离开触发的自动画中画（用时间戳，不能依赖会被 onPause 清掉的 Handler 回调）。 */
+    private var suppressAutoPiPUntil = 0L
     /** 网络恢复/切网时若 App 在前台且未投屏，立即补传日志队列，不必等下次冷启动。 */
     private val telemetryNetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { requestTelemetryFlushIfIdle() }
@@ -217,18 +220,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (!autoPipEnabled || suppressAutoPiP) return
+        if (!autoPipEnabled || android.os.SystemClock.elapsedRealtime() < suppressAutoPiPUntil) return
         val current = projection?.state?.value ?: return
         if (!current.carLifeRunning || !current.pictureReady) return
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) || isInPictureInPictureMode) return
         runCatching { openFloatingWindow(current) }
+            .onFailure { projection?.record("自动画中画失败：${it.message ?: it}") }
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             projection = (binder as ProjectionService.LocalBinder).service
             if (resumed) projection?.resumeAntBattery()
             requestTelemetryFlushIfIdle()
-            runCarLifeShortcut()
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -352,35 +355,20 @@ class MainActivity : ComponentActivity() {
         preferredHost = LocalCarLifeHost.entries.firstOrNull { it.name == savedHost }
         bound = bindService(Intent(this, ProjectionService::class.java), connection, Context.BIND_AUTO_CREATE)
         setContent { CarWithinTheme { Interface() } }
-        CarLifeShortcut.publish(this)
     }
 
     override fun onResume() {
         super.onResume()
         resumed = true
+        // 已回到本页说明「启动车联宿主导致的离开」结束，之后切后台恢复正常自动画中画。
+        suppressAutoPiPUntil = 0L
         projection?.resumeAntBattery()
         requestTelemetryFlushIfIdle()
         unrestricted = isUnrestricted()
+        batteryRefresh++
         installedHosts = LocalCarLifeHost.installed(this)
         honorAdapterNeedsHost = LocalCarLifeHost.honorAdapterNeedsSeparateHost { name ->
             runCatching { packageManager.getPackageInfo(name, 0) }.isSuccess
-        }
-        runCarLifeShortcut()
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        runCarLifeShortcut()
-    }
-
-    private fun runCarLifeShortcut() {
-        val service = projection ?: return
-        if (!resumed) return
-        when (CarLifeShortcut.consume(intent)) {
-            CarLifeShortcut.START -> startLocalCarLife(service)
-            CarLifeShortcut.STOP -> service.stopCarLife()
-            null -> Unit
         }
     }
 
@@ -393,16 +381,10 @@ class MainActivity : ComponentActivity() {
         if (host == null) service.record("请手动打开系统车联组件或独立百度 CarLife+")
         else {
             // 启动车联组件会把本 App 切到后台，这次离开不应自动进入画中画悬浮窗。
-            suppressAutoPiP = true
+            // 用截止时间而不是 postDelayed：宿主启动后本页 onPause 会清空 barHandler 的回调，
+            // 旧实现的 suppress 标志因此永远为 true，之后手动切后台再也无法自动进入画中画。
+            suppressAutoPiPUntil = android.os.SystemClock.elapsedRealtime() + 4000
             host.launch(this, service::record)
-            barHandler.postDelayed({ suppressAutoPiP = false }, 4000)
-        }
-    }
-
-    private fun pinProjectionShortcuts() {
-        if (!CarLifeShortcut.pin(this)) {
-            android.widget.Toast.makeText(this, "当前桌面不支持固定快捷方式，可长按应用图标使用",
-                android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -843,8 +825,6 @@ class MainActivity : ComponentActivity() {
                                                     dashboardPrefs().edit().putBoolean("auto_pip", enabled).apply()
                                                 })
                                             })
-                                        Rule()
-                                        Setting(Icons.Outlined.Build, Blue, "桌面快捷指令", "启动投屏 / 停止投屏") { pinProjectionShortcuts() }
                                     }
                                     Group("画面与声音") {
                                         if (service != null && state.model.isInstrument) {
@@ -1082,7 +1062,6 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenPiP = { openFloatingWindow(state) },
                             onOpenBatterySettings = ::openAppDetails,
-                            onPinShortcuts = ::pinProjectionShortcuts,
                         )
                     } else {
                         DashboardWifi(service, state)
@@ -1626,7 +1605,6 @@ class MainActivity : ComponentActivity() {
         onToggleAutoPip: (Boolean) -> Unit,
         onOpenPiP: () -> Unit,
         onOpenBatterySettings: () -> Unit,
-        onPinShortcuts: () -> Unit,
     ) {
         val profile = resolveDashboardVehicle(vehicleProfile, state)
         Column(
@@ -1644,7 +1622,7 @@ class MainActivity : ComponentActivity() {
             DashboardBrowserCard(service, state)
             DashboardInstrumentCard(state, showOutput)
             DashboardDisplaySettingsCard(state, profile, showOutput) { editVehicle() }
-            DashboardAutomationCard(state, service, autoPip, onToggleAutoPip, onOpenPiP, onOpenBatterySettings, onPinShortcuts)
+            DashboardAutomationCard(state, service, autoPip, onToggleAutoPip, onOpenPiP, onOpenBatterySettings)
         }
     }
 
@@ -1656,8 +1634,11 @@ class MainActivity : ComponentActivity() {
         onToggleAutoPip: (Boolean) -> Unit,
         onOpenPiP: () -> Unit,
         onOpenBatterySettings: () -> Unit,
-        onPinShortcuts: () -> Unit,
     ) {
+        val host = selectedHost
+        val hostUnrestricted = remember(host, batteryRefresh) {
+            host?.let { isUnrestricted(it.packageName) } ?: true
+        }
         GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 CardEyebrow("启动与后台")
@@ -1690,13 +1671,61 @@ class MainActivity : ComponentActivity() {
                     icon = Icons.Outlined.CheckCircle,
                     onClick = onOpenBatterySettings,
                 )
-                DashboardInfoRow(
-                    title = "桌面快捷指令",
-                    value = "启动投屏 / 停止投屏",
-                    icon = Icons.Outlined.Build,
-                    onClick = onPinShortcuts,
-                )
+                val selfMissing = !unrestricted
+                if (selfMissing || host != null) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(start = 29.dp, end = 2.dp, bottom = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (selfMissing) DashboardBatteryMissingRow("CarWithin 省电策略", onOpenBatterySettings)
+                        if (host != null && !hostUnrestricted) {
+                            DashboardBatteryMissingRow("${host.title} 省电策略") { openHostBatterySettings(host) }
+                        }
+                        if (host != null) {
+                            // Android 无统一 API 查询宿主「自启动 / 后台活动」，固定常驻提醒手动确认。
+                            Text(
+                                "请在宿主应用信息中允许「自启动 / 后台活动」（无法自动检测），投屏时不要划掉宿主 App。",
+                                color = DashboardPalette.secondaryText,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                modifier = Modifier.padding(top = 2.dp).clickable { openPackageDetails(host.packageName) },
+                            )
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    @Composable
+    private fun DashboardBatteryMissingRow(title: String, onClick: () -> Unit) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp).clickable(onClick = onClick),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("⚠", color = DashboardPalette.statusOrange, fontSize = 12.sp)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                title,
+                color = DashboardPalette.statusOrange,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "未允许 · 去设置",
+                color = DashboardPalette.statusOrange,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = DashboardPalette.statusOrange,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 
@@ -2808,8 +2837,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /** HyperOS freezes apps a few seconds after screen off unless their battery policy is unrestricted. */
-    private fun isUnrestricted() =
-        getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+    private fun isUnrestricted() = isUnrestricted(packageName)
+
+    private fun isUnrestricted(pkg: String) =
+        getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(pkg)
 
     private fun openAppDetails() {
         // B1：电池优化白名单引导优先拉起系统「忽略电池优化」请求弹窗，失败再回退应用详情。
@@ -2818,9 +2849,23 @@ class MainActivity : ComponentActivity() {
                 Uri.parse("package:$packageName"))
             if (runCatching { startActivity(request) }.isSuccess) return
         }
+        openPackageDetails(packageName)
+    }
+
+    /** 宿主（CarWith / CarLife+ 等）省电策略：优先系统忽略电池优化弹窗，再回退宿主应用信息页。 */
+    private fun openHostBatterySettings(host: LocalCarLifeHost) {
+        if (!isUnrestricted(host.packageName)) {
+            val request = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${host.packageName}"))
+            if (runCatching { startActivity(request) }.isSuccess) return
+        }
+        openPackageDetails(host.packageName)
+    }
+
+    private fun openPackageDetails(pkg: String) {
         runCatching {
             startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", packageName, null)))
+                Uri.fromParts("package", pkg, null)))
         }
     }
 

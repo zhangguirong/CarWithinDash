@@ -62,12 +62,6 @@
                 android:value="User-initiated local CarLife video reception and Wi-Fi Direct instrument projection" />
         </service>
         <activity
-            android:name=".CarLifeShortcutActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.NoDisplay" />
-        <activity
             android:name=".MainActivity"
             android:supportsPictureInPicture="true"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
