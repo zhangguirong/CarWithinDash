@@ -110,6 +110,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let carPlayFrameRateControl = ChoiceMenu(items: ["30 FPS", "45 FPS", "60 FPS"])
     // 三阳 Yunmo 投屏画质（仅 symYunmo 档位显示）：倍率以 800×352 为基底，帧率为发送上限。
     private let symScaleControl = ChoiceMenu(items: ["1.0×", "1.5×", "2.0×", "2.5×", "3.0×"])
+    private let symEasyConnScaleControl = ChoiceMenu(items: ["1.0×", "1.5×", "2.0×", "2.5×", "3.0×"])
     private let symFpsControl = ChoiceMenu(items: ["15 FPS", "20 FPS", "30 FPS", "45 FPS", "60 FPS"])
     private let codecControl = ChoiceMenu(items: [CWL("自动"), "H.264", "H.265"])
     /// 0 = follow the head unit's screen, 1 = the fixed resolution.
@@ -2637,11 +2638,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         restartCarPlay(reason: CWL("帧率改为 {1} FPS", [String(describing: plan.fps)]))
     }
 
-    // 三阳 Yunmo 投屏画质（倍率/发送帧率）：写设置，下次投屏生效。
+    // 三阳投屏画质（倍率/发送帧率）：写设置，下次投屏生效。26 款走 Yunmo，非 26 款（Husky150/300、九妹）走 EasyConn，各自独立存储。
     @objc private func symProjectionQualityChanged() {
         let defaults = UserDefaults.standard
         defaults.set([15, 20, 30, 45, 60][max(0, symFpsControl.selectedSegmentIndex)], forKey: "symYunmoSendFPS")
         defaults.set([10, 15, 20, 25, 30][max(0, symScaleControl.selectedSegmentIndex)], forKey: "symYunmoScale")
+        defaults.set([10, 15, 20, 25, 30][max(0, symEasyConnScaleControl.selectedSegmentIndex)], forKey: "symEasyConnScale")
     }
 
     // fork 侧定制（SymDash）：GitHub 下载加速开关。
@@ -4584,9 +4586,12 @@ extension ReceiverViewController {
         frameRateControl.addTarget(self, action: #selector(frameRateChanged), for: .valueChanged)
         carPlayFrameRateControl.addTarget(self, action: #selector(frameRateChanged), for: .valueChanged)
         symScaleControl.addTarget(self, action: #selector(symProjectionQualityChanged), for: .valueChanged)
+        symEasyConnScaleControl.addTarget(self, action: #selector(symProjectionQualityChanged), for: .valueChanged)
         symFpsControl.addTarget(self, action: #selector(symProjectionQualityChanged), for: .valueChanged)
         symFpsControl.selectedSegmentIndex = [15: 0, 20: 1, 30: 2, 45: 3, 60: 4][(UserDefaults.standard.object(forKey: "symYunmoSendFPS") as? Int) ?? 30] ?? 2
         symScaleControl.selectedSegmentIndex = [10: 0, 15: 1, 20: 2, 25: 3, 30: 4][(UserDefaults.standard.object(forKey: "symYunmoScale") as? Int) ?? 20] ?? 2
+        // 非 26 款三阳倍率默认按车型取原行为（Husky150=1.0×，其余=2.0×），与 MotorcycleProfile.symEasyConnScale 保持一致。
+        symEasyConnScaleControl.selectedSegmentIndex = [10: 0, 15: 1, 20: 2, 25: 3, 30: 4][outputMode.motorcycleProfile?.symEasyConnScale ?? 20] ?? 2
         let displayControls: [UIControl] = [resolutionControl, aspectRatioControl, sizeModeControl, codecControl, iconSizeControl,
                                             performanceControl, autoRestartSwitch, showTouchesSwitch, instrumentTouchSwitch, carButtonSwitch]
         displayControls.forEach { $0.addTarget(self, action: #selector(displaySettingChanged), for: .valueChanged) }
@@ -5447,7 +5452,8 @@ extension ReceiverViewController {
                 var sections: [SettingsSection] = [SettingsSection(outputMode == .nwt150Compatible ? outputMode.title : profile.title, footer: motorcycleInstructions(profile), [.info(CWL("仪表画面"), profile.detail)])]
                 if profile == .symHusky150 || profile == .symHusky300 || profile == .symJiumei {
                     let instrumentFPS = profile.pxcProfile.fps
-                    sections.append(SettingsSection(footer: CWL("修改后自动重启 CarPlay。此选项调整 CarPlay 画面帧率上限（30–60 FPS）；仪表链路仍按车型预设 {1} FPS 编码。", [String(describing: instrumentFPS)]), [
+                    sections.append(SettingsSection(footer: CWL("分辨率倍率以 800×352 为基底，修改后下次投屏生效。CarPlay 帧率为画面帧率上限（30–60 FPS）；仪表链路仍按车型预设 {1} FPS 编码。", [String(describing: instrumentFPS)]), [
+                        .control(CWL("分辨率倍率"), icon: ("arrow.up.left.and.arrow.down.right", .systemPurple), symEasyConnScaleControl),
                         .control(CWL("CarPlay 帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), carPlayFrameRateControl)
                     ]))
                 } else if profile.isSymYunmo {

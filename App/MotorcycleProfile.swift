@@ -50,6 +50,14 @@ enum MotorcycleProfile: String, CaseIterable {
         let v = UserDefaults.standard.integer(forKey: "symYunmoScale")
         return (10...30).contains(v) ? v : 20
     }
+
+    /// 非 26 款三阳（EasyConn 直连：Husky150/Husky300/九妹）渲染画布倍率（×10 存储，1.0–3.0），基底 800×352。
+    /// 未设置时按车型取原行为默认：Husky150 = 1.0×（800×352）、Husky300/九妹 = 2.0×（1600×704），零回归。
+    var symEasyConnScale: Int {
+        let v = UserDefaults.standard.integer(forKey: "symEasyConnScale")
+        if (10...30).contains(v) { return v }
+        return self == .symHusky150 ? 10 : 20
+    }
     var title: String {
         let names: [Self: String] = [
             .benelli552X2024: "24款552x", .benelli552X2024Test2: "24款552x 测试2",
@@ -140,8 +148,8 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .kaiweiT502X { return 624 }
         if self == .wuyangNWG150 || self == .nwt150Pro2025 || self == .wuyangNWZ150 { return 1024 }
         if self == .ufr150vvl { return 800 }
-        if self == .symHusky150 { return 800 }
-        if self == .symHusky300 || self == .symJiumei { return 1600 }
+        // 非 26 款三阳（EasyConn 直连）：渲染画布倍率可调，基底 800×352（默认与原固定值一致，见 symEasyConnScale）。
+        if self == .symHusky150 || self == .symHusky300 || self == .symJiumei { return (800 * symEasyConnScale / 10 / 2) * 2 }
         // 三阳 Yunmo 车机：仪表上报 800×352，CarPlay 按「分辨率倍率」设置渲染再缩回发送（默认 2.0× = 1600×704，与原行为一致）。
         if isSymYunmo { return (800 * symYunmoScale / 10 / 2) * 2 }
         if self == .kove800XHard { return 592 }
@@ -163,8 +171,7 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .wuyangNWG150 || self == .wuyangNWZ150 { return 600 }
         if self == .nwt150Pro2025 { return 608 }
         if self == .ufr150vvl { return 384 }
-        if self == .symHusky150 { return 352 }
-        if self == .symHusky300 || self == .symJiumei { return 704 }
+        if self == .symHusky150 || self == .symHusky300 || self == .symJiumei { return (352 * symEasyConnScale / 10 / 2) * 2 }
         if isSymYunmo { return (352 * symYunmoScale / 10 / 2) * 2 }
         if self == .kove800XHard { return 800 }
         if self == .shouqu5JPEG { return 480 }
@@ -197,8 +204,8 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .shouqu62 { return "H.264 · TCP 10920" }
         if self == .shouqu5JPEG { return "JPEG · TCP 10710" }
         if shouquVideoSize != nil { return CWL("H.264 · 跟随仪表尺寸") }
-        if self == .symHusky150 { return CWL("EasyConn · H.264 · 800×352 · 20 FPS · 1.5Mbps") }
-        if self == .symHusky300 || self == .symJiumei { return CWL("EasyConn · H.264 · 1600×704 超采样 → 800×352 · 30 FPS · 4Mbps") }
+        if self == .symHusky150 { return CWL("EasyConn · H.264 · \(width)×\(height) · 20 FPS · 1.5Mbps") }
+        if self == .symHusky300 || self == .symJiumei { return CWL("EasyConn · H.264 · \(width)×\(height) 超采样 → 800×352 · 30 FPS · 4Mbps") }
         if isSymYunmo { return CWL("Yunmo · JPEG · 1600×704 超采样 → 800×352 · 帧率固定 30 FPS") }
         if self == .kaiweiT502X { return CWL("EasyConn · H.264 · 624×1296（1.5×）→ 416×864 · 30 FPS · 3.5Mbps") }
         if self == .kove650 { return "ITY · H.264 · 1280×640 · 25 FPS" }
@@ -258,7 +265,7 @@ enum MotorcycleProfile: String, CaseIterable {
             return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，CarPlay 按 2 倍 1600×704 宽屏渲染后缩回 800×352，画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送帧率固定 30 FPS。")
         }
         if self == .symHusky150 || self == .symHusky300 || self == .symJiumei {
-            return CWL("加入车机热点 EASYCONN_5G-xxxx（默认密码 12345678），在『当前输出』选择本档位并点『使用当前 Wi-Fi 热点（AP）』，退出原厂 App 后启动 CarPlay。媒体/视频端口 10921/10920（150、300 实车均由此回连）；300 以 1600×704 超采样缩到车机协商的 800×352。")
+            return CWL("加入车机热点 EASYCONN_5G-xxxx（默认密码 12345678），在『当前输出』选择本档位并点『使用当前 Wi-Fi 热点（AP）』，退出原厂 App 后启动 CarPlay。媒体/视频端口 10921/10920（150、300 实车均由此回连）；渲染分辨率可在『画面』页按倍率调节（默认 {1}），缩到车机协商的 800×352。", [CWL(self == .symHusky150 ? "1 倍 800×352" : "2 倍 1600×704")])
         }
         var text = self == .shouqu ? CWL("首驱 480×208 已收到实车投屏成功反馈。先让 iPhone 加入仪表 Wi-Fi，启动仪表互联页面，再在这里启动 CarPlay。声音沿用 iPhone 或蓝牙。") : CWL("此车型尚未通过 CarWithin 实车验证。先让 iPhone 加入仪表 Wi-Fi，启动仪表互联页面，再在这里启动 CarPlay。声音沿用 iPhone 或蓝牙。")
         if self == .kove625X {
