@@ -47,8 +47,8 @@ public final class SymYunmoAdaptiveLoad: @unchecked Sendable {
 
     /// 窗口满拥塞阈值按帧率缩放（30fps 基准 600ms），高帧率下窗口积压更快，避免假拥塞抖动。
     public static func windowWaitMsFor(_ userFps: Int) -> Double {
-        userFps <= 30 ? windowWaitCongestionMs
-            : max(300.0, windowWaitCongestionMs * 30.0 / Double(max(1, userFps)))
+        if userFps <= 30 { return windowWaitCongestionMs }
+        return max(300.0, windowWaitCongestionMs * 30.0 / Double(max(1, userFps)))
     }
     private static func clamped(_ level: Int) -> Int { min(max(level, 0), maxLevel) }
 
@@ -72,10 +72,10 @@ public final class SymYunmoAdaptiveLoad: @unchecked Sendable {
                 onLevelChange: ((Int, Int) -> Void)? = nil) {
         self.clockMs = clockMs
         self.onLevelChange = onLevelChange
-        let fps = userFps.coerceIn(15, 60)
-        self.currentFps = fps
-        self.fpsTable = (0...Self.maxLevel).map { Self.fpsFor($0, userFps: fps) }
-        self.windowWaitMs = Self.windowWaitMsFor(fps)
+        let limit = userFps.coerceIn(15, 60)
+        self.currentFps = limit
+        self.fpsTable = (0...Self.maxLevel).map { Self.fpsFor($0, userFps: limit) }
+        self.windowWaitMs = Self.windowWaitMsFor(limit)
     }
 
     public func level() -> Int { lock.withLock { currentLevel } }
@@ -85,9 +85,9 @@ public final class SymYunmoAdaptiveLoad: @unchecked Sendable {
     public func fpsAt(_ levelAt: Int) -> Int { lock.withLock { fpsTable[levelAt.coerceIn(0, Self.maxLevel)] } }
     /// 用户修改帧率档位后更新上限：档位 level 保持，仅重算表与拥塞阈值。
     @discardableResult
-    public func updateUserFps(_ fps: Int) -> Int {
+    public func updateUserFps(_ newFps: Int) -> Int {
         lock.withLock {
-            let v = fps.coerceIn(15, 60)
+            let v = newFps.coerceIn(15, 60)
             guard v != currentFps else { return currentFps }
             currentFps = v
             fpsTable = (0...Self.maxLevel).map { Self.fpsFor($0, userFps: v) }
