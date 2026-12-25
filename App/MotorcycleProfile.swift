@@ -77,7 +77,8 @@ enum MotorcycleProfile: String, CaseIterable {
         // On-dashboard video confirmed by the maintainer, a contributor, or a public test report.
         case .kove625X, .kove800XHard, .kove450RRManIsland2, .qjSaisai600RS,
              .ns150la, .sundiroNS125LA, .ns150gx25, .zongshenRT150E,
-             .symHusky150, .symHusky300, .symJiumei:
+             .symHusky150, .symHusky300, .symJiumei,
+             .symCruisym400, .symCruisym250, .symFiddle5, .symHusky300_26, .symHusky150_26:
             return false
         default:
             return true
