@@ -1,14 +1,29 @@
 name: Release CarWithin HUSKY
 
-# 发版流水线：打 v* tag 即自动完成「构建 → 生成清单 → 建 Release 传 4 资产 →
-# 清单入仓 updates/ → 刷新 jsDelivr」。本地不再下载产物（API 返回的 digest 即
-# GitHub 服务端算好的 SHA-256，直接与清单比对即可）。
+# 发版流水线（iOS / Android 独立发布）：
+#   - iOS：push v* tag（如 v1.3.0）→ 只构建 iOS → 生成 ios-update.json → 建 Release（--latest）→
+#     清单写入 updates/ios-update.json → 刷新 jsDelivr。
+#   - Android：push android-v* tag（如 android-v1.3.0）→ 只构建 Android → 生成 update.json /
+#     android-update.json → 建 Release（--latest=false，避免抢占 iOS 的 /releases/latest）→
+#     清单写入 updates/android-update.json → 刷新 jsDelivr。
+#   两端版本号与构建号各自独立递增，不要求同时或同版本发布。
+#   workflow_dispatch 可指定 platform 干跑构建（不打 tag 不会发布）。
 # 常规 push 由 build-ios.yml / build-android.yml 做编译检查，不经本流程。
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: '干跑构建平台（不发布；正式发布由 tag 触发）'
+        type: choice
+        default: all
+        options:
+          - all
+          - ios
+          - android
   push:
     tags:
       - 'v*'
+      - 'android-v*'
 
 permissions:
   contents: write
@@ -19,6 +34,8 @@ concurrency:
 
 jobs:
   android:
+    # 仅 Android tag 触发；workflow_dispatch 可选 all/android 干跑。
+    if: startsWith(github.ref_name, 'android-v') || (github.event_name == 'workflow_dispatch' && inputs.platform != 'ios')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -116,6 +133,8 @@ jobs:
           retention-days: 30
 
   ios:
+    # 仅 iOS tag 触发（v* 不匹配 android-v*）；workflow_dispatch 可选 all/ios 干跑。
+    if: startsWith(github.ref_name, 'v') || (github.event_name == 'workflow_dispatch' && inputs.platform != 'android')
     runs-on: macos-15
     timeout-minutes: 60
     env:
@@ -205,9 +224,9 @@ jobs:
           path: dist/CarWithin-HUSKY-unsigned.ipa
           retention-days: 30
 
-  publish:
-    needs: [android, ios]
-    if: startsWith(github.ref, 'refs/tags/v')
+  publish-ios:
+    needs: ios
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -216,75 +235,59 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Download built packages
+      - name: Download built IPA
         uses: actions/download-artifact@v4
         with:
+          name: ipa
           path: dist
-          merge-multiple: true
 
-      - name: Verify tag matches built versions
+      - name: Verify tag matches iOS version
         run: |
           set -e
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
-          GRADLE_VERSION=$(grep -E 'versionName *=' android/app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
           PLIST_VERSION=$(python3 -c "import plistlib;print(plistlib.load(open('App/Info.plist','rb'))['CFBundleShortVersionString'])")
-          echo "tag=$TAG android=$GRADLE_VERSION ios=$PLIST_VERSION"
-          if [ "$VERSION" != "$GRADLE_VERSION" ]; then
-            echo "::error::tag $TAG 与 android versionName ($GRADLE_VERSION) 不一致"; exit 1
-          fi
+          echo "tag=$TAG ios=$PLIST_VERSION"
           if [ "$VERSION" != "$PLIST_VERSION" ]; then
             echo "::error::tag $TAG 与 iOS CFBundleShortVersionString ($PLIST_VERSION) 不一致"; exit 1
           fi
 
-      - name: Generate notes and manifests
+      - name: Generate iOS notes and manifest
         run: |
           set -e
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
-          python3 Tools/extract_changelog.py "$VERSION" body.md
+          python3 Tools/extract_changelog.py "$VERSION" body.md --platform ios
           echo "=== body.md ==="; cat body.md
           python3 Tools/make_ios_update.py dist/CarWithin-HUSKY-unsigned.ipa \
             --notes body.md --output dist/ios-update.json
-          python3 Tools/make_android_update.py dist/CarWithin-HUSKY-release.apk \
-            --notes "$(cat body.md)" --output dist/android-update.json
-          # Android 客户端（AndroidUpdates.kt MANIFEST）在 Releases API 发现路径只认
-          # update.json 附件名；android-update.json 仅作仓库静态清单与归档用途。
-          cp -f dist/android-update.json dist/update.json
           echo "=== ios-update.json ==="; cat dist/ios-update.json
-          echo "=== android-update.json ==="; cat dist/android-update.json
 
-      - name: Create release and upload assets
+      - name: Create iOS release and upload assets
         run: |
           set -e
           TAG="${GITHUB_REF_NAME}"
+          # iOS Release 必须是仓库的 Latest：iOS 客户端以 /releases/latest 作为主发现通道，
+          # 且要求该发布带唯一 ios-update.json 附件。
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "$TAG" --notes-file body.md --latest || true
           gh release upload "$TAG" \
             dist/CarWithin-HUSKY-unsigned.ipa \
-            dist/CarWithin-HUSKY-release.apk \
-            dist/update.json \
-            dist/android-update.json \
             dist/ios-update.json \
             --repo "$GITHUB_REPOSITORY" --clobber
 
-      - name: Verify server-side digests match manifests
+      - name: Verify server-side digest matches manifest
         run: |
           set -e
           TAG="${GITHUB_REF_NAME}"
           IPA_SHA=$(python3 -c "import json;print(json.load(open('dist/ios-update.json'))['sha256'])")
-          APK_SHA=$(python3 -c "import json;print(json.load(open('dist/android-update.json'))['sha256'])")
           IPA_GOT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
             --jq '.assets[] | select(.name=="CarWithin-HUSKY-unsigned.ipa") | .digest')
-          APK_GOT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
-            --jq '.assets[] | select(.name=="CarWithin-HUSKY-release.apk") | .digest')
           echo "ipa manifest=$IPA_SHA server=$IPA_GOT"
-          echo "apk manifest=$APK_SHA server=$APK_GOT"
           [ "$IPA_GOT" = "sha256:$IPA_SHA" ] || { echo "::error::IPA SHA-256 与清单不一致"; exit 1; }
-          [ "$APK_GOT" = "sha256:$APK_SHA" ] || { echo "::error::APK SHA-256 与清单不一致"; exit 1; }
 
-      - name: Commit manifests into updates/
+      - name: Commit iOS manifest into updates/
         run: |
           set -e
           TAG="${GITHUB_REF_NAME}"
@@ -292,29 +295,31 @@ jobs:
           git config user.email "carwithin-ci@users.noreply.github.com"
           git fetch origin main
           git checkout -B manifest-sync origin/main
-          cp -f dist/ios-update.json dist/android-update.json updates/
-          git add updates/
-          git commit -m "chore(updates): ${TAG} 双端静态清单 [skip ci]"
-          # 与其他流程并发推送时 rebase 重试
+          cp -f dist/ios-update.json updates/
+          git add updates/ios-update.json
+          if git diff --cached --quiet; then
+            echo "updates/ios-update.json 无变化"
+            exit 0
+          fi
+          git commit -m "chore(updates): ${TAG} iOS 静态清单 [skip ci]"
+          # 与 Android 发版或常规提交并发时 rebase 重试
           for i in 1 2 3 4 5; do
             if git push origin HEAD:main; then
-              echo "updates/ 清单已入仓"
+              echo "updates/ios-update.json 已入仓"
               exit 0
             fi
             echo "推送冲突，重拉重试 ($i)"
             git fetch origin main
             git rebase origin/main || { git rebase --abort; sleep 5; }
           done
-          echo "::error::updates/ 清单推送多次失败"; exit 1
+          echo "::error:: iOS 清单推送多次失败"; exit 1
 
-      - name: Purge jsDelivr CDN
+      - name: Purge jsDelivr CDN (iOS)
         run: |
           set -e
-          for f in ios-update.json android-update.json; do
-            curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/updates/$f" || \
-              echo "::warning::$f purge 未确认，最迟 12 小时自动刷新"
-            curl -fsS "https://cdn.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/updates/$f" >/dev/null || true
-          done
+          curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/updates/ios-update.json" || \
+            echo "::warning::ios-update.json purge 未确认，最迟 12 小时自动刷新"
+          curl -fsS "https://cdn.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/updates/ios-update.json" >/dev/null || true
           # 车型库清单：manifest 与其中登记的全部品牌 models.json，避免新增车型被 CDN 旧缓存挡住。
           # 新图片为首次发布，不涉及旧缓存；若后续替换同名图片需另行 purge 对应路径。
           catalog_files="docs/catalog/manifest.json"
@@ -331,4 +336,106 @@ jobs:
               echo "::warning::$f purge 未确认，最迟 12 小时自动刷新"
           done
           curl -fsS "https://cdn.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/docs/catalog/manifest.json" >/dev/null || true
-          echo "jsDelivr 刷新完成"
+          echo "jsDelivr iOS 刷新完成"
+
+  publish-android:
+    needs: android
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/android-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: dist
+
+      - name: Verify tag matches Android version
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#android-v}"
+          GRADLE_VERSION=$(grep -E 'versionName *=' android/app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "tag=$TAG android=$GRADLE_VERSION"
+          if [ "$VERSION" != "$GRADLE_VERSION" ]; then
+            echo "::error::tag $TAG 与 android versionName ($GRADLE_VERSION) 不一致"; exit 1
+          fi
+
+      - name: Generate Android notes and manifests
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#android-v}"
+          python3 Tools/extract_changelog.py "$VERSION" body.md --platform android
+          echo "=== body.md ==="; cat body.md
+          python3 Tools/make_android_update.py dist/CarWithin-HUSKY-release.apk \
+            --tag "$TAG" --notes "$(cat body.md)" --output dist/android-update.json
+          # Android 客户端（AndroidUpdates.kt MANIFEST）在 Releases API 发现路径只认
+          # update.json 附件名；android-update.json 仅作仓库静态清单与归档用途。
+          cp -f dist/android-update.json dist/update.json
+          echo "=== android-update.json ==="; cat dist/android-update.json
+
+      - name: Create Android release and upload assets
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          # 不设为 Latest：iOS 客户端以 /releases/latest 作为主发现通道且要求其中含
+          # ios-update.json，Android Release 抢占 Latest 会让 iOS 检查更新退回静态清单。
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$TAG" --notes-file body.md --latest=false || true
+          gh release upload "$TAG" \
+            dist/CarWithin-HUSKY-release.apk \
+            dist/update.json \
+            dist/android-update.json \
+            --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Verify server-side digest matches manifest
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          APK_SHA=$(python3 -c "import json;print(json.load(open('dist/android-update.json'))['sha256'])")
+          APK_GOT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | select(.name=="CarWithin-HUSKY-release.apk") | .digest')
+          echo "apk manifest=$APK_SHA server=$APK_GOT"
+          [ "$APK_GOT" = "sha256:$APK_SHA" ] || { echo "::error::APK SHA-256 与清单不一致"; exit 1; }
+
+      - name: Commit Android manifest into updates/
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          git config user.name "carwithin-ci"
+          git config user.email "carwithin-ci@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B manifest-sync origin/main
+          cp -f dist/android-update.json updates/
+          git add updates/android-update.json
+          if git diff --cached --quiet; then
+            echo "updates/android-update.json 无变化"
+            exit 0
+          fi
+          git commit -m "chore(updates): ${TAG} Android 静态清单 [skip ci]"
+          # 与 iOS 发版或常规提交并发时 rebase 重试
+          for i in 1 2 3 4 5; do
+            if git push origin HEAD:main; then
+              echo "updates/android-update.json 已入仓"
+              exit 0
+            fi
+            echo "推送冲突，重拉重试 ($i)"
+            git fetch origin main
+            git rebase origin/main || { git rebase --abort; sleep 5; }
+          done
+          echo "::error:: Android 清单推送多次失败"; exit 1
+
+      - name: Purge jsDelivr CDN (Android)
+        run: |
+          set -e
+          curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/updates/android-update.json" || \
+            echo "::warning::android-update.json purge 未确认，最迟 12 小时自动刷新"
+          curl -fsS "https://cdn.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/updates/android-update.json" >/dev/null || true
+          echo "jsDelivr Android 刷新完成"

@@ -2,7 +2,9 @@
 
 > **本仓库发布通道（fork，2026-12-21 起）**：检查更新与安装包下载均指向 `zhangguirong/CarWithinDash` 的 GitHub Releases（iOS 见 `App/AppReleaseService.swift` 的 `repoSlug`，Android 见 `AndroidUpdates.kt` 的 `REPO`，冒烟 stub 见 `Tools/UpdateSmoke.swift`）。合并上游 `xmz28/CarWithin` 时：上述三处与本节保留 fork 侧取值，上游其余改动正常接受；`repoSlug`/`REPO` 若出现冲突，以 fork 侧为准。
 >
-> 版本与构建号跟随上游发布节奏：不在上游之外单独递增版本。上游发新 Release（更高 build）→ 合并进本仓库 → 在本仓库发布对应版本（build 与上游一致或跟随 `App/Info.plist` / `android/app/build.gradle` 当前值）。基线为上游公开版 iOS 1.2.2（30）、Android 1.2.1（13）。**仅代码小修复时版本号不变、构建号 +1**（如 `1.2.2 (31)`）——构建号是客户端唯一的比较键，相同构建号重传新代码对已装用户不可见；远程数据（车型库、车型预设）与文档不需要发版。构建号永不回退；修复版之后合并上游时继续取较大值。从上游公开版切换到本通道的设备，需等待本仓库 Release 的 build 大于上游 latest 才会收到更新提示。
+> **双端独立发布（2026-12-25 起）**：iOS 与 Android 分别发版，不要求同时或同版本号，构建号按端各自全局递增、互不比较。iOS 发布用 `vX.Y.Z` 标签（已装客户端只识别 `v` 开头的数字标签）；Android 发布用 `android-vX.Y.Z` 标签（Android 客户端 `AndroidUpdates.kt` 按此前缀识别并排除 iOS 发布）。**GitHub Latest 只标记 iOS Release**：Android Release 创建时必须 `--latest=false`，否则 iOS 客户端以 `/releases/latest` 为主发现通道时会拿到不含 `ios-update.json` 的 Android 发布并报错/退回静态清单。两端的静态清单各写各的：iOS 只更新 `updates/ios-update.json`，Android 只更新 `updates/android-update.json`。
+>
+> 版本号与构建号的取值：只 bump 本次要发布的那一端；基线为上游公开版 iOS 1.2.2（30）、Android 1.2.1（13）。**仅代码小修复时版本号不变、构建号 +1**（如 `1.2.2 (34)`）——构建号仍是客户端唯一的比较键，相同构建号重传新代码对已装用户不可见；远程数据（车型库、车型预设）与文档不需要发版。构建号永不回退；合并上游后再发版时取大于本端历史发布值的构建号。从上游公开版切换到本通道的设备，需等待本仓库 Release 的 build 大于其已装版本才会收到更新提示。CHANGELOG 按平台分节（`## iOS X.Y.Z（build）` / `## Android X.Y.Z（code）`），CI 用 `extract_changelog.py --platform` 提取对应小节。
 
 ## 国内镜像与静态清单（2026-12-21）
 
