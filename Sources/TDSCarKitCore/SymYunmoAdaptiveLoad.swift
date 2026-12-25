@@ -34,9 +34,9 @@ public final class SymYunmoAdaptiveLoad: @unchecked Sendable {
     /// 按用户帧率上限缩放档位表：L0=userFps，L1≈2/3、L2≈1/2（不低于基准档），L3 兜底 10。
     /// userFps=30 时与原表 [30,20,15,10] 完全一致；15 → [15,15,15,10]。
     public static func fpsFor(_ level: Int, userFps: Int) -> Int {
-        let fps = userFps.coerceIn(15, 60)
+        let fps = min(max(userFps, 15), 60)
         let raw: Int
-        switch level.coerceIn(0, maxLevel) {
+        switch min(max(level, 0), maxLevel) {
         case 0: raw = fps
         case 1: raw = max(20, fps * 2 / 3)
         case 2: raw = max(15, fps / 2)
@@ -72,7 +72,7 @@ public final class SymYunmoAdaptiveLoad: @unchecked Sendable {
                 onLevelChange: ((Int, Int) -> Void)? = nil) {
         self.clockMs = clockMs
         self.onLevelChange = onLevelChange
-        let limit = userFps.coerceIn(15, 60)
+        let limit = min(max(userFps, 15), 60)
         self.currentFps = limit
         self.fpsTable = (0...Self.maxLevel).map { Self.fpsFor($0, userFps: limit) }
         self.windowWaitMs = Self.windowWaitMsFor(limit)
@@ -82,12 +82,12 @@ public final class SymYunmoAdaptiveLoad: @unchecked Sendable {
     public func quality() -> Double { lock.withLock { Self.qualityFor(currentLevel) } }
     public func fps() -> Int { lock.withLock { fpsTable[currentLevel] } }
     /// 指定档位在当前用户上限下的帧率（供外部展示档位变化）。
-    public func fpsAt(_ levelAt: Int) -> Int { lock.withLock { fpsTable[levelAt.coerceIn(0, Self.maxLevel)] } }
+    public func fpsAt(_ levelAt: Int) -> Int { lock.withLock { fpsTable[min(max(levelAt, 0), Self.maxLevel)] } }
     /// 用户修改帧率档位后更新上限：档位 level 保持，仅重算表与拥塞阈值。
     @discardableResult
     public func updateUserFps(_ newFps: Int) -> Int {
         lock.withLock {
-            let v = newFps.coerceIn(15, 60)
+            let v = min(max(newFps, 15), 60)
             guard v != currentFps else { return currentFps }
             currentFps = v
             fpsTable = (0...Self.maxLevel).map { Self.fpsFor($0, userFps: v) }
