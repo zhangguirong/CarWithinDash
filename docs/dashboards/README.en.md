@@ -75,6 +75,25 @@ This guide summarizes connection steps, default IPs, and verification scope for 
 
 ---
 
+## SYM dashboards
+
+SYM has 8 built-in presets across two head-unit families, EasyConn (H.264) and Yunmo (JPEG); all are road-tested with confirmed video and stable operation. Always force-quit casting in the official SYM app before connecting.
+
+- **Husky 150, Husky ADV 300 (2023), JOYMAX Z Plus** (EasyConn H.264, default IP `192.168.49.1`, media/video ports `10921/10920`):
+  - Stop the scooter, open the dashboard connection page, and join the `EASYCONN_5G-xxxx` hotspot (default password `12345678`).
+  - Choose the matching preset under Current Output, tap "Use current Wi-Fi hotspot (AP)", close the official app, and start CarPlay.
+  - Husky 150 outputs 800×352@20 FPS (1.5 Mbps); Husky ADV 300 (2023) and JOYMAX Z Plus share the same head unit and render at 1600×704 supersampled, scaled to the negotiated 800×352@30 FPS (4 Mbps).
+  - Since Android 1.2.2 (23), these three presets add dedicated decoder adaptation: the frame rate steps between 60/45/36/30 FPS based on decoder wait time, and a decode error rebuilds the decoder in place after a 0.5 s cooldown (up to 3 times), without affecting other EasyConn models.
+- **Cruisym 250 / 400 (2026), Fiddle 5 (2026), Husky ADV 300 (2026), Husky 150 (2026, standard edition only)** (Yunmo TCP `8200` JPEG):
+  - Stop the scooter, open the dashboard connection page, join the dashboard hotspot, close casting in the official SYM app, and start CarPlay. No QR scan needed.
+  - The dashboard is the hotspot gateway: Cruisym 400 uses `192.168.4.1`; some 2026 units use another subnet (e.g. Fiddle 5 tested at `10.7.63.x`). Leave IP blank to use the current hotspot gateway, or enter it under Output Settings.
+  - The dashboard reports an 800×352 canvas; CarPlay renders at 1600×704 and scales down to 800×352. The dashboard sends no display-mode acknowledgement, so video starts about 8 s after connecting; the baseline send rate is 30 FPS.
+  - Adaptive load (both platforms): when the link is busy (ACK/write timeouts, rising RTT or longer window waits), quality steps down 80→70→60→55 and frame rate 30→20→15→10 FPS; it steps back up once load stays low, and reconnects inherit the current level.
+  - Reconnect protection (both platforms): a write-timeout watchdog reconnects every 2 s, up to 3 times; the counter resets after 60 s of stable streaming.
+  - Husky 150 (2026) supports the standard edition only; the Youth edition is not compatible with this preset.
+
+---
+
 ## ZXMOTO and Shouqu dashboards
 
 - **ZXMOTO 820R & 500RR (25/26 Experimental)**: 820R uses EYLink TCP `11111/11113` on the `iteAP` hotspot (`192.168.43.1`) with contributor road testing ([protocol doc](../ZXMOTO-EYLINK-PROTOCOL.md)); 500RR presets remain experimental.

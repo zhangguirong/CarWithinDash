@@ -2,7 +2,7 @@
 
 [English](README.en.md) · **简体中文** · [官网](https://www.carwithin.top/) · [下载](#下载与安装) · [查车型](#兼容车型与仪表速查) · [快速开始](#快速开始) · [反馈问题](https://github.com/zhangguirong/CarWithinDash/issues)
 
-[![Platform: iOS 16.0+](https://img.shields.io/badge/iOS-16.0%2B-blue)](#下载与安装) [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3d9966)](#下载与安装) [![Status: released](https://img.shields.io/badge/status-released-brightgreen)](#快速开始) [![iOS 1.2.2](https://img.shields.io/badge/iOS-v1.2.2-3366cc)](https://github.com/zhangguirong/CarWithinDash/releases/tag/v1.2.2) [![Android 1.2.1](https://img.shields.io/badge/Android-v1.2.1-278461)](https://github.com/zhangguirong/CarWithinDash/releases/tag/android-v1.2.1) [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-7357ac)](LICENSE)
+[![Platform: iOS 16.0+](https://img.shields.io/badge/iOS-16.0%2B-blue)](#下载与安装) [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3d9966)](#下载与安装) [![Status: released](https://img.shields.io/badge/status-released-brightgreen)](#快速开始) [![iOS 1.3.0](https://img.shields.io/badge/iOS-v1.3.0-3366cc)](https://github.com/zhangguirong/CarWithinDash/releases/tag/v1.3.0) [![Android 1.2.2](https://img.shields.io/badge/Android-v1.2.2-278461)](https://github.com/zhangguirong/CarWithinDash/releases/tag/android-v1.2.2) [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-7357ac)](LICENSE)
 
 **CarWithin 让你在手机上使用车载导航和音乐，也能把画面投到兼容的仪表。** iPhone 可直接运行 CarPlay，还能投到浏览器和无线 CarLife 车机。Android 可接收本机 CarLife 画面，支持触控回传和 Wi-Fi Direct 仪表投屏。
 
@@ -10,8 +10,8 @@
 
 | 平台 | 安装包 | 版本说明 | 源码 |
 | --- | --- | --- | --- |
-| iOS / iPadOS 16+ | [IPA](https://github.com/zhangguirong/CarWithinDash/releases/download/v1.2.2/CarWithin-1.2.2-unsigned.ipa) | [1.2.2 (30)](https://github.com/zhangguirong/CarWithinDash/releases/tag/v1.2.2) | [tar.gz](https://github.com/zhangguirong/CarWithinDash/releases/download/v1.2.2/CarWithin-1.2.2-source.tar.gz) |
-| Android 8+ | [APK](https://github.com/zhangguirong/CarWithinDash/releases/download/android-v1.2.1/CarWithin-Android-1.2.1.apk) | [1.2.1 (13)](https://github.com/zhangguirong/CarWithinDash/releases/tag/android-v1.2.1) | [ZIP](https://github.com/zhangguirong/CarWithinDash/releases/download/android-v1.2.1/CarWithin-Android-1.2.1-source.zip) |
+| iOS / iPadOS 16+ | [IPA](https://github.com/zhangguirong/CarWithinDash/releases/download/v1.3.0/CarWithin-HUSKY-unsigned.ipa) | [1.3.0 (34)](https://github.com/zhangguirong/CarWithinDash/releases/tag/v1.3.0) | [tar.gz](https://github.com/zhangguirong/CarWithinDash/archive/refs/tags/v1.3.0.tar.gz) |
+| Android 8+ | [APK](https://github.com/zhangguirong/CarWithinDash/releases/download/android-v1.2.2/CarWithin-HUSKY-release.apk) | [1.2.2 (23)](https://github.com/zhangguirong/CarWithinDash/releases/tag/android-v1.2.2) | [ZIP](https://github.com/zhangguirong/CarWithinDash/archive/refs/tags/android-v1.2.2.zip) |
 
 **iOS** 需自行签名，覆盖安装请沿用原 Bundle ID 和兼容签名。**Android** 需兼容的车联组件，如小米 CarWith 或百度 CarLife+。
 
@@ -22,22 +22,23 @@
 
 ### iPhone / iPad
 
-- 在发布页 Assets 下载 `CarWithin-1.2.2-unsigned.ipa`，用你的侧载工具签名并安装。**覆盖更新时请沿用原来的 Bundle ID 和兼容的签名配置**，以保留 Wi-Fi 预设与车辆记录。
+- 在发布页 Assets 下载 `CarWithin-HUSKY-unsigned.ipa`，用你的侧载工具签名并安装。**覆盖更新时请沿用原来的 Bundle ID 和兼容的签名配置**，以保留 Wi-Fi 预设与车辆记录。
 - 最低要求 iOS/iPadOS 16.0（arm64）；iOS 16.x 上的本机 CarPlay、声音和后台行为尚未全面实测。CarWithin 使用 iOS 私有接口，系统升级后可能需要重新验证兼容性。
 
 ### Android
 
 - 最低支持 Android 8.0；同机 CarLife 需要手机具备兼容的车联组件。已安装公开版可在「设置 → 关于 → 检查更新」升级。
 
-**Android 1.2.1** 支持导入车型预设、相机扫码、复制与导出日志，新增无极 250RR 和台铃 7 寸实验档。
+**Android 1.2.2（23）** 支持导入车型预设、相机扫码、复制与导出日志，新增无极 250RR、台铃 7 寸实验档与三阳（SYM）车型；三阳 Yunmo 26 款带载荷自适应与断线重连。
 
 [![Release](https://img.shields.io/github/v/release/zhangguirong/CarWithinDash?label=release)](https://github.com/zhangguirong/CarWithinDash/releases/latest)
 
-**iOS 1.3.0（31）**
+**iOS 1.3.0（34）**
 
 - 改善返回主屏或锁屏后部分仪表画面停住的问题。Wi-Fi 恢复后，若本机 CarPlay 仍没有新帧，App 会尝试恢复视频源。
 - 优化春风 500SR、九号 4.3 寸和极核 AE2 的断线恢复。张雪 820R 会重新协商视频参数，从关键帧开始发送。
 - 改善浏览器兼容播放器在缓冲边缘卡住的问题。新增繁体中文、日语和意大利语界面。
+- 新增三阳（SYM）8 个车型档位，26 款 Yunmo 带载荷自适应与断线重连（详见[本仓库新增功能](#本仓库新增功能)）。
 - [查看版本更新记录](CHANGELOG.md)
 
 **iOS 1.2.2**
@@ -49,6 +50,15 @@
 - 以往版本见[版本更新记录](CHANGELOG.md)。
 
 </details>
+
+## 本仓库新增功能
+
+> 本仓库在[上游 CarWithin](https://github.com/xmz28/CarWithin) 基础上新增三阳（SYM）车型支持与体验改进；iOS 与 Android 分别独立发布。
+
+- **新增三阳（SYM）8 个车型档位（双端）**：EasyConn H.264 三档（Husky 150、Husky ADV 300 23 款、九妹 JOYMAX Z Plus）与 Yunmo 26 款五档（巡弋 250 / 400、飞度 5 小提琴、Husky ADV 300、Husky 150 仅标准版），均已实车出画并稳定使用。连接步骤见[三阳（SYM）仪表](docs/dashboards/README.md#三阳sym仪表)。
+- **三阳 Yunmo 载荷自适应（双端）**：链路繁忙时自动降档（画质 80→70→60→55，帧率 30→20→15→10 FPS），低载荷稳定后逐级回升，重连继承当前档位。
+- **三阳 Yunmo 断线保护（双端）**：写超时看门狗触发后每 2 秒重连、最多 3 次，稳定出流 60 秒复位计数。
+- **首页车辆卡片品牌 logo 占位（双端）**：车辆图未加载且品牌为三阳（SYM／夏杏）或贝纳利（Benelli）时显示官方品牌 logo，其他品牌不变。
 
 ## Wi-Fi 连回来了，导航画面还在更新吗？
 
@@ -71,7 +81,7 @@
 
 **[按品牌和型号查仪表](https://www.carwithin.top/#compatibility)** · [iOS 车型连接步骤](docs/dashboards/README.md) · [Android 兼容说明](android/README.md)
 
-收录九号、台铃、极核、凯越、本田、春风等品牌的部分车型。请同时核对手机平台、仪表尺寸和固件版本。**实验档还需实车验证或稳定性复测**，同品牌不同车型的结果可能不同。
+收录三阳、九号、台铃、极核、凯越、本田、春风等品牌的部分车型。请同时核对手机平台、仪表尺寸和固件版本。**实验档还需实车验证或稳定性复测**，同品牌不同车型的结果可能不同。
 
 <details>
 <summary>完整车型表、实测状态与第三方预设</summary>
@@ -83,6 +93,8 @@
 <!-- BEGIN VEHICLE_TABLE -->
 | 品牌 / 车型与尺寸 | 状态 | 连接方式与默认 IP | 官方 App 配合 | 最低版本 | 说明与文档 |
 | --- | --- | --- | --- | --- | --- |
+| **三阳** · Husky 150、Husky ADV 300（23 款）、九妹（JOYMAX Z Plus） | 实车验证 | 仪表 Wi-Fi 热点 EASYCONN_5G-xxxx（EasyConn H.264，TCP 10920/10921）（IP：192.168.49.1） | 无需（退出三阳原厂 App 投屏） | `iOS 1.3.0+ / Android 1.2.2 (23)+` | Husky 150 输出 800×352@20 FPS（1.5 Mbps）；Husky ADV 300（23 款）与九妹为同一套车机方案，1600×704 超采样 → 800×352@30 FPS（4 Mbps）。 [连接步骤](docs/dashboards/README.md#三阳sym仪表) |
+| **三阳** · 巡弋 250 / 400（26 款）、飞度 5 小提琴（26 款）、Husky ADV 300（26 款）、Husky 150（26 款，仅标准版） | 实车验证 | 仪表 Wi-Fi（Yunmo TCP 8200 JPEG，载荷自适应）（IP：192.168.4.1；部分 26 款为 10.7.63.x（以热点实际网关为准）） | 无需（仪表进互联页并退出三阳原厂 App 投屏） | `iOS 1.3.0+ / Android 1.2.2 (23)+` | 26 款共用 Yunmo 实现，1600×704 超采样 → 800×352，基准 30 FPS；链路繁忙自动降画质与帧率（最低 10 FPS），低载荷稳定后逐级回升；掉线每 2 秒重连、最多 3 次。Husky 150 仅标准版适用。 [连接步骤](docs/dashboards/README.md#三阳sym仪表) |
 | **九号** · 4.3 寸、5 寸仪表 | 实车验证 | 仪表 Wi-Fi（UDP）+ 可选蓝牙唤醒（IP：5寸 192.168.1.1 / 4.3寸 192.168.169.1） | 蓝牙配对后免官方 App；否则先开 CarWithin 再开九号出行 | `v1.0.9+` | 已验证锁屏更新与离车后自动恢复投屏；4.3／5／7 寸分别保存配对记录，支持合成 BMS 电池卡片。 [连接步骤](docs/dashboards/README.md#九号-43-寸5-寸与-7-寸仪表) |
 | **九号** · 7 寸仪表 | 实车出画 | 仪表 Wi-Fi（KCP/UDP 5012）（IP：192.168.1.1） | 先开 CarWithin，再开九号出行投屏并留后台 | `v1.0.5+` | 单台七寸仪表已确认出画，1.0.11 改善回连，支持合成 BMS 电池卡片；长时间运行仍待实测。 [连接步骤](docs/dashboards/README.md#九号-43-寸5-寸与-7-寸仪表) |
 | **台铃** · 4.3 寸（TL-DASH-V2） | 实车验证 | 仪表 Wi-Fi（PXC JPEG）（IP：192.168.1.1） | 无需（需退出其他投屏 App） | `v1.0.5+` | 480×272 最高 20 FPS，已确认实车出画、锁屏恢复与仪表自动启动。 [连接步骤](docs/dashboards/README.md#台铃-43-寸与-7-寸仪表) |
@@ -100,10 +112,6 @@
 | **赛科龙** · RT150E（宗申 RT1E 5 寸竖屏 TFT） | 实车出画 | 仪表热点 Wi-Fi（ZS_xxxx，PXC 480×720 竖屏）（IP：同网段 .1 / mDNS 自动发现） | 无需（需强退赛科龙 App，仪表停在二维码页约 10 秒） | `v1.0.8+` | 1.0.8 新增 480×720@24 竖屏档位，贡献者已确认出画。 [连接步骤](docs/dashboards/README.md#本田与赛科龙等踏板车型) |
 | **张雪** · 820R（已有适配）、500RR 25/26 款（实验） | 已有适配 | 仪表热点 Wi-Fi（820R EYLink TCP 11111/11113）（IP：820R 192.168.43.1 / 500RR 192.168.13.1 或 21.1） | 无需（加入 iteAP 热点后直接启动） | `v1.0.10+` | 1.0.10 新增 820R 档位（贡献者实车适配）；500RR 25/26 款仍为实验预设。 [协议说明](docs/ZXMOTO-EYLINK-PROTOCOL.md) |
 | **春风** · 5 寸、6.2 寸仪表 | 已有适配 | 仪表 Wi-Fi（独立 PXC TCP 10920–10922 + 10930 探测）（IP：同网段 .1（失败请填真实 IP）） | 无需（退出春风官方投屏） | `v1.0.5+` | 支持按仪表尺寸协商、断线重试与超时后自动启动；不同车型固件仍需逐台核验。 [连接步骤](docs/dashboards/README.md#春风-5-寸62-寸与-800mt-x) |
-| **春风** · 450MT、450NK、675NK、800NK Advanced | 实验档 | MotoPlay 仪表热点 | 退出原厂投屏 | `v1.1.3+` | 在 iPhone 上操作，800NK Advanced 默认预留顶部空间。 |
-| **五羊本田** · NWF150 智能扶手版 | 实验档 | 仪表 Wi-Fi | 退出原厂投屏 | `v1.1.3+` | 600×726 竖屏画布。 |
-| **高金** · STORR500 铁甲蛹 | 实验档 | 仪表 Wi-Fi | 打开仪表投屏页 | `v1.1.3+` | 480×624 竖屏输出。 |
-| **无极** · DS625X（2026 款） | 实验档 | 仪表 Wi-Fi | 退出咕咕行投屏 | `v1.1.3+` | 支持对时，输出尺寸由仪表协商。 |
 | **春风** · 800MT-X（竖屏）、700MT-ADV、800MT、675SRR、500SR | 实验档 | 仪表 Wi-Fi（EasyConn / PXC H.264）（IP：800MT-X 192.168.49.1 / 其余 mDNS 或 .1） | 无需（彻底退出春风 App；800MT-X 支持在设置页扫仪表二维码导 Wi-Fi） | `v1.1.0+` | 800MT-X 在 1.1.2 调整为 672×1104 源画布，并按仪表协商尺寸输出。675SRR 部分固件受 Wi-Fi Direct 限制。 [800MT-X 说明](docs/cfmoto-800mtx-adaptation.md) |
 | **钱江** · 26 款赛 600RS 竞技版（已出画），SRT550、赛 450 / 骁 650（实验） | 实车出画 | 仪表 Wi-Fi（EasyConn / PXC H.264）（IP：mDNS 自动发现 / 同网段 .1） | 无需（退出钱江原厂互联 App） | `v1.0.8+` | 26 款赛 600RS 竞技版为非实验档位；SRT550 与赛 450 / 骁 650 仍标实验档待实车验证。 [连接步骤](docs/dashboards/README.md#其他跨骑与拉力车型实验档) |
 | **豪爵** · UFR150 VVL | 实验档 | 仪表 Wi-Fi（PXC H.264 800×384）（IP：mDNS 自动发现 / 同网段 .1） | 无需（退出原厂互联 App） | `v1.0.10+` | 1.0.10 通过手机兼容性检查（原作者曾实车投出 800×384），持续导航与恢复待长测。 [适配记录](docs/ufr150vvl-adaptation.md) |
