@@ -4,6 +4,13 @@
 
 For release packages, checksums, and full release assets, see [GitHub Releases](https://github.com/zhangguirong/CarWithinDash/releases).
 
+## iOS 1.3.0 (34)
+
+- Merged upstream 1.3.0: improved recovery when a dashboard freezes after returning to the Home Screen or locking the phone; if Wi-Fi returns without new CarPlay frames, the app attempts to restore the video source. Improved reconnection for the CFMOTO 500SR, Ninebot 4.3-inch and ZEEHO AE2; the ZXMOTO 820R now renegotiates the video format and starts with a keyframe.
+- SYM Yunmo (HUSKY) mirroring now adapts to load: image quality and frame rate step down when the link is busy and recover gradually once load stays low; the current level survives reconnects.
+- Fixed a stall at the buffer edge in the browser compatibility player; added Traditional Chinese, Japanese and Italian interfaces; added the InstrumentLab simulated-dashboard regression tool and the [recovery test notes (Chinese)](docs/ios-1.3.0-recovery.md).
+- iOS-only release (1.3.0 / build 34). iOS and Android are now released independently; Android releases use the `android-v*` tag.
+
 ## Fork v1.2.2 (iOS 31 / Android 14)
 
 - Update checks and downloads now target the fork repository (zhangguirong/CarWithinDash); builds only move forward, following the upstream version policy.

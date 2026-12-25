@@ -4,6 +4,13 @@
 
 完整安装包、校验文件与各版详细发布附件请见 [GitHub Releases](https://github.com/zhangguirong/CarWithinDash/releases)。
 
+## iOS 1.3.0（34）
+
+- 合入上游 1.3.0：返回主屏或锁屏后部分仪表画面停住的问题改善，Wi-Fi 恢复后若本机 CarPlay 仍无新帧会尝试恢复视频源；优化春风 500SR、九号 4.3 寸与极核 AE2 的断线恢复，张雪 820R 重新协商视频参数并从关键帧开始发送。
+- 三阳 Yunmo（SYM HUSKY）投屏新增载荷自适应：链路繁忙时自动降低镜像画质与帧率，低载荷稳定后逐级回升，重连继承当前档位。
+- 改善浏览器兼容播放器在缓冲边缘卡住的问题，新增繁体中文、日语、意大利语界面；新增 InstrumentLab 模拟仪表回归工具与 [仪表回连测试记录](docs/ios-1.3.0-recovery.md)。
+- 本版仅发布 iOS（1.3.0 / build 34）；Android 与 iOS 改为独立发布，Android 后续单独使用 `android-v*` 标签发版。
+
 ## Fork v1.2.3（iOS 32 / Android 15）
 
 - 微信赞赏码换为作者本人赞赏码（516×516 方码），支付宝收款码方码同步至 iOS/docs；App 内保存赞赏码与扫码流程不变。
