@@ -309,6 +309,69 @@
           "sourceImageUrl": "https://www.xsmt.com/upload/202603/19/202603191626404200.png"
         }
       ]
+    },
+    {
+      "id": "DRG_BT_26",
+      "name": "DRG 2.5（26款）",
+      "code": "DRG BT",
+      "category": "踏板",
+      "group": "踏板",
+      "image": "images/sym/DRG_BT_26_389632ef_389632ef01.png",
+      "pageUrl": "https://www.xsmt.com/product/show-8916.html",
+      "sourceImageUrl": "https://www.xsmt.com/upload/202608/25/202608250828345586.png",
+      "status": "在售",
+      "color": "光刃银",
+      "colors": [
+        {
+          "name": "光刃银",
+          "image": "images/sym/DRG_BT_26_389632ef_389632ef01.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202608/25/202608250828345586.png"
+        },
+        {
+          "name": "疾光紫",
+          "image": "images/sym/DRG_BT_26_ca62b77b_ca62b77b02.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202608/25/202608250828379171.png"
+        },
+        {
+          "name": "迷雾白",
+          "image": "images/sym/DRG_BT_26_dfeabac8_dfeabac803.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202610/23/202610231059175611.png"
+        },
+        {
+          "name": "熔岩黑",
+          "image": "images/sym/DRG_BT_26_e594c3d3_e594c3d304.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202608/25/202608250828444123.png"
+        }
+      ]
+    },
+    {
+      "id": "JOYMAX_ZP",
+      "name": "九妹（JOYMAX Z Plus）",
+      "code": "JOYMAX Z",
+      "category": "踏板",
+      "group": "踏板",
+      "image": "images/sym/JOYMAX_ZP_9a66cb16_9a66cb1601.png",
+      "pageUrl": "https://www.xsmt.com/product/show-4313.html",
+      "sourceImageUrl": "https://www.xsmt.com/upload/202304/12/202304121143323207.png",
+      "status": "在售",
+      "color": "闪亮白",
+      "colors": [
+        {
+          "name": "闪亮白",
+          "image": "images/sym/JOYMAX_ZP_9a66cb16_9a66cb1601.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202304/12/202304121143323207.png"
+        },
+        {
+          "name": "太空灰",
+          "image": "images/sym/JOYMAX_ZP_4220faa2_4220faa202.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202304/12/202304121144181963.png"
+        },
+        {
+          "name": "消光黑",
+          "image": "images/sym/JOYMAX_ZP_4076d228_4076d22803.png",
+          "sourceImageUrl": "https://www.xsmt.com/upload/202304/12/202304121144359621.png"
+        }
+      ]
     }
   ]
 }

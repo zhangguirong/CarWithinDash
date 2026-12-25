@@ -1,0 +1,47 @@
+{
+  "brand": {
+    "id": "kaiwei",
+    "name": "凯威 MBP"
+  },
+  "models": [
+    {
+      "id": "T502X",
+      "name": "凯威 T502X（MBP Finder T502X）",
+      "code": "T502X",
+      "category": "跨骑",
+      "group": "拉力",
+      "image": "images/kaiwei/T502X_729fcec7_729fcec701.png",
+      "pageUrl": "https://www.morbidelli.com/ma-en/products/t502x",
+      "sourceImageUrl": "https://morbidelli-media-hk.oss-accelerate.aliyuncs.com/mbpmoto.com/media/25605/conversions/T502X_WHITE_WEB_5-md.png",
+      "status": "在售",
+      "color": "白色",
+      "colors": [
+        {
+          "name": "白色",
+          "image": "images/kaiwei/T502X_729fcec7_729fcec701.png",
+          "sourceImageUrl": "https://morbidelli-media-hk.oss-accelerate.aliyuncs.com/mbpmoto.com/media/25605/conversions/T502X_WHITE_WEB_5-md.png"
+        },
+        {
+          "name": "灰色",
+          "image": "images/kaiwei/T502X_58f29f39_58f29f3902.png",
+          "sourceImageUrl": "https://morbidelli-media-hk.oss-accelerate.aliyuncs.com/mbpmoto.com/media/25704/conversions/T502X_GRAY_WEB_5-md.png"
+        },
+        {
+          "name": "蓝色",
+          "image": "images/kaiwei/T502X_ea2c33cb_ea2c33cb03.png",
+          "sourceImageUrl": "https://morbidelli-media-hk.oss-accelerate.aliyuncs.com/mbpmoto.com/media/25800/conversions/T502X_BLUE_WEB_1-md.png"
+        },
+        {
+          "name": "红色",
+          "image": "images/kaiwei/T502X_07d54703_07d5470304.png",
+          "sourceImageUrl": "https://morbidelli-media-hk.oss-accelerate.aliyuncs.com/mbpmoto.com/media/25902/conversions/T502X_RED_WEB_5-md.png"
+        },
+        {
+          "name": "黑色",
+          "image": "images/kaiwei/T502X_9bc5d97a_9bc5d97a05.png",
+          "sourceImageUrl": "https://morbidelli-media-hk.oss-accelerate.aliyuncs.com/mbpmoto.com/media/26001/conversions/T502X_BLACK_WEB_5-md.png"
+        }
+      ]
+    }
+  ]
+}

@@ -14,9 +14,10 @@ enum MotorcycleProfile: String, CaseIterable {
     case cfmoto450MT, cfmoto450NK, cfmoto675NK, cfmoto800NKAdvanced
 
     case wuyangNWF150, storr500, vogeDS625X, wuyangNWZ150
-    case symHusky150, symHusky300, symCruisym400, symCruisym250, symFiddle5, symHusky300_26, symHusky150_26, symDrg250_26
+    case symHusky150, symHusky300, symCruisym400, symCruisym250, symFiddle5, symHusky300_26, symHusky150_26, symJiumei, symDrg250_26
+    case kaiweiT502X
 
-    enum Transport { case easyConn, yunmo, thinkerRide, shouqu, erya, kove24, kove450RRH264, kove800XEY }
+    enum Transport { case easyConn, yunmo, symYunmo, thinkerRide, shouqu, erya, kove24, kove450RRH264, kove800XEY }
     var transport: Transport {
         switch self {
         case .koveInstrument, .kove650, .kove450RR: return .erya
@@ -24,23 +25,30 @@ enum MotorcycleProfile: String, CaseIterable {
         case .kove800XTravel24: return .kove24
         case .kove450RRManIsland2: return .kove450RRH264
         case .shouqu, .shouqu5, .shouqu62, .shouqu5JPEG: return .shouqu
-        case .kove625X, .moriniXCape1200, .symCruisym400, .symCruisym250, .symFiddle5, .symHusky300_26, .symHusky150_26, .symDrg250_26: return .yunmo
+        case .kove625X, .moriniXCape1200: return .yunmo
+        case .symCruisym400, .symCruisym250, .symFiddle5, .symHusky300_26, .symHusky150_26, .symDrg250_26: return .symYunmo
         case .kove450Rally, .kove800X, .kove450R: return .thinkerRide
         default: return .easyConn
         }
     }
-    /// 三阳 Yunmo 车机 26 款家族（巡弋 250/400 · 飞度 5）：共用同一套仪表实现——
-    /// Yunmo 协议、仪表上报 800×352、不回显示模式确认；渲染画布跟随「画面 › 车机尺寸」设置。
-    /// 新增车型只需加 case 并挂进 transport 的 .yunmo 行，其余行为由 isSymYunmo 统一判定。
-    var isSymYunmo: Bool { self == .symCruisym400 || self == .symCruisym250 || self == .symFiddle5 || self == .symHusky300_26 || self == .symHusky150_26 || self == .symDrg250_26 }
-    /// Yunmo 仪表是否允许在未收到「显示模式确认」(A0/06) 时仅凭上报尺寸继续出画。
-    /// 凯越 625X 与三阳 Yunmo 车机实车都只上报 0x32 尺寸帧、不回 A0/06（摩托莫里尼除外）。
+    /// 三阳 Yunmo 车机 26 款家族（巡弋 250/400 · 飞度 5 · Husky 26 款）：独立 .symYunmo 传输 + SymYunmo* 协议栈，
+    /// 与通用 .yunmo（凯越 625X / 摩托莫里尼 X-Cape 1200）互不影响。仪表上报 800×352、不回显示模式确认，
+    /// CarPlay 按 2 倍 1600×704 超采样渲染，发送帧率固定 30 FPS。
+    var isSymYunmo: Bool { transport == .symYunmo }
+    /// 通用 Yunmo 仪表是否允许在未收到「显示模式确认」(A0/06) 时仅凭上报尺寸继续出画。
+    /// 凯越 625X 实车只上报 0x32 尺寸帧、不回 A0/06（摩托莫里尼需确认）；三阳走独立 SymYunmoConnection。
     var yunmoAllowsUnconfirmedMode: Bool { transport == .yunmo && self != .moriniXCape1200 }
-    /// 三阳 Yunmo 车机的 JPEG 发送帧率跟随「CarPlay 帧率」设置（30/45/60），不写死；nil = 按车型预设。
+    /// 三阳 Yunmo 车机的 JPEG 发送帧率：用户档位（15/20/30/45/60，默认 30），载荷自适应在其上限内自动升降；nil = 按车型预设。
     var symYunmoSendFPS: Int? {
         guard isSymYunmo else { return nil }
-        let saved = UserDefaults.standard.object(forKey: "carPlayMaxFPS") as? Int ?? 30
-        return [30, 45, 60].contains(saved) ? saved : 30
+        let v = UserDefaults.standard.integer(forKey: "symYunmoSendFPS")
+        return [15, 20, 30, 45, 60].contains(v) ? v : 30
+    }
+
+    /// 三阳 Yunmo 渲染画布倍率（×10 存储，1.0–3.0），基底 800×352；默认 2.0× 与原 1600×704 超采样一致。
+    var symYunmoScale: Int {
+        let v = UserDefaults.standard.integer(forKey: "symYunmoScale")
+        return (10...30).contains(v) ? v : 20
     }
     var title: String {
         let names: [Self: String] = [
@@ -67,7 +75,8 @@ enum MotorcycleProfile: String, CaseIterable {
             .kove800XHard: "凯越 800X 硬汉", .kove800XEasyConn: "凯越 800X（23 款旅行版）", .kove800XTravel24: "凯越 800X（24 款旅行版）",
             .kove450R: "凯越 450R（曼岛一代）", .kove450RR: "凯越 450RR（曼岛二代）",
             .kove450RRHighPerf: "凯越 450RR 高性能版", .kove450RRManIsland2: "凯越 450RR 曼岛Ⅱ", .ufr150vvl: "豪爵 UFR150 VVL",
-            .symHusky150: "Husky 150", .symHusky300: "Husky ADV 300（23 款）", .symCruisym400: "巡弋 400（26款）", .symCruisym250: "巡弋 250（26款）", .symFiddle5: "飞度5 小提琴（26款）", .symHusky300_26: "Husky ADV 300（26款）", .symHusky150_26: "Husky 150（26款）", .symDrg250_26: "DRG 2.5（26款）"]
+            .symHusky150: "Husky 150", .symHusky300: "Husky ADV 300（23 款）", .symJiumei: "九妹（JOYMAX Z Plus）", .symCruisym400: "巡弋 400（26款）", .symCruisym250: "巡弋 250（26款）", .symFiddle5: "飞度5 小提琴（26款）", .symHusky300_26: "Husky ADV 300（26款）", .symHusky150_26: "Husky 150（26款）",
+            .kaiweiT502X: "凯威 T502X", .symDrg250_26: "DRG 2.5（26款）"]
         return CWL(names[self]!)
     }
     var isExperimental: Bool {
@@ -75,7 +84,7 @@ enum MotorcycleProfile: String, CaseIterable {
         // On-dashboard video confirmed by the maintainer, a contributor, or a public test report.
         case .kove625X, .kove800XHard, .kove450RRManIsland2, .qjSaisai600RS,
              .ns150la, .sundiroNS125LA, .ns150gx25, .zongshenRT150E,
-             .symHusky150, .symHusky300:
+             .symHusky150, .symHusky300, .symJiumei:
             return false
         default:
             return true
@@ -119,31 +128,6 @@ enum MotorcycleProfile: String, CaseIterable {
         (320...1920).contains(width) && (320...1920).contains(height) && width.isMultiple(of: 2) && height.isMultiple(of: 2)
     }
 
-    // fork 侧定制（SymDash）：三阳 Yunmo 渲染尺寸模式（画面 › 车机尺寸）。
-    // auto=原生 1:1（800×352）；super2x=2 倍超采样（1600×704）；custom=自定义（64–4096 偶数对齐，非法回退 auto）。
-    // 语义：只改 CarPlay 渲染画布，JPEG 发送尺寸恒等于仪表上报的 800×352（与 MotorcycleOutput 的编码尺寸来源无关）。
-    static let symDashSizeModeKey = "symDashSizeMode"
-    static let symDashCustomWidthKey = "symDashCustomWidth"
-    static let symDashCustomHeightKey = "symDashCustomHeight"
-    // 与 Android 端 StreamProfile 紧凑构造器约束一致：64–1920 偶数宽高，总像素不超过 1920×1080。
-    static func isValidSymDashCustomCanvas(width: Int, height: Int) -> Bool {
-        (64...1920).contains(width) && (64...1920).contains(height)
-            && width.isMultiple(of: 2) && height.isMultiple(of: 2)
-            && width * height <= 2_073_600
-    }
-    var symDashRenderCanvas: (width: Int, height: Int)? {
-        guard isSymYunmo else { return nil }
-        let defaults = UserDefaults.standard
-        switch defaults.string(forKey: Self.symDashSizeModeKey) ?? "auto" {
-        case "super2x": return (1600, 704)
-        case "custom":
-            let width = defaults.integer(forKey: Self.symDashCustomWidthKey)
-            let height = defaults.integer(forKey: Self.symDashCustomHeightKey)
-            return Self.isValidSymDashCustomCanvas(width: width, height: height) ? (width, height) : (800, 352)
-        default: return (800, 352)
-        }
-    }
-
     var width: Int {
         if let canvas = motoplayInitialCanvas { return canvas.width }
         if self == .wuyangNWF150 { return 600 }
@@ -152,13 +136,14 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .zontes150D { return 800 }
         if [.benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026].contains(self) { return 800 }
         if self == .cfmoto800MTX { return 672 }
+        // 凯威 T502X：仪表协商 416×864，按 1.5 倍超采样为 624×1296（同为 16 的倍数）。
+        if self == .kaiweiT502X { return 624 }
         if self == .wuyangNWG150 || self == .nwt150Pro2025 || self == .wuyangNWZ150 { return 1024 }
         if self == .ufr150vvl { return 800 }
         if self == .symHusky150 { return 800 }
-        if self == .symHusky300 { return 1600 }
-        // 三阳 Yunmo 车机：渲染画布跟随「画面 › 车机尺寸」设置（默认原生 1:1，可选 2 倍超采样/自定义）；
-        // JPEG 发送尺寸恒等于仪表上报的 800×352，改档只影响清晰度与渲染开销。
-        if let canvas = symDashRenderCanvas { return canvas.width }
+        if self == .symHusky300 || self == .symJiumei { return 1600 }
+        // 三阳 Yunmo 车机：仪表上报 800×352，CarPlay 按「分辨率倍率」设置渲染再缩回发送（默认 2.0× = 1600×704，与原行为一致）。
+        if isSymYunmo { return (800 * symYunmoScale / 10 / 2) * 2 }
         if self == .kove800XHard { return 592 }
         if self == .shouqu5JPEG { return 800 }
         if let shouquVideoSize { return shouquVideoSize.width }
@@ -174,12 +159,13 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .benelli552X2025 { return 368 }
         if [.benelli552X2024, .benelli552X2024Test2, .benelli552X2026].contains(self) { return 480 }
         if self == .cfmoto800MTX { return 1104 }
+        if self == .kaiweiT502X { return 1296 }
         if self == .wuyangNWG150 || self == .wuyangNWZ150 { return 600 }
         if self == .nwt150Pro2025 { return 608 }
         if self == .ufr150vvl { return 384 }
         if self == .symHusky150 { return 352 }
-        if self == .symHusky300 { return 704 }
-        if let canvas = symDashRenderCanvas { return canvas.height }
+        if self == .symHusky300 || self == .symJiumei { return 704 }
+        if isSymYunmo { return (352 * symYunmoScale / 10 / 2) * 2 }
         if self == .kove800XHard { return 800 }
         if self == .shouqu5JPEG { return 480 }
         if let shouquVideoSize { return shouquVideoSize.height }
@@ -195,15 +181,15 @@ enum MotorcycleProfile: String, CaseIterable {
     }
     var fps: Int {
         if transport == .shouqu { return shouquVideoSize == nil ? 5 : 20 }
-        return transport == .yunmo || transport == .erya ? 10 : 30
+        return transport == .yunmo || transport == .symYunmo || transport == .erya ? 10 : 30
     }
     /// 本田车机固定把自己放在 P2P 网关位。
     var defaultAddress: String {
         if [.benelli552X2024Test2, .benelli552X2025, .benelli552X2026].contains(self) { return "192.168.0.1" }
         if self == .zontes150D || self == .sundiroNS125LA || self == .kove450RRManIsland2 || self == .kove800XHard { return "192.168.13.1" }
-        if self == .symHusky150 || self == .symHusky300 { return "192.168.49.1" }
+        if self == .symHusky150 || self == .symHusky300 || self == .symJiumei { return "192.168.49.1" }
         if self == .zongshenRT150E { return "" }
-        return transport == .yunmo ? "192.168.4.1" : ""
+        return transport == .yunmo || transport == .symYunmo ? "192.168.4.1" : ""
     }
     var usesEryaPorts: Bool { transport == .erya || transport == .kove450RRH264 }
     var byteCatBLE: Bool { self == .kove450Rally }
@@ -212,11 +198,9 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .shouqu5JPEG { return "JPEG · TCP 10710" }
         if shouquVideoSize != nil { return CWL("H.264 · 跟随仪表尺寸") }
         if self == .symHusky150 { return CWL("EasyConn · H.264 · 800×352 · 20 FPS · 1.5Mbps") }
-        if self == .symHusky300 { return CWL("EasyConn · H.264 · 1600×704 超采样 → 800×352 · 30 FPS · 4Mbps") }
-        if isSymYunmo {
-            let canvas = symDashRenderCanvas ?? (800, 352)
-            return CWL("Yunmo · JPEG · 渲染 {1}×{2} → 发送 800×352 · 帧率跟随「CarPlay 帧率」设置", [String(canvas.width), String(canvas.height)])
-        }
+        if self == .symHusky300 || self == .symJiumei { return CWL("EasyConn · H.264 · 1600×704 超采样 → 800×352 · 30 FPS · 4Mbps") }
+        if isSymYunmo { return CWL("Yunmo · JPEG · 1600×704 超采样 → 800×352 · 帧率固定 30 FPS") }
+        if self == .kaiweiT502X { return CWL("EasyConn · H.264 · 624×1296（1.5×）→ 416×864 · 30 FPS · 3.5Mbps") }
         if self == .kove650 { return "ITY · H.264 · 1280×640 · 25 FPS" }
         switch transport {
         case .kove800XEY: return "592×800 · H.264 · 30 FPS"
@@ -225,6 +209,7 @@ enum MotorcycleProfile: String, CaseIterable {
         case .shouqu: return CWL("480×208 · JPEG · 目标 5 FPS · 仪表逐帧拉取")
         case .easyConn: return CWL("EasyConn / PXC · H.264 · 尺寸由仪表协商")
         case .yunmo: return CWL("Yunmo · JPEG · 目标 10 FPS · 尺寸由仪表协商")
+        case .symYunmo: return CWL("Yunmo · JPEG · 1600×704 超采样 → 800×352 · 帧率固定 30 FPS")
         case .kove24: return "ThinkerRide · H.264 · 600×1024"
         case .thinkerRide: return "ThinkerRide · H.264 · \(width)×\(height) · 30 FPS"
         }
@@ -246,6 +231,9 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .cfmoto800MTX {
             return CWL("停车后彻底退出官方春风 App。使用左手把菜单按键（短按 ENT → 选择「手机互联」→ 短按 ENT）打开 800MT-X 仪表的 MotoPlay 二维码页面，可在此页「扫码仪表二维码」导入 Wi-Fi 信息，再在 iPhone 系统设置加入仪表 Wi-Fi 后启动 CarPlay。源画布为 672×1104 竖屏（按实车 460×750 对齐后的 448×736 等比 1.5 倍输出，兼顾 iOS 16+ 图标间距与满屏无黑边，亦兼容更高竖屏动态协商），可在设置调整「图标大小」或「CarPlay 显示区域」底部边距避让车速浮窗；声音走 iPhone 或头盔蓝牙，操作在手机端完成。")
         }
+        if self == .kaiweiT502X {
+            return CWL("停车后打开 T502X 仪表的手机互联页面，让 iPhone 加入仪表 Wi-Fi（热点 DIRECT-T502X-xxxx，网关 192.168.13.1），退出原厂 App 后启动 CarPlay。仪表协商 416×864 竖屏，CarPlay 按 1.5 倍超采样 624×1296 渲染后缩回，满幅无上下黑边；协议复用春风 800MT-X 的 EasyConn/PXC 握手（30 FPS / 3.5Mbps）。实验档，声音与操作均在 iPhone 端。")
+        }
         if self == .nwt150Pro2025 { return CWL("停车后打开仪表的手机互联页面，让 iPhone 连接仪表 Wi-Fi。结束五羊本田 App 的投屏后，启动 CarPlay。仪表 IP 可留空自动查找，或填写同网段内的实际 IP。") }
         if self == .wuyangNWG150 {
             return CWL("停车后打开仪表手机互联页面，让 iPhone 加入 NWG150- 开头的仪表 Wi-Fi，结束五羊本田 App 的投屏后，在这里启动 CarPlay。源画面为 1024×600，持续出画和延迟仍待实车复测。")
@@ -264,12 +252,12 @@ enum MotorcycleProfile: String, CaseIterable {
             return CWL("在仪表的手机互联页面选择苹果模式。在 iPhone「设置 → 无线局域网」加入仪表显示的 Wi-Fi，然后发送测试图案，或启动本机 CarPlay。仪表 IP 可留空自动查找。声音走 iPhone 或蓝牙。")
         }
         if self == .symHusky150_26 {
-            return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，渲染画布跟随「画面 › 车机尺寸」设置（自动=原生 1:1，可选 2 倍超采样/自定义），画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送帧率跟随「CarPlay 帧率」设置（默认 30，可选 45/60）。注意：仅支持标准版哈士奇 150，青春版车机不适用此档。")
+            return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，CarPlay 按 2 倍 1600×704 宽屏渲染后缩回 800×352，画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送帧率固定 30 FPS。注意：仅支持标准版哈士奇 150，青春版车机不适用此档。")
         }
         if isSymYunmo {
-            return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，渲染画布跟随「画面 › 车机尺寸」设置（自动=原生 1:1，可选 2 倍超采样/自定义），画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送帧率跟随「CarPlay 帧率」设置（默认 30，可选 45/60）。")
+            return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，CarPlay 按 2 倍 1600×704 宽屏渲染后缩回 800×352，画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送帧率固定 30 FPS。")
         }
-        if self == .symHusky150 || self == .symHusky300 {
+        if self == .symHusky150 || self == .symHusky300 || self == .symJiumei {
             return CWL("加入车机热点 EASYCONN_5G-xxxx（默认密码 12345678），在『当前输出』选择本档位并点『使用当前 Wi-Fi 热点（AP）』，退出原厂 App 后启动 CarPlay。媒体/视频端口 10921/10920（150、300 实车均由此回连）；300 以 1600×704 超采样缩到车机协商的 800×352。")
         }
         var text = self == .shouqu ? CWL("首驱 480×208 已收到实车投屏成功反馈。先让 iPhone 加入仪表 Wi-Fi，启动仪表互联页面，再在这里启动 CarPlay。声音沿用 iPhone 或蓝牙。") : CWL("此车型尚未通过 CarWithin 实车验证。先让 iPhone 加入仪表 Wi-Fi，启动仪表互联页面，再在这里启动 CarPlay。声音沿用 iPhone 或蓝牙。")
@@ -329,7 +317,7 @@ enum MotorcycleProfile: String, CaseIterable {
                          label: title, discoversEasyConn: true, pxcVariant: .easyConnLegacy,
                          overridesLegacyCaptureSize: self == .benelli552X2025)
         }
-        if self == .cfmoto800MTX {
+        if self == .cfmoto800MTX || self == .kaiweiT502X {
             return .init(width: width, height: height, fps: 30, bitrate: 3_500_000,
                          label: title, discoversEasyConn: true, pxcVariant: .cfmoto800MTX)
         }
@@ -370,6 +358,13 @@ enum MotorcycleProfile: String, CaseIterable {
             // 改用 2 倍整数超采样 1600×704（与 800×352 同宽高比），由 fittedImage
             // 通过 vImage 精确缩到车机协商的 800×352。帧率对齐车机 reference=30，
             // 码率同实测清晰的 NS150GX。
+            return .init(width: 1600, height: 704, fps: 30, bitrate: 4_000_000,
+                         label: title, discoversEasyConn: true, pxcVariant: .symHusky300,
+                         packageOverride: "com.yunpiansong.motofun")
+        }
+        if self == .symJiumei {
+            // 九妹（JOYMAX Z Plus，2023 款 TFT 互联仪表）与哈士奇 300（23 款）实车为同一套
+            // EasyConn/PXC 车机方案，协议参数、原厂包名完全复用 300 档。
             return .init(width: 1600, height: 704, fps: 30, bitrate: 4_000_000,
                          label: title, discoversEasyConn: true, pxcVariant: .symHusky300,
                          packageOverride: "com.yunpiansong.motofun")

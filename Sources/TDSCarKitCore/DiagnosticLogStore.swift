@@ -139,6 +139,34 @@ public final class DiagnosticLogStore {
         queue.sync { enumerateFiles() }
     }
 
+    /// Chronological tail across stored log files, redacted line-by-line, for telemetry upload.
+    public func recentLines(maxLines: Int = 200, maxBytes: Int = 32_768) -> String {
+        queue.sync {
+            var lines: [String] = []
+            for file in enumerateFiles().reversed() {
+                guard let handle = try? FileHandle(forReadingFrom: file.url) else { continue }
+                defer { try? handle.close() }
+                let chunk = 128 * 1024
+                let total = (try? handle.seekToEnd()) ?? 0
+                let start = total > UInt64(chunk) ? total - UInt64(chunk) : 0
+                try? handle.seek(toOffset: start)
+                guard let data = try? handle.readToEnd(), !data.isEmpty else { continue }
+                var text = String(decoding: data, as: UTF8.self)
+                if start > 0, let newline = text.firstIndex(of: "\n") {
+                    text = String(text[text.index(after: newline)...])
+                }
+                lines.append(contentsOf: text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init))
+            }
+            let tail = lines.suffix(max(0, maxLines)).map { Self.redactCredentials(in: $0) }
+            let joined = tail.joined(separator: "\n")
+            let bytes = Data(joined.utf8)
+            guard bytes.count > maxBytes else { return joined }
+            var slice = bytes.suffix(max(0, maxBytes))
+            while let first = slice.first, (first & 0xC0) == 0x80 { slice = slice.dropFirst() }
+            return String(decoding: slice, as: UTF8.self)
+        }
+    }
+
     /// Reads up to `maxBytes` from the tail of `fileURL` on the store queue for responsive UI display.
     public func readPreview(
         of fileURL: URL,

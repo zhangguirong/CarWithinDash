@@ -106,11 +106,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     // fork 侧定制（SymDash）：请求帧率与 Android 端保持同步，固定 20/30/60 三档（原「自动」档已移除）。
     private let frameRateControl = ChoiceMenu(items: ["20 FPS", "30 FPS", "60 FPS"])
     /// 三阳哈士奇 150/300 与三阳 Yunmo 车机（巡弋 250/400 · 飞度 5）的 CarPlay 帧率上限；
-    /// 哈士奇仪表链路的编码帧率仍按车型预设，三阳 Yunmo 车机的 JPEG 发送帧率跟随此设置。
+    /// 哈士奇仪表链路的编码帧率仍按车型预设；三阳 Yunmo 车机不显示此控件（发送/渲染固定 30）。
     private let carPlayFrameRateControl = ChoiceMenu(items: ["30 FPS", "45 FPS", "60 FPS"])
-    // fork 侧定制（SymDash）：三阳 Yunmo 渲染尺寸模式（画面 › 车机尺寸）。
-    private let symDashSizeControl = ChoiceMenu(items: [CWL("自动"), CWL("2 倍"), CWL("自定义")])
-    private let symDashCustomField = UITextField()
+    // 三阳 Yunmo 投屏画质（仅 symYunmo 档位显示）：倍率以 800×352 为基底，帧率为发送上限。
+    private let symScaleControl = ChoiceMenu(items: ["1.0×", "1.5×", "2.0×", "2.5×", "3.0×"])
+    private let symFpsControl = ChoiceMenu(items: ["15 FPS", "20 FPS", "30 FPS", "45 FPS", "60 FPS"])
     private let codecControl = ChoiceMenu(items: [CWL("自动"), "H.264", "H.265"])
     /// 0 = follow the head unit's screen, 1 = the fixed resolution.
     private let sizeModeControl = ChoiceMenu(items: [CWL("跟随车机"), CWL("固定尺寸")])
@@ -245,6 +245,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let cfmotoAddressField = UITextField()
     private let instrumentAutoStartSwitch = UISwitch()
     private let connectionAutoStartSwitch = UISwitch()
+    private let telemetrySwitch = UISwitch()
     private var instrumentAutoStartTimer: Timer?
     private var instrumentAutoStartProbing = false
     private var instrumentProbe: NinebotOutput.DiscoveryProbe?
@@ -476,10 +477,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         case symHusky150 = 73, symHusky300 = 74
         case symCruisym400 = 75, symCruisym250 = 76, symFiddle5 = 77
         case symHusky300_26 = 78, symHusky150_26 = 79, symDrg250_26 = 80
+        case symJiumei = 81
+        case kaiweiT502X = 82
         case carLinkDirect = 201
         case declaredProtocol = 202
         // Display order is independent of the persisted raw values above.
-        static let menuOrder: [Self] = [.browser, .carLife, .carLinkDirect, .airPlay, .symHusky150, .symHusky300, .symHusky300_26, .symHusky150_26, .symCruisym250, .symCruisym400, .symFiddle5, .symDrg250_26, .ninebot43, .ninebot, .ninebotSeven, .tailing, .tailingSeven, .zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3, .cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto450MT, .cfmoto450NK, .cfmoto675NK, .cfmoto800NKAdvanced, .cfmoto675SRR, .shouqu, .shouqu5, .shouqu5JPEG, .shouqu62, .ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150, .wuyangNWZ150, .nwt150Pro2025, .nwt150Compatible, .wuyangNWF150, .storr500, .zongshenRT150E, .ufr150vvl, .zxmoto820r, .zxmoto25, .zxmoto26, .benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .benelliTRK, .vogeDS625X, .vogeDS800X, .zontes150D, .zontes368E, .zontes368G, .zontes703RR, .qjSRT550, .kove625X, .moriniXCape1200, .kove450Rally, .kove800X, .kove650, .qjSaisai450, .qjSaisai600RS, .cfmoto500SR, .vogeSR150C, .voge250RR, .kove800XEasyConn, .kove800XTravel24, .kove450R, .kove450RR, .kove450RRHighPerf, .kove450RRManIsland2, .kove800XHard]
+        static let menuOrder: [Self] = [.browser, .carLife, .carLinkDirect, .airPlay, .symHusky150, .symHusky300, .symJiumei, .symHusky300_26, .symHusky150_26, .symCruisym250, .symCruisym400, .symFiddle5, .symDrg250_26, .ninebot43, .ninebot, .ninebotSeven, .tailing, .tailingSeven, .zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3, .cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto450MT, .cfmoto450NK, .cfmoto675NK, .cfmoto800NKAdvanced, .cfmoto675SRR, .shouqu, .shouqu5, .shouqu5JPEG, .shouqu62, .ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150, .wuyangNWZ150, .nwt150Pro2025, .nwt150Compatible, .wuyangNWF150, .storr500, .zongshenRT150E, .ufr150vvl, .zxmoto820r, .zxmoto25, .zxmoto26, .benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .benelliTRK, .vogeDS625X, .vogeDS800X, .zontes150D, .zontes368E, .zontes368G, .zontes703RR, .qjSRT550, .kove625X, .moriniXCape1200, .kove450Rally, .kove800X, .kove650, .qjSaisai450, .qjSaisai600RS, .cfmoto500SR, .vogeSR150C, .voge250RR, .kove800XEasyConn, .kove800XTravel24, .kove450R, .kove450RR, .kove450RRHighPerf, .kove450RRManIsland2, .kove800XHard, .kaiweiT502X]
         var menuIndex: Int { Self.menuOrder.firstIndex(of: self)! }
         var isZXMoto: Bool { self == .zxmoto25 || self == .zxmoto26 }
         var zxmotoPresetAddress: String? {
@@ -599,6 +602,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             case .symHusky300_26: return .symHusky300_26
             case .symHusky150_26: return .symHusky150_26
             case .symDrg250_26: return .symDrg250_26
+            case .symJiumei: return .symJiumei
+            case .kaiweiT502X: return .kaiweiT502X
             default: return nil
             }
         }
@@ -713,7 +718,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     override var prefersHomeIndicatorAutoHidden: Bool { fullscreenContainer != nil }
     private var displayedVideo = false
     private var identity: AccessoryIdentity?
-    private var running = false
+    private var running = false {
+        didSet { TelemetryReporter.setProjecting(running) }
+    }
     private var checkingForUpdates = false
     private var updateCheckTask: Task<Void, Never>?
     private var updateTimer: Timer?
@@ -1240,7 +1247,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             case .zeeho62:
                 guard self.outputMode == .zeeho else { return }
             case .cfmoto:
-                guard self.outputMode.cfmoto || self.outputMode == .cfmoto800MTX else { return }
+                guard self.outputMode.cfmoto || self.outputMode == .cfmoto800MTX || self.outputMode == .kaiweiT502X else { return }
             }
             let reason = instrument == .ninebot
                 ? CWL("九号仪表已回连，正在恢复 CarPlay 视频源")
@@ -2630,38 +2637,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         restartCarPlay(reason: CWL("帧率改为 {1} FPS", [String(describing: plan.fps)]))
     }
 
-    // fork 侧定制（SymDash）：车机尺寸模式切换。只改渲染画布，JPEG 发送尺寸恒为仪表上报的 800×352。
-    @objc private func symDashSizeChanged() {
-        let modes = ["auto", "super2x", "custom"]
-        let mode = modes[max(0, symDashSizeControl.selectedSegmentIndex)]
-        UserDefaults.standard.set(mode, forKey: MotorcycleProfile.symDashSizeModeKey)
-        symDashCustomField.isEnabled = mode == "custom"
-        reloadVisibleSettings()
-        guard running, modeControl.selectedSegmentIndex == 1 else { return }
-        let titles = [CWL("自动"), CWL("2 倍"), CWL("自定义")]
-        restartCarPlay(reason: CWL("车机尺寸已改为「{1}」", [titles[max(0, symDashSizeControl.selectedSegmentIndex)]]))
-    }
-
-    // 自定义尺寸输入：宽松解析（x/×/*/，/，均可分隔），64–4096 偶数对齐；非法输入不保存并回退当前生效值。
-    @objc private func symDashCustomEdited() {
+    // 三阳 Yunmo 投屏画质（倍率/发送帧率）：写设置，下次投屏生效。
+    @objc private func symProjectionQualityChanged() {
         let defaults = UserDefaults.standard
-        let text = (symDashCustomField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let parts = text.split(whereSeparator: { "xX×*，, ".contains($0) }).compactMap { Int($0) }
-        guard parts.count == 2, MotorcycleProfile.isValidSymDashCustomCanvas(width: parts[0], height: parts[1]) else {
-            if let width = defaults.object(forKey: MotorcycleProfile.symDashCustomWidthKey) as? Int,
-               let height = defaults.object(forKey: MotorcycleProfile.symDashCustomHeightKey) as? Int,
-               MotorcycleProfile.isValidSymDashCustomCanvas(width: width, height: height) {
-                symDashCustomField.text = "\(width)×\(height)"
-            } else {
-                symDashCustomField.text = ""
-            }
-            alert(CWL("自定义尺寸无效"), CWL("请输入 64–1920 之间的偶数宽高，总像素不超过 1920×1080，例如 1600×704。"))
-            return
-        }
-        defaults.set(parts[0], forKey: MotorcycleProfile.symDashCustomWidthKey)
-        defaults.set(parts[1], forKey: MotorcycleProfile.symDashCustomHeightKey)
-        guard running, modeControl.selectedSegmentIndex == 1 else { return }
-        restartCarPlay(reason: CWL("车机尺寸已改为 {1}×{2}", [String(parts[0]), String(parts[1])]))
+        defaults.set([15, 20, 30, 45, 60][max(0, symFpsControl.selectedSegmentIndex)], forKey: "symYunmoSendFPS")
+        defaults.set([10, 15, 20, 25, 30][max(0, symScaleControl.selectedSegmentIndex)], forKey: "symYunmoScale")
     }
 
     // fork 侧定制（SymDash）：GitHub 下载加速开关。
@@ -2726,7 +2706,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if let profile = outputMode.motorcycleProfile {
             let icon = ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
             let learned = profile.motoplaySourceCanvas(ssid: ssidField.text ?? "")
-            let fps = (profile == .symHusky150 || profile == .symHusky300) ? selectedCarPlayMaxFPS : 30
+            let fps = (profile == .symHusky150 || profile == .symHusky300 || profile == .symJiumei) ? selectedCarPlayMaxFPS : 30
             return DisplayPlan(width: learned?.width ?? profile.width, height: learned?.height ?? profile.height,
                                fps: fps, codec: .h264, iconWidthMM: icon)
         }
@@ -4540,7 +4520,7 @@ extension ReceiverViewController {
     /// settings pages; the rest of this controller reads them directly.
     fileprivate func configureSettingsControls() {
         let brands: [(String, [HeadUnitOutput])] = [
-            (CWL("三阳"), [.symHusky150, .symHusky300, .symHusky300_26, .symHusky150_26, .symCruisym250, .symCruisym400, .symFiddle5, .symDrg250_26]),
+            (CWL("三阳"), [.symHusky150, .symHusky300, .symJiumei, .symHusky300_26, .symHusky150_26, .symCruisym250, .symCruisym400, .symFiddle5, .symDrg250_26]),
             (CWL("九号"), [.ninebot43, .ninebot, .ninebotSeven]),
             (CWL("台铃"), [.tailing, .tailingSeven]),
             (CWL("极核"), [.zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3]),
@@ -4555,7 +4535,8 @@ extension ReceiverViewController {
             (CWL("升仕"), [.zontes150D, .zontes368E, .zontes368G, .zontes703RR]),
             (CWL("钱江"), [.qjSRT550, .qjSaisai450, .qjSaisai600RS]),
             (CWL("凯越"), [.kove625X, .kove650, .kove450Rally, .kove450R, .kove450RR, .kove450RRManIsland2, .kove450RRHighPerf, .kove800X, .kove800XEasyConn, .kove800XTravel24, .kove800XHard]),
-            (CWL("摩托莫里尼"), [.moriniXCape1200])
+            (CWL("摩托莫里尼"), [.moriniXCape1200]),
+            (CWL("凯威"), [.kaiweiT502X])
         ]
         headUnitOutput.groups = brands.map { ChoiceMenu.Group(title: $0.0, indices: $0.1.map(\.menuIndex)) }
 
@@ -4567,6 +4548,8 @@ extension ReceiverViewController {
         }
         debugModeSwitch.isOn = LocalDiagnosticLog.isDebugModeEnabled
         debugModeSwitch.addTarget(self, action: #selector(debugModeChanged), for: .valueChanged)
+        telemetrySwitch.isOn = TelemetryReporter.isEnabled
+        telemetrySwitch.addTarget(self, action: #selector(telemetryChanged(_:)), for: .valueChanged)
         let defaults = UserDefaults.standard
         if !defaults.bool(forKey: "didApplyLeftHandDefaultV2") {
             defaults.set(false, forKey: "rightHandDrive"); defaults.set(true, forKey: "didApplyLeftHandDefaultV2")
@@ -4587,16 +4570,6 @@ extension ReceiverViewController {
         sizeModeControl.selectedSegmentIndex = defaults.object(forKey: "displaySizeMode") as? Int ?? 0
         frameRateControl.selectedSegmentIndex = [20: 0, 30: 1, 60: 2][defaults.object(forKey: "displayMaxFPS") as? Int ?? 60] ?? 2
         carPlayFrameRateControl.selectedSegmentIndex = [30: 0, 45: 1, 60: 2][defaults.object(forKey: "carPlayMaxFPS") as? Int ?? 30] ?? 0
-        symDashSizeControl.selectedSegmentIndex = ["auto": 0, "super2x": 1, "custom": 2][defaults.string(forKey: MotorcycleProfile.symDashSizeModeKey) ?? "auto"] ?? 0
-        symDashCustomField.isEnabled = symDashSizeControl.selectedSegmentIndex == 2
-        if let width = defaults.object(forKey: MotorcycleProfile.symDashCustomWidthKey) as? Int,
-           let height = defaults.object(forKey: MotorcycleProfile.symDashCustomHeightKey) as? Int,
-           MotorcycleProfile.isValidSymDashCustomCanvas(width: width, height: height) {
-            symDashCustomField.text = "\(width)×\(height)"
-        } else {
-            symDashCustomField.text = ""
-        }
-        symDashCustomField.addTarget(self, action: #selector(symDashCustomEdited), for: .editingDidEnd)
         codecControl.selectedSegmentIndex = ["auto": 0, "h264": 1, "h265": 2][defaults.string(forKey: "videoCodec") ?? "h264"] ?? 1
         let savedWidth = defaults.object(forKey: "widthPhysicalMM") as? Int ?? CarPlayInfo.defaultWidthPhysicalMM
         iconSizeControl.selectedSegmentIndex = ReceiverConfiguration.iconSizes.firstIndex { $0.widthMM == savedWidth } ?? 1
@@ -4610,7 +4583,10 @@ extension ReceiverViewController {
         carButtonSwitch.isOn = defaults.object(forKey: "carButton") as? Bool ?? true
         frameRateControl.addTarget(self, action: #selector(frameRateChanged), for: .valueChanged)
         carPlayFrameRateControl.addTarget(self, action: #selector(frameRateChanged), for: .valueChanged)
-        symDashSizeControl.addTarget(self, action: #selector(symDashSizeChanged), for: .valueChanged)
+        symScaleControl.addTarget(self, action: #selector(symProjectionQualityChanged), for: .valueChanged)
+        symFpsControl.addTarget(self, action: #selector(symProjectionQualityChanged), for: .valueChanged)
+        symFpsControl.selectedSegmentIndex = [15: 0, 20: 1, 30: 2, 45: 3, 60: 4][(UserDefaults.standard.object(forKey: "symYunmoSendFPS") as? Int) ?? 30] ?? 2
+        symScaleControl.selectedSegmentIndex = [10: 0, 15: 1, 20: 2, 25: 3, 30: 4][(UserDefaults.standard.object(forKey: "symYunmoScale") as? Int) ?? 20] ?? 2
         let displayControls: [UIControl] = [resolutionControl, aspectRatioControl, sizeModeControl, codecControl, iconSizeControl,
                                             performanceControl, autoRestartSwitch, showTouchesSwitch, instrumentTouchSwitch, carButtonSwitch]
         displayControls.forEach { $0.addTarget(self, action: #selector(displaySettingChanged), for: .valueChanged) }
@@ -5464,32 +5440,21 @@ extension ReceiverViewController {
                 ])]
     }
 
-    // fork 侧定制（SymDash）：三阳 Yunmo 渲染尺寸 section。自定义档位时显示输入行。
-    private func symDashSizeSection() -> SettingsSection {
-        let mode = UserDefaults.standard.string(forKey: MotorcycleProfile.symDashSizeModeKey) ?? "auto"
-        var rows: [SettingsRow] = [.control(CWL("车机尺寸"), icon: ("arrow.up.left.and.arrow.down.right", .systemTeal), symDashSizeControl)]
-        if mode == "custom" {
-            rows.append(.field(CWL("自定义尺寸"), symDashCustomField, placeholder: CWL("如 1600×704")))
-        }
-        return SettingsSection(footer: CWL("只改手机端渲染画布：自动=原生 1:1（800×352）；2 倍=1600×704 超采样，图标更清晰；自定义支持 64–4096 的偶数宽高。发送给仪表的画面始终按仪表上报的 800×352 编码。修改后自动重启 CarPlay。"), rows)
-    }
-
     fileprivate func displayPage() -> SettingsPageController {
         page(CWL("画面")) { [unowned self] in
             if let profile = outputMode.motorcycleProfile {
                 let sizeControl = profile == .kove800XTravel24 ? koveIconSizeControl : iconSizeControl
                 var sections: [SettingsSection] = [SettingsSection(outputMode == .nwt150Compatible ? outputMode.title : profile.title, footer: motorcycleInstructions(profile), [.info(CWL("仪表画面"), profile.detail)])]
-                if profile == .symHusky150 || profile == .symHusky300 {
+                if profile == .symHusky150 || profile == .symHusky300 || profile == .symJiumei {
                     let instrumentFPS = profile.pxcProfile.fps
                     sections.append(SettingsSection(footer: CWL("修改后自动重启 CarPlay。此选项调整 CarPlay 画面帧率上限（30–60 FPS）；仪表链路仍按车型预设 {1} FPS 编码。", [String(describing: instrumentFPS)]), [
                         .control(CWL("CarPlay 帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), carPlayFrameRateControl)
                     ]))
                 } else if profile.isSymYunmo {
-                    sections.append(SettingsSection(footer: CWL("修改后自动重启 CarPlay。此选项调整 CarPlay 画面帧率上限（30–60 FPS）；三阳 Yunmo 车机的 JPEG 发送帧率也跟随此设置。"), [
-                        .control(CWL("CarPlay 帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), carPlayFrameRateControl)
+                    sections.append(SettingsSection(footer: CWL("分辨率倍率以 800×352 为基底（默认 2.0× = 1600×704 超采样），发送尺寸恒为仪表上报的 800×352；帧率为发送上限，载荷自适应在其上限内自动升降。修改后下次投屏生效；设备过热时自动恢复默认。"), [
+                        .control(CWL("分辨率倍率"), icon: ("arrow.up.left.and.arrow.down.right", .systemPurple), symScaleControl),
+                        .control(CWL("发送帧率"), icon: ("gauge.with.dots.needle.67percent", .systemGreen), symFpsControl)
                     ]))
-                    // fork 侧定制（SymDash）：渲染尺寸档位。发送给仪表的 JPEG 始终按仪表上报的 800×352 编码。
-                    sections.append(symDashSizeSection())
                 }
                 sections.append(viewAreaSection())
                 sections.append(SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), sizeControl)]))
@@ -7129,9 +7094,35 @@ extension ReceiverViewController {
         return SettingsSection(CWL("诊断信息"), rows)
     }
 
+    @objc private func telemetryChanged(_ sender: UISwitch) {
+        TelemetryReporter.isEnabled = sender.isOn
+        if sender.isOn { TelemetryReporter.flush() }
+    }
+
+    private func promptManualReport() {
+        let alert = UIAlertController(title: CWL("上报问题"), message: CWL("描述问题，可留空（会附带留存日志）"), preferredStyle: .alert)
+        alert.addTextField { $0.placeholder = CWL("描述问题，可留空") }
+        alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
+        alert.addAction(UIAlertAction(title: CWL("发送"), style: .default) { [weak self, weak alert] _ in
+            let text = alert?.textFields?.first?.text ?? ""
+            TelemetryReporter.reportManual(text)
+            self?.alert(CWL("已提交"), CWL("有网络时自动发送"))
+        })
+        present(alert, animated: true)
+    }
+
+    private func telemetrySection() -> SettingsSection {
+        SettingsSection(CWL("问题上报"), footer: CWL("自动上报默认开启。仅上报崩溃与仪表连接失败的关键报错及最近日志（已隐藏密码等敏感信息）；手动上报不受开关限制。"), [
+            .control(CWL("自动上报错误日志"), icon: ("paperplane.fill", .systemGreen), telemetrySwitch),
+            .action(CWL("上报问题"), icon: ("envelope.fill", .systemIndigo)) { [weak self] in self?.promptManualReport() }
+        ])
+    }
+
     private func diagnosticsPage() -> SettingsPageController {
         page(CWL("诊断与实验")) { [unowned self] in
-            experimentSections() + [mirrorSection()] + [diagnosticsSection()]
+            var sections = experimentSections()
+            sections.insert(self.telemetrySection(), at: 1)
+            return sections + [mirrorSection()] + [diagnosticsSection()]
         }
     }
 

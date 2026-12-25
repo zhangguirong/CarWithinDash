@@ -14,8 +14,8 @@ class PortraitCanvasAndDecoderTest {
         val u = ByteBuffer.wrap(byteArrayOf(80,0,220.toByte(),0,80))
         val v = ByteBuffer.wrap(byteArrayOf(220.toByte(),0,80,0,220.toByte()))
         H264Decoder.convertYuv420ToArgb(y,6,1,u,6,2,v,6,2,
-            1,0,4,1,4,1,colors,ByteArray(4),ByteArray(5),ByteArray(5),
-            IntArray(4),IntArray(4),IntArray(4))
+            1,0,4,1,4,1,colors,Array(1){ByteArray(4)},ByteArray(5),ByteArray(5),
+            IntArray(4),IntArray(4),IntArray(4),IntArray(4))
         assertRedDominant(colors[0])
         assertBlueDominant(colors[1])
         assertBlueDominant(colors[2])
@@ -107,8 +107,8 @@ class PortraitCanvasAndDecoderTest {
             ub, uStride, 1,
             vb, vStride, 1,
             cropLeft, cropTop, srcW, srcH, srcW, srcH,
-            argbFull, ByteArray(srcW), ByteArray(srcW / 2), ByteArray(srcW / 2),
-            IntArray(srcW), IntArray(srcW), IntArray(srcW),
+            argbFull, Array(1){ByteArray(srcW)}, ByteArray(srcW / 2), ByteArray(srcW / 2),
+            IntArray(srcW), IntArray(srcW), IntArray(srcW), IntArray(srcW),
         )
         assertEquals((235 + 128) / 2, fullLuma)
         assertEquals(0xFFFFFFFF.toInt(), argbFull[0])
@@ -129,8 +129,8 @@ class PortraitCanvasAndDecoderTest {
             ub, uStride, 1,
             vb, vStride, 1,
             cropLeft, cropTop, srcW, srcH, outW, outH,
-            argbScaled, ByteArray(srcW), ByteArray(srcW / 2), ByteArray(srcW / 2),
-            IntArray(outW), IntArray(outW), IntArray(outW),
+            argbScaled, Array(2){ByteArray(srcW)}, ByteArray(srcW / 2), ByteArray(srcW / 2),
+            IntArray(outW), IntArray(outW), IntArray(outW), IntArray(outW),
         )
         assertEquals((235 + 128) / 2, scaledLuma)
         assertEquals(0xFFFFFFFF.toInt(), argbScaled[0])
@@ -162,8 +162,8 @@ class PortraitCanvasAndDecoderTest {
             ub, w, 2,
             vb, w, 2,
             0, 0, w, h, w, h,
-            argb, ByteArray(w), ByteArray(uvRowBytes), ByteArray(uvRowBytes),
-            IntArray(w), IntArray(w), IntArray(w),
+            argb, Array(1){ByteArray(w)}, ByteArray(uvRowBytes), ByteArray(uvRowBytes),
+            IntArray(w), IntArray(w), IntArray(w), IntArray(w),
         )
         assertEquals(128, avg)
         assertBlueDominant(argb[argb.lastIndex])

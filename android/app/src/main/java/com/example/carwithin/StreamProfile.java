@@ -1,6 +1,6 @@
 package com.example.carwithin;
 
-public record StreamProfile(int width, int height, int fps, int bitrate, int rotation, Scale scale, Codec codec, int jpegQuality, Transport transport, boolean qj550Es, boolean symMark) {
+public record StreamProfile(int width, int height, int fps, int bitrate, int rotation, Scale scale, Codec codec, int jpegQuality, Transport transport, boolean qj550Es) {
     /** Temporary product gate. Set true to restore Ninebot 4.3 UI, preset and saved profiles. Protocol sources stay intact. */
     public static final boolean NINEBOT_JPEG43_ENABLED = true;
     public boolean isAvailable(){return NINEBOT_JPEG43_ENABLED || codec!=Codec.JPEG || transport==Transport.TAILING_TCP;}
@@ -8,7 +8,7 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
     public enum Scale { FIT, CROP, STRETCH }
     /** DIRECT sends the private RTP straight to UDP 5012 (five-inch / 4.3-inch). KCP wraps it in
      *  the ikcp conv=3 reliable layer the seven-inch meter requires on the same port. */
-    public enum Transport { DIRECT, KCP, TAILING_TCP, ZEEHO_TCP, YUNMO_TCP, KOVE_450RR_TCP, SHOUQU_JPEG_TCP, SHOUQU_SQ_TCP, ZEEHO_SE_PLUS_TCP, ZEEHO_AE2_TCP, KOVE_800X_EY_TCP, EASYCONN_TCP, NS150LA_TCP, NS150GX_TCP, NS125LA_TCP, RT150E_TCP, THINKERRIDE_TCP, EASYCONN_BLE_TCP, CFMOTO_800MTX_TCP, ZONTES_150D_TCP, NWT150_PRO_2025_TCP, ZXMOTO_820R_TCP, UFR150VVL_TCP, QJ600RS_TCP, KOVE800X_TRAVEL23_TCP, RC401_TCP, VOGE_SR250GT_TCP, ZXMOTO_500RR_TCP, PXC_HEARTBEAT_TCP, STORR500_TCP, PXC_LEGACY, PXC_NK_ADVANCED, PXC_552X_25, VOGE_PXC, TAILING_SEVEN, SYM_HUSKY_TCP, SYM_HUSKY_300_TCP }
+    public enum Transport { DIRECT, KCP, TAILING_TCP, ZEEHO_TCP, YUNMO_TCP, KOVE_450RR_TCP, SHOUQU_JPEG_TCP, SHOUQU_SQ_TCP, ZEEHO_SE_PLUS_TCP, ZEEHO_AE2_TCP, KOVE_800X_EY_TCP, EASYCONN_TCP, NS150LA_TCP, NS150GX_TCP, NS125LA_TCP, RT150E_TCP, THINKERRIDE_TCP, EASYCONN_BLE_TCP, CFMOTO_800MTX_TCP, ZONTES_150D_TCP, NWT150_PRO_2025_TCP, ZXMOTO_820R_TCP, UFR150VVL_TCP, QJ600RS_TCP, KOVE800X_TRAVEL23_TCP, RC401_TCP, VOGE_SR250GT_TCP, ZXMOTO_500RR_TCP, PXC_HEARTBEAT_TCP, STORR500_TCP, PXC_LEGACY, PXC_NK_ADVANCED, PXC_552X_25, VOGE_PXC, TAILING_SEVEN, SYM_HUSKY_TCP, SYM_HUSKY_300_TCP, SYM_YUNMO_TCP }
     public StreamProfile(int width,int height,int fps,int bitrate,int rotation,Scale scale) {
         this(width,height,fps,bitrate,rotation,scale,Codec.H264,80,Transport.DIRECT,false);
     }
@@ -17,10 +17,6 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
     }
     public StreamProfile(int width,int height,int fps,int bitrate,int rotation,Scale scale,Codec codec,int jpegQuality,Transport transport) {
         this(width,height,fps,bitrate,rotation,scale,codec,jpegQuality,transport,false);
-    }
-    /** 兼容旧 10 参构造（qj550Es 结尾）；SYM 标记默认 false。 */
-    public StreamProfile(int width,int height,int fps,int bitrate,int rotation,Scale scale,Codec codec,int jpegQuality,Transport transport,boolean qj550Es) {
-        this(width,height,fps,bitrate,rotation,scale,codec,jpegQuality,transport,qj550Es,false);
     }
     public static StreamProfile defaults() {
         return h264(848,480);
@@ -129,23 +125,22 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
         return new StreamProfile(592,800,30,2500000,0,Scale.FIT,Codec.H264,80,Transport.KOVE_800X_EY_TCP);
     }
     public static StreamProfile moriniXCape1200(){return yunmo(1024,464);}
-    /** 三阳 Yunmo 车机（巡弋 250/400 · 飞度 5 · 哈士奇 26 款）：共用同一套仪表实现——TCP 8200、JPEG、
-     *  仪表上报 800×352 且不回 A0/06。源画布默认按 2 倍 1600×704 超采样渲染，出画 0.5× 缩回发送；
-     *  发送帧率跟随「请求帧率」设置（由 ProjectionService 重建档位实现，不写死）。
-     *  fork 侧定制（SymDash）：渲染画布跟随「车机尺寸」设置（auto=原生 800×352 / 2 倍=1600×704 / 自定义），
-     *  改档只影响 CarLife 渲染清晰度，发送尺寸恒为仪表上报的 800×352（见 yunmoSendWidth/Height）。
-     *  新增车型只需在 InstrumentOutput 挂 symYunmo() 档位，其余行为由 symMark 标记统一判定。 */
-    public static StreamProfile symYunmo(){return yunmo(1600,704,true);}
-    private static StreamProfile yunmo(int width,int height){return yunmo(width,height,false);}
-    private static StreamProfile yunmo(int width,int height,boolean sym){
-        return new StreamProfile(width,height,10,1500000,0,Scale.FIT,Codec.JPEG,80,Transport.YUNMO_TCP,false,sym);
+    private static StreamProfile yunmo(int width,int height){
+        return new StreamProfile(width,height,10,1500000,0,Scale.FIT,Codec.JPEG,80,Transport.YUNMO_TCP);
     }
+    /** 三阳 Yunmo 车机（巡弋 250/400 · 飞度 5 · Husky 26 款）：独立 SYM_YUNMO_TCP + symyunmo 模块。
+     *  源画布按 2 倍 1600×704 超采样渲染，实际按仪表上报的 800×352 发送；发送帧率跟随「请求帧率」设置（≤30）。 */
+    public static StreamProfile symYunmo(){return symYunmo(10);}
+    public static StreamProfile symYunmo(int fps){
+        return new StreamProfile(1600,704,fps,1500000,0,Scale.FIT,Codec.JPEG,80,Transport.SYM_YUNMO_TCP);
+    }
+    /** 通用 Yunmo（凯越 625X / 摩托莫里尼 X-Cape 1200）辅助：三阳档位改走独立 symyunmo 模块，不再命中这里。 */
     boolean yunmoSuperSample(){return transport==Transport.YUNMO_TCP && width==1600 && height==704;}
-    /** 凯越 625X 与三阳 Yunmo 车机实车都只上报 0x32 尺寸帧、不回 A0/06，允许按上报尺寸直接出画。 */
-    boolean yunmoAllowsUnconfirmedMode(){return symMark || yunmoSuperSample() || transport==Transport.YUNMO_TCP && width==640 && height==480;}
-    /** Yunmo 超采样档的实际发送尺寸；SYM 车机恒为仪表上报画布 800×352（与渲染档位无关）。 */
-    int yunmoSendWidth(){return symMark?800:(yunmoSuperSample()?width/2:width);}
-    int yunmoSendHeight(){return symMark?352:(yunmoSuperSample()?height/2:height);}
+    /** 凯越 625X 实车只上报 0x32 尺寸帧、不回 A0/06，允许按上报尺寸直接出画（摩托莫里尼需确认）。 */
+    boolean yunmoAllowsUnconfirmedMode(){return yunmoSuperSample() || transport==Transport.YUNMO_TCP && width==640 && height==480;}
+    /** Yunmo 超采样档的实际发送尺寸（即仪表上报画布）。 */
+    int yunmoSendWidth(){return yunmoSuperSample()?width/2:width;}
+    int yunmoSendHeight(){return yunmoSuperSample()?height/2:height;}
     boolean isZeeho(){return transport==Transport.ZEEHO_TCP || adaptiveZeeho();}
     boolean adaptiveZeeho(){return transport==Transport.ZEEHO_SE_PLUS_TCP || transport==Transport.ZEEHO_AE2_TCP;}
     boolean usesNewZeehoMedia(){

@@ -12,12 +12,17 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import java.net.Inet4Address
 import android.os.Binder
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
+import com.example.carwithin.symeasyconn.SymEasyConnDecodeAdaptive
+import com.example.carwithin.symyunmo.SymYunmoAdaptiveLoad
+import com.example.carwithin.symyunmo.SymYunmoPolicy
+import com.example.carwithin.symyunmo.SymYunmoPower
 import com.example.carwithin.vendor.carlife.CarLifeLink
 import com.example.carwithin.vendor.media.H264Decoder
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.Executors
 
-internal val carLifeFrameRates = listOf(20, 30, 60)
+internal val carLifeFrameRates = listOf(15, 20, 30, 45, 60)
 private const val DEFAULT_CARLIFE_FPS = 60
 
 internal enum class CarLifeResolutionMode(val title: String, val note: String) {
@@ -41,7 +46,7 @@ internal enum class CarLifeResolutionMode(val title: String, val note: String) {
 private val DEFAULT_CARLIFE_RESOLUTION_MODE = CarLifeResolutionMode.INSTRUMENT_PROPORTIONAL
 
 internal fun defaultCarLifeResolutionMode(model: InstrumentModel): CarLifeResolutionMode =
-    if (model == InstrumentModel.CFMOTO_800MTX) CarLifeResolutionMode.INSTRUMENT_SMOOTH
+    if (model == InstrumentModel.CFMOTO_800MTX || model == InstrumentModel.KAIWEI_T502X) CarLifeResolutionMode.INSTRUMENT_SMOOTH
     else DEFAULT_CARLIFE_RESOLUTION_MODE
 
 internal fun proportionalCanvasSize(
@@ -125,8 +130,6 @@ internal data class ProjectionState(
     val outputRunning: Boolean = false,
     val testPattern: Boolean = false,
     val fps: Int = DEFAULT_CARLIFE_FPS,
-    /** fork 侧定制（SymDash）：三阳 Yunmo「车机尺寸」档位显示值。 */
-    val symDashSizeLabel: String = "自动 800×352",
     val resolutionMode: CarLifeResolutionMode = DEFAULT_CARLIFE_RESOLUTION_MODE,
     val resolvedCanvasWidth: Int = InstrumentOutput.WIDTH,
     val resolvedCanvasHeight: Int = InstrumentOutput.HEIGHT,
@@ -139,7 +142,10 @@ internal data class ProjectionState(
     val vehicleLabel: String = "",
     val thinkerRideDevice: ThinkerRideBle.Device? = null,
     val easyConnBleDevice: EasyConnBleLink.Device? = null,
-)
+) {
+    /** 首页展示用帧率：直接显示当前所选请求帧率（三阳解锁帧率可调后与发送侧一致）。 */
+    val displayFps: Int get() = fps
+}
 
 class ProjectionService : Service() {
     internal inner class LocalBinder : Binder() {
@@ -329,6 +335,33 @@ class ProjectionService : Service() {
     private var autoOutput = false
     private var promptedForInstrument = false
     private val recovery = TransportRecovery()
+    /** B1：三阳 Yunmo 掉线后每 2s 重连一次，最多 3 次；稳定出流 60s 重置计数。 */
+    private var symReconnectAttempts = 0
+    private var symStreamStartMs = 0L
+    /** 三阳 Yunmo 载荷自适应：档位表按用户帧率上限缩放，跨 B1 重连继承档位，档位变化时写诊断日志。 */
+    private val symAdaptive: SymYunmoAdaptiveLoad by lazy {
+        SymYunmoAdaptiveLoad(state.value.fps) { from, to ->
+            val userFps = state.value.fps
+            val fromQuality = SymYunmoAdaptiveLoad.qualityFor(from)
+            val toQuality = SymYunmoAdaptiveLoad.qualityFor(to)
+            val fromFps = SymYunmoAdaptiveLoad.fpsFor(from, userFps)
+            val toFps = SymYunmoAdaptiveLoad.fpsFor(to, userFps)
+            symDowngradeStreak = if (to > from) 0 else symDowngradeStreak + 1
+            if (symDowngradeStreak >= 2) restoreSymDefaults("Yunmo 连续降载 2 档")
+            val action = if (to > from) "回升" else "降载"
+            main.post { record("Yunmo 自适应$action：q$fromQuality@${fromFps}fps → q$toQuality@${toFps}fps") }
+        }
+    }
+    /** 三阳 EasyConn 独立解码自适应（Husky 150 / 23款 ADV 300 / 九妹），其他 EasyConn 车型不受影响。 */
+    private val symEasyConnAdaptive = SymEasyConnDecodeAdaptive { from, to ->
+        val fromFps = SymEasyConnDecodeAdaptive.targetFpsFor(from)
+        val toFps = SymEasyConnDecodeAdaptive.targetFpsFor(to)
+        val action = if (to > from) "回升" else "降载"
+        main.post { record("三阳 EasyConn 解码自适应$action：${fromFps}fps → ${toFps}fps") }
+    }
+    private val symReconnectTask = Runnable {
+        if (autoOutput && output == null && state.value.model.isSymYunmo) startOutput(false)
+    }
     private var needsVehicleNavigation = false
     private var vehicleNavigationReady = false
     private var canReconnectVehicleWifi = false
@@ -337,6 +370,7 @@ class ProjectionService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        main.postDelayed(symTempWatchdog, 30_000L)
 
         val savedName = settings.getString("model", null)
         val savedModel = if (savedName == "PHONE") InstrumentModel.BROWSER
@@ -347,10 +381,9 @@ class ProjectionService : Service() {
         val savedResMode = CarLifeResolutionMode.entries.find { it.name == savedResKey }
             ?: defaultCarLifeResolutionMode(initialModel)
         val (phoneW, phoneH) = phoneScreenSize()
-        val (canvasW, canvasH) = resolveCarLifeCanvas(savedResMode, initialModel, phoneW, phoneH)
+        val (canvasW, canvasH) = resolvedCanvasFor(savedResMode, initialModel)
         mutableState.update {
             it.copy(fps = settings.getInt("fps", DEFAULT_CARLIFE_FPS).takeIf { fps -> fps in carLifeFrameRates } ?: DEFAULT_CARLIFE_FPS,
-                symDashSizeLabel = symDashSizeLabel(),
                 resolutionMode = savedResMode,
                 resolvedCanvasWidth = canvasW,
                 resolvedCanvasHeight = canvasH,
@@ -891,42 +924,12 @@ class ProjectionService : Service() {
         if (source != null || output != null || fps !in carLifeFrameRates) return
         mutableState.update { it.copy(fps = fps) }
         settings.edit().putInt("fps", fps).apply()
-    }
-
-    // fork 侧定制（SymDash）：三阳 Yunmo 渲染画布档位（auto=原生 800×352 / 2x=1600×704 / custom 带校验，非法回退 auto）。
-    internal fun symDashRenderSize(): Pair<Int, Int> = when (settings.getString("symDashSizeMode", "auto")) {
-        "super2x" -> 1600 to 704
-        "custom" -> {
-            val w = settings.getInt("symDashCustomWidth", 0)
-            val h = settings.getInt("symDashCustomHeight", 0)
-            if (w in 64..1920 && h in 64..1920 && w % 2 == 0 && h % 2 == 0 && w.toLong() * h <= 2_073_600L) w to h else 800 to 352
-        }
-        else -> 800 to 352
-    }
-
-    internal fun symDashSizeLabel(): String {
-        val mode = settings.getString("symDashSizeMode", "auto") ?: "auto"
-        val (w, h) = symDashRenderSize()
-        return when (mode) {
-            "auto" -> "自动 ${w}×$h"
-            "super2x" -> "2 倍 ${w}×$h"
-            else -> "$w×$h"
-        }
-    }
-
-    /** 写入车机尺寸档位；custom 时同步写入自定义宽高（改档需重开投屏生效）。 */
-    internal fun setSymDashSize(mode: String, customWidth: Int = 0, customHeight: Int = 0) {
-        settings.edit().putString("symDashSizeMode", mode).apply()
-        if (mode == "custom") {
-            settings.edit().putInt("symDashCustomWidth", customWidth).putInt("symDashCustomHeight", customHeight).apply()
-        }
-        mutableState.update { it.copy(symDashSizeLabel = symDashSizeLabel()) }
+        if (state.value.model.isSymYunmo) symAdaptive.updateUserFps(fps)
     }
 
     internal fun selectResolutionMode(mode: CarLifeResolutionMode) {
         if (source != null || output != null) return
-        val (phoneW, phoneH) = phoneScreenSize()
-        val (canvasW, canvasH) = resolveCarLifeCanvas(mode, state.value.model, phoneW, phoneH)
+        val (canvasW, canvasH) = resolvedCanvasFor(mode, state.value.model)
         mutableState.update {
             it.copy(resolutionMode = mode, resolvedCanvasWidth = canvasW, resolvedCanvasHeight = canvasH)
         }
@@ -934,8 +937,71 @@ class ProjectionService : Service() {
     }
 
     internal fun resolvedCanvasFor(mode: CarLifeResolutionMode, model: InstrumentModel = state.value.model): Pair<Int, Int> {
+        // 三阳：渲染画布 = 倍率 × 800×352（分辨率模式不参与画布计算），切车型/选模式时也保持倍率语义。
+        if (model.isSymYunmo || model.isSymEasyConn) return symCanvasSize(model)
         val (phoneW, phoneH) = phoneScreenSize()
         return resolveCarLifeCanvas(mode, model, phoneW, phoneH)
+    }
+
+    /** 三阳投屏画质：画布倍率（1.0–3.0，×10 存储），基底 800×352，画布 = 800m×352m（偶数对齐）。
+     *  Yunmo 默认 1.0×（= 原 800×352）、EasyConn 默认 2.4×（≈ 原 1920×848）；发送尺寸恒 800×352 不变。
+     *  高倍率下 Android 宿主可能就近映射源分辨率，连接后以协商反馈为准。
+     *  全部按显式传入的 model 选存储 key —— 冷启动 onCreate 恢复状态时 state.model 尚未更新，不能读它。 */
+    private fun symScaleKeyFor(model: InstrumentModel): String =
+        if (model.isSymEasyConn) "sym_scale_easyconn" else "sym_scale_yunmo"
+
+    internal fun symDefaultScale(model: InstrumentModel = state.value.model): Int = if (model.isSymEasyConn) 24 else 10
+    internal fun symDefaultFps(model: InstrumentModel = state.value.model): Int = if (model.isSymEasyConn) 60 else 30
+
+    internal fun symScale(model: InstrumentModel = state.value.model): Int =
+        settings.getInt(symScaleKeyFor(model), symDefaultScale(model)).coerceIn(10, 30)
+
+    internal fun symCanvasSize(model: InstrumentModel = state.value.model): Pair<Int, Int> {
+        val m = symScale(model)
+        return (SymYunmoPolicy.SEND_WIDTH * m / 10 / 2) * 2 to (SymYunmoPolicy.SEND_HEIGHT * m / 10 / 2) * 2
+    }
+
+    internal fun selectSymScale(scale: Int) {
+        if (source != null || output != null) return
+        val v = scale.coerceIn(10, 30)
+        val model = state.value.model
+        settings.edit().putInt(symScaleKeyFor(model), v).apply()
+        val (w, h) = symCanvasSize(model)
+        mutableState.update { it.copy(resolvedCanvasWidth = w, resolvedCanvasHeight = h) }
+    }
+
+    /** 温度兜底（无 UI，默认开启）：投屏中电池 ≥40℃ 或 Yunmo 自适应连降 2 档 → 恢复该车型默认画质。
+     *  每次投屏周期最多触发一次；倍率/帧率立即写入设置，画布下次投屏生效。 */
+    private var symRestoreArmed = true
+    private var symDowngradeStreak = 0
+
+    private fun restoreSymDefaults(reason: String) {
+        if (!symRestoreArmed) return
+        symRestoreArmed = false
+        val defaultScale = symDefaultScale()
+        val defaultFps = symDefaultFps()
+        settings.edit().putInt(symScaleKeyFor(state.value.model), defaultScale).putInt("fps", defaultFps).apply()
+        symAdaptive.updateUserFps(defaultFps)
+        val (w, h) = symCanvasSize()
+        mutableState.update { it.copy(fps = defaultFps, resolvedCanvasWidth = w, resolvedCanvasHeight = h) }
+        record("温度保护：$reason，已恢复默认画质 ${defaultScale / 10.0}× / ${defaultFps}fps（画布下次投屏生效）")
+    }
+
+    private val symTempWatchdog = object : Runnable {
+        override fun run() {
+            if (!symRestoreArmed) return
+            if (source != null || output != null) {
+                val model = state.value.model
+                if (model.isSymYunmo || model.isSymEasyConn) {
+                    // BatteryManager.BATTERY_PROPERTY_TEMPERATURE 常量在本 compileSdk 下解析异常，
+                    // 改读 ACTION_BATTERY_CHANGED sticky intent 的 "temperature" 字段（单位 0.1℃，≥400 = 40℃）。
+                    val intent = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                    val temp = intent?.getIntExtra("temperature", 0) ?: 0
+                    if (temp >= 400) restoreSymDefaults("电池温度 ${temp / 10}℃")
+                }
+            }
+            main.postDelayed(this, 30_000L)
+        }
     }
 
     private fun phoneScreenSize(): Pair<Int, Int> {
@@ -994,6 +1060,9 @@ class ProjectionService : Service() {
 
     private fun beginInstrument(canReconnect: Boolean) {
         recovery.reset()
+        symReconnectAttempts = 0
+        symStreamStartMs = 0L
+        main.removeCallbacks(symReconnectTask)
         needsVehicleNavigation = state.value.model.supportsVehicleBle && vehicleBle.state.value.saved != null
         vehicleNavigationReady = false
         canReconnectVehicleWifi = canReconnect
@@ -1007,7 +1076,7 @@ class ProjectionService : Service() {
     private fun canvasKey(host: LocalCarLifeHost?): String? {
         val model = state.value.model
         if (model == InstrumentModel.IMPORTED || host != LocalCarLifeHost.BAIDU_CARLIFE || !model.isInstrument ||
-            model == InstrumentModel.CFMOTO_800MTX || model.isSymYunmo ||
+            model.isSymYunmo || model == InstrumentModel.CFMOTO_800MTX || model == InstrumentModel.KAIWEI_T502X ||
             getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false)) return null
         return "instrument_canvas_" + model.name + "_" + displayArea(model).encode()
     }
@@ -1017,6 +1086,11 @@ class ProjectionService : Service() {
         target: Pair<Int, Int>? = null, fallback: Pair<Int, Int>? = null,
     ) {
         val previous = source.takeIf { target != null }
+        // 三阳投屏周期开始：重新武装温度/降载兜底（每周期最多恢复一次）。
+        if (state.value.model.isSymYunmo || state.value.model.isSymEasyConn) {
+            symRestoreArmed = true
+            symDowngradeStreak = 0
+        }
         val browserSize = if (state.value.model == InstrumentModel.BROWSER) {
             settings.getString("browser_preferred_size", null)?.split('×')?.let { parts ->
                 val width = parts.getOrNull(0)?.toIntOrNull() ?: return@let null
@@ -1026,35 +1100,42 @@ class ProjectionService : Service() {
         } else null
         val fullAmap = Build.VERSION.SDK_INT >= 29 &&
             getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false)
-        val usesPortraitDefault = state.value.model == InstrumentModel.CFMOTO_800MTX || state.value.model.isSymHusky
-        val (preferredWidth, preferredHeight) = if (fullAmap || usesPortraitDefault) {
+        val usesPortraitDefault = state.value.model == InstrumentModel.CFMOTO_800MTX ||
+            state.value.model == InstrumentModel.KAIWEI_T502X || state.value.model.isSymEasyConn
+        val (preferredWidth, preferredHeight) = if (state.value.model.isSymYunmo || state.value.model.isSymEasyConn) {
+            // 三阳：画布 = 800×352 × 用户倍率（Yunmo 默认 1.0×、EasyConn 默认 2.4×），发送尺寸恒 800×352。
+            // 高倍率时宿主可能就近映射源分辨率，连接后以协商反馈为准（解码端 box 降采样保证文字质量）。
+            symCanvasSize()
+        } else if (fullAmap || usesPortraitDefault) {
             resolvedCanvasFor(state.value.resolutionMode)
         } else if (state.value.model.isInstrument) {
             val model = state.value.model
-            // fork 侧定制（SymDash）：三阳 Yunmo 渲染画布跟随「车机尺寸」档位；发送尺寸仍恒为仪表上报的 800×352。
-            state.value.imported?.sourceSize
-                ?: (if (model.isSymYunmo) {
-                    val (w, h) = symDashRenderSize()
-                    instrumentCanvas(checkNotNull(model.profile), displayArea(model), w, h)
-                } else {
-                    instrumentCanvas(checkNotNull(model.profile), displayArea(model))
-                })
+            state.value.imported?.sourceSize ?: instrumentCanvas(checkNotNull(model.profile), displayArea(model))
         } else {
             InstrumentOutput.WIDTH to InstrumentOutput.HEIGHT
         }
         val effectiveFps = if (state.value.model.profile?.usesMtxHandshake() == true || state.value.model.is500rr) {
             state.value.model.profile?.let { minOf(state.value.fps, it.fps()) } ?: state.value.fps
+        } else if (state.value.model.isSymYunmo) {
+            // 三阳 Yunmo：发送帧率上限 = 用户档位（15/20/30/45/60），载荷自适应在其上限内自动升降。
+            state.value.fps
+        } else if (state.value.model.isSymEasyConn) {
+            // 三阳 EasyConn：重连时按自适应档位限制宿主画布帧率（最低 30fps），与解码抽帧双端降载。
+            state.value.fps.coerceAtMost(symEasyConnAdaptive.targetFps())
         } else state.value.fps
         val remembered = canvasKey(host)?.let { cachedInstrumentSize(settings.getString(it,null)) }
         val size = target ?: browserSize ?: remembered ?: (preferredWidth to preferredHeight)
         val audio = if (state.value.model == InstrumentModel.BROWSER && state.value.browserSound)
             previous?.browserAudio ?: BrowserAudioFeed() else null
         val recoverySize = fallback ?: if (target == null && host == LocalCarLifeHost.BAIDU_CARLIFE &&
-            size != (848 to 480) && !fullAmap && !usesPortraitDefault)
+            size != (848 to 480) && !fullAmap && !usesPortraitDefault && !state.value.model.isSymYunmo)
             if (remembered != null && remembered != (preferredWidth to preferredHeight)) preferredWidth to preferredHeight
             else 848 to 480 else null
         val session = CarLifeSession(effectiveFps, size.first, size.second, audio, host, retryStarterRestart, recoverySize)
         source = session
+        // 新 CarLife 会话（含重连）继承自适应档位并重置本次会话的解码恢复计数；
+        // 同一会话内的解码器重建不重置，避免恢复次数被绕过。
+        if (state.value.model.isSymEasyConn) symEasyConnAdaptive.startSession()
         previous?.close()
         session.attach(previewSurface)
         val hostLabel = host?.title ?: "车联组件"
@@ -1259,12 +1340,13 @@ class ProjectionService : Service() {
             StreamProfile(preset.width(), preset.height(), settings.fps.coerceAtMost(30),
                 preset.bitrate(), 0, StreamProfile.Scale.FIT)
         } else if (model.isSymYunmo) {
-            // 三阳 Yunmo 车机：JPEG 发送帧率跟随「请求帧率」设置（20/30/60），不写死 10。
-            // fork 侧定制（SymDash）：渲染画布跟随「车机尺寸」档位；发送尺寸恒为仪表上报的 800×352（StreamProfile.symYunmo 标记）。
-            val (renderW, renderH) = symDashRenderSize()
-            StreamProfile(renderW, renderH, settings.fps,
-                preset.bitrate(), 0, StreamProfile.Scale.FIT, StreamProfile.Codec.JPEG, 80,
-                StreamProfile.Transport.YUNMO_TCP, false, true)
+            // 三阳 Yunmo 车机：独立 SYM_YUNMO_TCP 传输，发送帧率跟随用户档位（15/20/30/45/60，自适应在其上限内自动升降）。
+            StreamProfile.symYunmo(settings.fps)
+        } else if (model.isSymEasyConn) {
+            // 三阳 EasyConn：发送帧率同样跟随用户档位（此前固定 30，用户档位只影响宿主源流未作用于发送节拍）；
+            // 发送分辨率仍由仪表协商，倍率作用于宿主源画布（CarLifeSession preferred 尺寸）。
+            StreamProfile(preset.width(), preset.height(), settings.fps.coerceAtMost(60),
+                preset.bitrate(), 0, preset.scale(), preset.codec(), preset.jpegQuality(), preset.transport(), preset.qj550Es())
         } else preset
         var canvasW = profile.width()
         var canvasH = profile.height()
@@ -1276,7 +1358,8 @@ class ProjectionService : Service() {
                 main.post {
                     canvasW = width
                     canvasH = height
-                    if (output === session && !testPattern && model != InstrumentModel.CFMOTO_800MTX &&
+                    if (output === session && !testPattern && !model.isSymYunmo &&
+                        model != InstrumentModel.CFMOTO_800MTX && model != InstrumentModel.KAIWEI_T502X &&
                         !getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false) &&
                         (width != profile.width() || height != profile.height())) {
                         scheduleCanvas(instrumentCanvas(profile, displayArea(model), width, height))
@@ -1285,7 +1368,12 @@ class ProjectionService : Service() {
             },
             onStatus = { status ->
                 main.post {
-                    if (output === session) mutableState.update { it.copy(output = status) }
+                    if (output === session) {
+                        if (status.startsWith("Yunmo 仪表已开始发送 JPEG")) {
+                            symStreamStartMs = SystemClock.elapsedRealtime()
+                        }
+                        mutableState.update { it.copy(output = status) }
+                    }
                 }
             },
             onLog = { message ->
@@ -1300,11 +1388,39 @@ class ProjectionService : Service() {
                 main.post {
                     if (output === session) {
                         val message = reason ?: failed ?: "仪表投屏会话已结束"
+                        val symYunmo = state.value.model.isSymYunmo
+                        if (symYunmo) {
+                            val now = SystemClock.elapsedRealtime()
+                            if (symStreamStartMs > 0 && now - symStreamStartMs >= SymYunmoPolicy.RECONNECT_STABLE_MS) {
+                                symReconnectAttempts = 0
+                            }
+                            symStreamStartMs = 0L
+                        }
                         stopOutput(message)
                         mutableState.update { it.copy(outputFailure = message) }
+                        // 关键报错自动上报：会话异常结束（含握手/协商/校验失败与掉线）。
+                        // 正常的「投屏已停止」走 stopOutput 直调，不会进这里。
+                        runCatching {
+                            Telemetry.report(
+                                this@ProjectionService, errType = "instrument_session_end",
+                                msg = message, profile = state.value.model.title,
+                                logProvider = { Telemetry.retainedLogTail(this@ProjectionService) },
+                            )
+                        }
                         if (needsVehicleNavigation) {
                             autoOutput = false
                             endVehicleNavigation()
+                        } else if (symYunmo && autoOutput && route != null && source != null) {
+                            // B1：官方 NetworkingOperator 2s 检查重连、最多 3 次；只对三阳 Yunmo 生效。
+                            if (symReconnectAttempts < SymYunmoPolicy.RECONNECT_MAX_ATTEMPTS) {
+                                symReconnectAttempts++
+                                symAdaptive.startSession()
+                                record("Yunmo 投屏中断，${SymYunmoPolicy.RECONNECT_DELAY_MS}ms 后第 $symReconnectAttempts/${SymYunmoPolicy.RECONNECT_MAX_ATTEMPTS} 次重连")
+                                main.removeCallbacks(symReconnectTask)
+                                main.postDelayed(symReconnectTask, SymYunmoPolicy.RECONNECT_DELAY_MS)
+                            } else {
+                                record("Yunmo 连续重连失败，请检查连接后重新启动投屏")
+                            }
                         }
                     }
                 }
@@ -1318,6 +1434,7 @@ class ProjectionService : Service() {
                 }
             },
             imported = settings.imported,
+            symAdaptive = if (state.value.model.isSymYunmo) symAdaptive else null,
             onInput = { button, payload ->
                 if (!testPattern && payload.size <= 512) main.post {
                     if (output !== session || !state.value.pictureReady) return@post
@@ -1387,6 +1504,7 @@ class ProjectionService : Service() {
         ) }
         sender.execute {
             if (profile.rc401()) Rc401Hotspot.withPower(this) { session.run() }
+            else if (model.isSymYunmo) SymYunmoPower.withSession(this) { session.run() }
             else session.run()
         }
     }
@@ -1413,6 +1531,7 @@ class ProjectionService : Service() {
     }
 
     private fun stopOutput(message: String = "投屏已停止") {
+        main.removeCallbacks(symReconnectTask)
         dashboardTouch.release()
         val session = output ?: return
         output = null
@@ -1592,6 +1711,7 @@ class ProjectionService : Service() {
 
     internal fun record(message: String) {
         if (message.isBlank()) return
+        Telemetry.lastProfile = runCatching { state.value.model.title }.getOrNull() ?: Telemetry.lastProfile
         android.util.Log.i("CarWithin", message)
         val stamp = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.ROOT).format(java.util.Date())
         val line = "$stamp $message"
@@ -1760,6 +1880,7 @@ class ProjectionService : Service() {
         private var sps: ByteArray? = null
         private var pps: ByteArray? = null
         @Volatile private var initialized = false
+        @Volatile private var canvasFps = 0
         private var received = 0L
         private var lastReceived = 0L
         private var lastRendered = 0L
@@ -1786,6 +1907,7 @@ class ProjectionService : Service() {
             initialized = true
             this.width = width
             this.height = height
+            this.canvasFps = fps
             dispatch { mutableState.update { it.copy(width = width, height = height) } }
             onState("CarLife 已协商 " + width + "×" + height + " · " + fps + " FPS，等待画面")
         }
@@ -1850,9 +1972,27 @@ class ProjectionService : Service() {
             val failed = instrumentDecoder
             dispatch {
                 if (failed !== instrumentDecoder) return@dispatch
-                stopOutput("仪表转码失败 · " + message)
-                record(message)
+                // 三阳 EasyConn 独立恢复：解码超时/异常先原地重建并降档，最多 3 次，不直接断整条投屏。
+                if (state.value.model.isSymEasyConn && symEasyConnAdaptive.canRecover()) {
+                    symEasyConnAdaptive.onDecodeFailure()
+                    val attempt = symEasyConnAdaptive.recoveryAttempts()
+                    record("三阳 EasyConn 解码异常，${SymEasyConnDecodeAdaptive.RECOVERY_COOLDOWN_MS}ms 后重建解码器（第 $attempt/${SymEasyConnDecodeAdaptive.RECOVERY_MAX_ATTEMPTS} 次）：$message")
+                    main.postDelayed({
+                        if (source === this && state.value.model.isSymEasyConn && instrumentDecoder === failed) {
+                            instrumentDecoder?.release()
+                            instrumentDecoder = null
+                            enableInstrument(true)
+                        }
+                    }, SymEasyConnDecodeAdaptive.RECOVERY_COOLDOWN_MS)
+                } else {
+                    stopOutput("仪表转码失败 · " + message)
+                    record(message)
+                }
             }
+        }
+
+        override fun onInputWait(waitedMs: Long) {
+            if (state.value.model.isSymEasyConn) symEasyConnAdaptive.onInputWait(waitedMs)
         }
 
         override fun onBitmap(bitmap: Bitmap) = preview.update(bitmap)
@@ -1890,6 +2030,11 @@ class ProjectionService : Service() {
                 val picture = pps ?: return
                 frame = Avc.join(Avc.join(serial, picture), bytes)
                 instrumentWaitingForKey = false
+            }
+            if (state.value.model.isSymEasyConn) {
+                val sourceFps = canvasFps.takeIf { it > 0 } ?: 60
+                if (!symEasyConnAdaptive.shouldFeed(key, sourceFps)) return
+                symEasyConnAdaptive.noteStable()
             }
             decoder.feed(frame, 0, frame.size, lastPts, width, height)
         }

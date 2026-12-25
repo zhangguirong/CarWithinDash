@@ -7,4 +7,6 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <!-- 冷启动窗口背景：与 Compose 浅色主题 background(#E8F0FF) 一致，消除白屏闪烁 -->
+    <color name="window_background">#FFE8F0FF</color>
 </resources>

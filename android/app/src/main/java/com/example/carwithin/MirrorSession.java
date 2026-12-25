@@ -9,6 +9,9 @@ import java.io.*;
 import java.net.*;
 import java.nio.*;
 import java.util.*;
+import com.example.carwithin.symyunmo.SymYunmoAdaptiveLoad;
+import com.example.carwithin.symyunmo.SymYunmoConnection;
+import com.example.carwithin.symyunmo.SymYunmoPolicy;
 import java.util.concurrent.locks.LockSupport;
 
 public final class MirrorSession {
@@ -61,19 +64,28 @@ public final class MirrorSession {
     private volatile DatagramSocket video,control;
     private volatile TailingConnection tailing;
     private volatile YunmoConnection yunmo;
+    private volatile SymYunmoConnection symYunmo;
+    private final SymYunmoAdaptiveLoad symAdaptive;
     private volatile ZxmotoConnection zxmoto;
     private volatile Kove450RRConnection kove450RR;
     private volatile ThinkerRideConnection thinkerRide;
     private volatile ShouquConnection shouqu;
 
     public MirrorSession(android.content.Context context,P2pController.Route route,File capture,boolean repeatKey,StreamProfile profile,FrameSource source,Listener listener) {
-        this(context, route, capture, repeatKey, profile, source, listener, null);
+        this(context, route, capture, repeatKey, profile, source, listener, null, null);
     }
 
     MirrorSession(android.content.Context context, P2pController.Route route, File capture, boolean repeatKey,
                   StreamProfile profile, FrameSource source, Listener listener, ThinkerRideBle thinkerRideBle) {
+        this(context, route, capture, repeatKey, profile, source, listener, thinkerRideBle, null);
+    }
+
+    MirrorSession(android.content.Context context, P2pController.Route route, File capture, boolean repeatKey,
+                  StreamProfile profile, FrameSource source, Listener listener, ThinkerRideBle thinkerRideBle,
+                  SymYunmoAdaptiveLoad symAdaptive) {
         this.context=context.getApplicationContext();this.route=route;this.capture=capture;this.repeatKey=repeatKey;this.profile=profile;this.listener=listener;
         this.thinkerRideBle = thinkerRideBle;
+        this.symAdaptive = symAdaptive;
         this.source=source!=null?source:(canvas,paint,frame)->{
             canvas.save();canvas.scale(canvas.getWidth()/848f,canvas.getHeight()/480f);TestPattern.draw(canvas,paint,frame,profile.fps());canvas.restore();return true;
         };
@@ -114,6 +126,8 @@ public final class MirrorSession {
         if (thinkerSession != null) thinkerSession.close();
         YunmoConnection yunmoSession = yunmo;
         if (yunmoSession != null) yunmoSession.close();
+        SymYunmoConnection symYunmoSession = symYunmo;
+        if (symYunmoSession != null) symYunmoSession.close();
         TailingConnection connection=tailing;
         if(connection!=null) {
             if(profile.isZeeho() || profile.easyConn())connection.cancelVideoRead();
@@ -133,6 +147,7 @@ public final class MirrorSession {
     public void run() {
         if (stopped) return;
         if (profile.transport()==StreamProfile.Transport.YUNMO_TCP && route!=null) { runYunmo(); return; }
+        if (profile.transport()==StreamProfile.Transport.SYM_YUNMO_TCP && route!=null) { runSymYunmo(); return; }
         if(profile.transport()==StreamProfile.Transport.TAILING_TCP && route!=null){runTailing();return;}
         if(profile.transport()==StreamProfile.Transport.SHOUQU_JPEG_TCP && route!=null){runShouqu();return;}
         if (external != null && profile.codec()==StreamProfile.Codec.JPEG) { runDeclaredJpeg(); return; }
@@ -765,6 +780,55 @@ public final class MirrorSession {
             }
         } finally {
             yunmo = null;
+            if (bitmap != null) bitmap.recycle();
+            source.close();
+            listener.finished(reason);
+        }
+    }
+
+    private void runSymYunmo() {
+        Bitmap bitmap = null;
+        String reason = null;
+        // 三阳 26 款走独立 symyunmo 模块：1600×704 超采样渲染，按仪表上报的 800×352 缩回发送。
+        // 握手时序、发送窗口、退出语义全部由 SymYunmoPolicy / SymYunmoConnection 控制。
+        // 载荷自适应仅在此路径生效：按仪表 ACK RTT 动态升降 JPEG 质量与发送帧率。
+        int sendWidth = SymYunmoPolicy.SEND_WIDTH, sendHeight = SymYunmoPolicy.SEND_HEIGHT;
+        try (SymYunmoConnection connection = new SymYunmoConnection(symAdaptive)) {
+            symYunmo = connection;
+            if (stopped) return;
+            listener.stats("正在协商 Yunmo 仪表…");
+            connection.start(route, sendWidth, sendHeight);
+            listener.stats("Yunmo 仪表已协商 "+sendWidth+"×"+sendHeight+"，等待画面");
+            bitmap = Bitmap.createBitmap(sendWidth, sendHeight, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+            ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
+            int count = 0;
+            long next = SystemClock.elapsedRealtime();
+            while (!stopped) {
+                long now = SystemClock.elapsedRealtime();
+                if (now < next) {
+                    LockSupport.parkNanos((next-now)*1_000_000);
+                    continue;
+                }
+                if (source.draw(canvas,paint,count)) {
+                    jpeg.reset();
+                    int quality = symAdaptive != null ? symAdaptive.quality() : profile.jpegQuality();
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, jpeg)) throw new IOException("JPEG 编码失败");
+                    connection.send(jpeg.toByteArray());
+                    source.submitted();
+                    if (++count == 1) listener.stats("Yunmo 仪表已开始发送 JPEG");
+                }
+                int fpsLimit = symAdaptive != null ? Math.min(profile.fps(), symAdaptive.fps()) : profile.fps();
+                next = FramePacing.nextDeadline(SystemClock.elapsedRealtime(), next, fpsLimit);
+            }
+        } catch (Exception failure) {
+            if (!stopped) {
+                reason = "Yunmo 投屏失败：" + failure.getMessage();
+                listener.log(reason);
+            }
+        } finally {
+            symYunmo = null;
             if (bitmap != null) bitmap.recycle();
             source.close();
             listener.finished(reason);

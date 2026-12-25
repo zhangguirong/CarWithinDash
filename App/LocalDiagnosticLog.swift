@@ -26,6 +26,10 @@ enum LocalDiagnosticLog {
         store.listFiles()
     }
 
+    static func recentLines(maxLines: Int = 200, maxBytes: Int = 32_768) -> String {
+        store.recentLines(maxLines: maxLines, maxBytes: maxBytes)
+    }
+
     static func readPreview(of fileURL: URL, completion: @escaping (DiagnosticLogStore.ContentPreview?) -> Void) {
         store.readPreview(of: fileURL, completion: completion)
     }

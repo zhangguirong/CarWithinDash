@@ -13,7 +13,7 @@ import android.content.pm.PackageManager
 //   officialDeviceInfo true when 0x18003 must follow CarlifeDeviceInfo field numbers
 internal enum class LocalCarLifeHost(
     val title: String,
-    private val packageName: String,
+    val packageName: String,
     val protocolMinor: Int = 0,
     val defersChannels: Boolean = false,
     val officialDeviceInfo: Boolean = false,

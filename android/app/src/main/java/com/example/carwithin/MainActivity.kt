@@ -6,6 +6,7 @@ import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.PictureInPictureParams
 import android.content.res.Configuration
+import android.util.Log
 import android.util.Rational
 import android.content.ComponentName
 import android.content.Context
@@ -15,6 +16,9 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -65,6 +69,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -75,6 +80,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -92,6 +98,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Person
@@ -131,7 +139,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -140,10 +147,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color as UiColor
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Color as UiColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -158,7 +169,7 @@ import kotlinx.coroutines.withContext
 
 // Keep supported brands and their presets in the order used by the iOS output menu.
 private val instrumentBrands = listOf(
-    "三阳" to listOf(InstrumentModel.SYM_HUSKY_150, InstrumentModel.SYM_HUSKY_300, InstrumentModel.SYM_HUSKY_300_26, InstrumentModel.SYM_HUSKY_150_26, InstrumentModel.SYM_CRUISYM_250, InstrumentModel.SYM_CRUISYM_400, InstrumentModel.SYM_FIDDLE_5, InstrumentModel.SYM_DRG_250_26),
+    "三阳" to listOf(InstrumentModel.SYM_HUSKY_150, InstrumentModel.SYM_HUSKY_300, InstrumentModel.SYM_JIUMEI, InstrumentModel.SYM_HUSKY_300_26, InstrumentModel.SYM_HUSKY_150_26, InstrumentModel.SYM_CRUISYM_250, InstrumentModel.SYM_CRUISYM_400, InstrumentModel.SYM_FIDDLE_5, InstrumentModel.SYM_DRG_250_26),
     "九号" to listOf(InstrumentModel.NINEBOT_JPEG, InstrumentModel.NINEBOT_FIVE, InstrumentModel.NINEBOT_SEVEN),
     "台铃" to listOf(InstrumentModel.TAILING, InstrumentModel.TAILING_SEVEN),
     "极核" to listOf(InstrumentModel.ZEEHO, InstrumentModel.ZEEHO_AE5I, InstrumentModel.ZEEHO_SEPLUS, InstrumentModel.ZEEHO_AE2, InstrumentModel.ZEEHO_AE4I, InstrumentModel.ZEEHO_AE6, InstrumentModel.ZEEHO_AE3),
@@ -178,6 +189,7 @@ private val instrumentBrands = listOf(
     "张雪" to listOf(InstrumentModel.ZXMOTO_820R, InstrumentModel.ZXMOTO_500RR_2025, InstrumentModel.ZXMOTO_500RR_2026),
     "凯越" to listOf(InstrumentModel.KOVE_625X, InstrumentModel.KOVE_450RR_MAN_ISLAND_1, InstrumentModel.KOVE_450R_2024, InstrumentModel.KOVE_450RR_MAN_ISLAND_2, InstrumentModel.KOVE_450RR_HP, InstrumentModel.KOVE_450R, InstrumentModel.KOVE_450_RALLY, InstrumentModel.KOVE_800X, InstrumentModel.KOVE_800X_HARD, InstrumentModel.KOVE_800X_TRAVEL_2023),
     "摩托莫里尼" to listOf(InstrumentModel.MORINI_XCAPE_1200),
+    "凯威" to listOf(InstrumentModel.KAIWEI_T502X),
 )
 
 private data class DashboardVehicle(
@@ -198,27 +210,103 @@ class MainActivity : ComponentActivity() {
     private val navigationPreferences by lazy { getSharedPreferences("android_navigation", MODE_PRIVATE) }
     private var fullAmapEnabled by mutableStateOf(false)
     private var unrestricted by mutableStateOf(true)
+    /** onResume 递增，触发首页「后台保持」下宿主/自身省电策略状态重新查询。 */
+    private var batteryRefresh by mutableStateOf(0)
     private var autoPipEnabled = true
-    private var suppressAutoPiP = false
+    /** 启动车联宿主会立刻把本页切到后台：仅抑制那次离开触发的自动画中画（用时间戳，不能依赖会被 onPause 清掉的 Handler 回调）。 */
+    private var suppressAutoPiPUntil = 0L
+    /** onUserLeaveHint 与 onPause 兜底同一次离开只请求一次，避免重复进入 PiP。 */
+    private var lastAutoPiPRequestAt = 0L
+    /** 启动车联宿主后，等首帧就绪自动把 CarWithin 切回前台（不需要用户手动从宿主返回）。 */
+    private var returnToCarWithinOnPicture = false
+    /** 上一次通过 armEnterPipFlag 给系统置位的时间（3s 内不重复）。 */
+    private var lastPipArmAt = 0L
+    /** API 31+：已通过 setPictureInPictureParams(autoEnterEnabled=true) 交给系统自动进入画中画。 */
+    private var autoEnterPipArmed = false
+    /** 仅用于模拟器（无可用 CarLife 画面源）验证 API 31+ auto-enter 的调试开关；正常构建必须为 false。 */
+    private val pipDebugForce = false
+    /** 网络恢复/切网时若 App 在前台且未投屏，立即补传日志队列，不必等下次冷启动。 */
+    private val telemetryNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { requestTelemetryFlushIfIdle() }
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) requestTelemetryFlushIfIdle()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        Log.i("CarWithinPip", "onNewIntent (reused instance, launchMode=singleTask)")
+    }
+
+    /** 启动宿主后首帧已就绪：把本任务带回到前台（宿主继续留在后台推流）。 */
+    private fun bringSelfToFront() {
+        val moved = runCatching {
+            getSystemService(ActivityManager::class.java)?.moveTaskToFront(taskId, 0)
+        }.isSuccess
+        Log.i("CarWithinPip", "bringSelfToFront moveTaskToFront=$moved")
+        if (moved) return
+        runCatching {
+            startActivity(Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }.onFailure { Log.w("CarWithinPip", "bringSelfToFront fallback failed", it) }
+    }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         floatingPreview = isInPictureInPictureMode
+        Log.i("CarWithinPip", "onPictureInPictureModeChanged inPip=$isInPictureInPictureMode")
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (!autoPipEnabled || suppressAutoPiP) return
-        val current = projection?.state?.value ?: return
-        if (!current.carLifeRunning || !current.pictureReady) return
+        requestAutoPiP("onUserLeaveHint")
+    }
+
+    /**
+     * 离开本页时自动进入画中画。
+     * 部分 ROM（如 EMUI 9）在切到桌面/手势返回时不会调用 onUserLeaveHint，因此 onPause 也做兜底；
+     * 两者共用同一套判断，并用时间戳保证同一次离开只请求一次。
+     */
+    private fun requestAutoPiP(source: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val live = projection?.state?.value
+        Log.i("CarWithinPip", "$source auto=$autoPipEnabled suppress=${suppressAutoPiPUntil - now} projection=${projection != null} carLife=${live?.carLifeRunning} pictureReady=${live?.pictureReady} pipFeature=${packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)} inPip=$isInPictureInPictureMode")
+        if (!autoPipEnabled) return
+        if (now < suppressAutoPiPUntil) {
+            Log.i("CarWithinPip", "skip: suppressed ${suppressAutoPiPUntil - now}ms")
+            return
+        }
+        if (now - lastAutoPiPRequestAt in 0 until 1500) {
+            Log.i("CarWithinPip", "skip: already requested ${now - lastAutoPiPRequestAt}ms ago")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 31 && autoEnterPipArmed) {
+            // Android 12+：系统按 autoEnterEnabled 自动平滑进入画中画，不再主动调用。
+            Log.i("CarWithinPip", "skip: API31+ auto-enter armed, system handles PiP")
+            return
+        }
+        val current = live ?: run {
+            Log.i("CarWithinPip", "skip: no projection state")
+            return
+        }
+        if (!current.carLifeRunning || !current.pictureReady) {
+            Log.i("CarWithinPip", "skip: carLife=${current.carLifeRunning} pictureReady=${current.pictureReady}")
+            return
+        }
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) || isInPictureInPictureMode) return
+        lastAutoPiPRequestAt = now
         runCatching { openFloatingWindow(current) }
+            .onFailure {
+                Log.w("CarWithinPip", "auto PiP failed", it)
+                projection?.record("自动画中画失败：${it.message ?: it}")
+            }
     }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             projection = (binder as ProjectionService.LocalBinder).service
             if (resumed) projection?.resumeAntBattery()
-            runCarLifeShortcut()
+            requestTelemetryFlushIfIdle()
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -330,42 +418,47 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Telemetry.install(this)
+        Telemetry.flushAsync(this)
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(telemetryNetworkCallback)
+        }
         fullAmapEnabled = Build.VERSION.SDK_INT >= 29 && navigationPreferences.getBoolean("full_amap", false)
         autoPipEnabled = dashboardPrefs().getBoolean("auto_pip", true)
         enableEdgeToEdge()
         val savedHost = hostPreferences.getString("carlife_host", null)
         preferredHost = LocalCarLifeHost.entries.firstOrNull { it.name == savedHost }
-        bound = bindService(Intent(this, ProjectionService::class.java), connection, Context.BIND_AUTO_CREATE)
+        // 延迟绑定服务：ProjectionService.onCreate 在主线程做较重的初始化（BLE/P2P/扫描器），
+        // 会把 Compose 首帧拖后数秒（老设备白屏）。先让首帧渲染，再启动服务初始化。
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (isDestroyed || isFinishing) return@postDelayed
+            bound = bindService(Intent(this, ProjectionService::class.java), connection, Context.BIND_AUTO_CREATE)
+        }, 250L)
         setContent { CarWithinTheme { Interface() } }
-        CarLifeShortcut.publish(this)
     }
 
     override fun onResume() {
         super.onResume()
         resumed = true
+        // 已回到本页说明「启动车联宿主导致的离开」结束，之后切后台恢复正常自动画中画。
+        suppressAutoPiPUntil = 0L
+        lastAutoPiPRequestAt = 0L
+        returnToCarWithinOnPicture = false
+        Log.i("CarWithinPip", "onResume")
         projection?.resumeAntBattery()
+        requestTelemetryFlushIfIdle()
         unrestricted = isUnrestricted()
+        batteryRefresh++
         installedHosts = LocalCarLifeHost.installed(this)
         honorAdapterNeedsHost = LocalCarLifeHost.honorAdapterNeedsSeparateHost { name ->
             runCatching { packageManager.getPackageInfo(name, 0) }.isSuccess
         }
-        runCarLifeShortcut()
+        scheduleArmEnterPipFlag()
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        runCarLifeShortcut()
-    }
-
-    private fun runCarLifeShortcut() {
-        val service = projection ?: return
-        if (!resumed) return
-        when (CarLifeShortcut.consume(intent)) {
-            CarLifeShortcut.START -> startLocalCarLife(service)
-            CarLifeShortcut.STOP -> service.stopCarLife()
-            null -> Unit
-        }
+    /** 延迟置位：刚退出画中画/恢复前台时窗口尚未稳定，立即启动空壳可能不会触发系统置位。 */
+    private fun scheduleArmEnterPipFlag(delayMs: Long = 400) {
+        runCatching { window?.decorView?.postDelayed({ if (resumed) armEnterPipFlag() }, delayMs) }
     }
 
     private fun startLocalCarLife(service: ProjectionService) {
@@ -377,16 +470,12 @@ class MainActivity : ComponentActivity() {
         if (host == null) service.record("请手动打开系统车联组件或独立百度 CarLife+")
         else {
             // 启动车联组件会把本 App 切到后台，这次离开不应自动进入画中画悬浮窗。
-            suppressAutoPiP = true
+            // 用截止时间而不是 postDelayed：宿主启动后本页 onPause 会清空 barHandler 的回调，
+            // 旧实现的 suppress 标志因此永远为 true，之后手动切后台再也无法自动进入画中画。
+            suppressAutoPiPUntil = android.os.SystemClock.elapsedRealtime() + 4000
+            // 宿主启动后等 CarLife 首帧就绪，自动把 CarWithin 切回前台。
+            returnToCarWithinOnPicture = true
             host.launch(this, service::record)
-            barHandler.postDelayed({ suppressAutoPiP = false }, 4000)
-        }
-    }
-
-    private fun pinProjectionShortcuts() {
-        if (!CarLifeShortcut.pin(this)) {
-            android.widget.Toast.makeText(this, "当前桌面不支持固定快捷方式，可长按应用图标使用",
-                android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -434,7 +523,70 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
+    /** 投屏进行中不发网络请求（沿用日志上报设计约束）；否则立即补传离线积压队列。 */
+    private fun flushTelemetryIfIdle() {
+        val current = projection?.state?.value ?: return
+        if (current.carLifeRunning || current.outputRunning) return
+        Telemetry.flushAsync(this)
+    }
+
+    private fun requestTelemetryFlushIfIdle() {
+        runOnUiThread { if (resumed) flushTelemetryIfIdle() }
+    }
+
+    /**
+     * 让系统把本 Activity 标记为 supportsEnterPipOnTaskSwitch（Android 9 允许在 onPause 进入画中画的前提）。
+     * 把本任务再 bringToFront 一次：任务已在前台，界面不变，但系统走 moveTaskToFrontLocked 时会把当前
+     * 顶层 Activity（就是本页）标记为该标志。EMUI 9 手势回桌面不回调 onUserLeaveHint、也不置这个标志，
+     * 不提前置位时 onPause 里 enterPictureInPictureMode 会被系统拒绝（返回 false）。
+     * 仅在投屏已出画面时执行，3 秒内最多一次。
+     */
+    private fun armEnterPipFlag() {
+        if (!autoPipEnabled) return
+        val live = projection?.state?.value ?: return
+        if (!pipDebugForce && (!live.carLifeRunning || !live.pictureReady)) return
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        if (isInPictureInPictureMode) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastPipArmAt < 3000) return
+        lastPipArmAt = now
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Android 12+：注册 setAutoEnterEnabled(true)，由系统负责离开时的平滑画中画过渡。
+            applyAutoEnterPipParams()
+            return
+        }
+        val moved = runCatching {
+            getSystemService(ActivityManager::class.java)?.moveTaskToFront(taskId, ActivityManager.MOVE_TASK_NO_USER_ACTION)
+        }.isSuccess
+        Log.i("CarWithinPip", "armEnterPipFlag via moveTaskToFront moved=$moved")
+    }
+
+    /** Android 12+（API 31）：设置 autoEnterEnabled，离开 App 时由系统自动进入画中画（手势过渡更平滑）。 */
+    @android.annotation.TargetApi(31)
+    private fun applyAutoEnterPipParams() {
+        if (Build.VERSION.SDK_INT < 31) return
+        val live = projection?.state?.value
+        val ready = live != null && live.carLifeRunning && live.pictureReady
+        val enabled = autoPipEnabled && (pipDebugForce || ready) &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) && !isInPictureInPictureMode
+        val builder = PictureInPictureParams.Builder()
+        if (live != null && live.width > 0 && live.height > 0) {
+            val ratio = (live.width.toFloat() / live.height.coerceAtLeast(1)).coerceIn(0.5f, 2.3f)
+            builder.setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
+        }
+        builder.setAutoEnterEnabled(enabled)
+        builder.setSeamlessResizeEnabled(enabled)
+        runCatching { setPictureInPictureParams(builder.build()) }
+            .onSuccess {
+                autoEnterPipArmed = enabled
+                Log.i("CarWithinPip", "applyAutoEnterPipParams enabled=$enabled")
+            }
+            .onFailure { Log.w("CarWithinPip", "applyAutoEnterPipParams failed", it) }
+    }
+
     override fun onPause() {
+        // 在 super.onPause() 前兜底：EMUI 9 等 ROM 切桌面时不一定回调 onUserLeaveHint。
+        requestAutoPiP("onPause")
         heldBarKeys.clear()
         barHandler.removeCallbacksAndMessages(null)
         pendingBar = null
@@ -448,6 +600,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Interface() {
         var page by rememberSaveable { mutableStateOf(Page.HOME) }
+        // 首页「车机画面」点击 → 跳设置页并自动滚动到「画面与声音」组
+        var settingsJumpToQuality by remember { mutableStateOf(false) }
         var pairingParent by rememberSaveable { mutableStateOf(Page.SETTINGS) }
         fun showPairing() {
             pairingParent = page
@@ -493,6 +647,20 @@ class MainActivity : ComponentActivity() {
         var releaseError by remember { mutableStateOf<String?>(null) }
         val service = projection
         val state = service?.state?.collectAsState()?.value ?: ProjectionState()
+        // 观测宿主在后台时链路状态（切回 CarWithin 后宿主进入后台，看 carLifeRunning/pictureReady 是否保持）。
+        LaunchedEffect(state.carLifeRunning, state.pictureReady) {
+            Log.i("CarWithinHost", "state carLife=${state.carLifeRunning} pictureReady=${state.pictureReady} resumed=$resumed")
+        }
+        LaunchedEffect(state.carLifeRunning, state.pictureReady, resumed) {
+            if (resumed && state.carLifeRunning && state.pictureReady) scheduleArmEnterPipFlag()
+            if (!resumed && returnToCarWithinOnPicture && state.carLifeRunning && state.pictureReady) {
+                returnToCarWithinOnPicture = false
+                Log.i("CarWithinHost", "CarLife 首帧就绪，自动切回 CarWithin")
+                service?.record("CarLife 画面已出，自动切回 CarWithin（宿主保留在后台）")
+                bringSelfToFront()
+            }
+            if (!state.carLifeRunning) returnToCarWithinOnPicture = false
+        }
         val pageState = rememberSaveableStateHolder()
         LaunchedEffect(resumed, state.pictureReady, state.fullAmapPending) {
             if (resumed && state.pictureReady && state.fullAmapPending && service != null) {
@@ -716,8 +884,12 @@ class MainActivity : ComponentActivity() {
                             }
                             return@SaveableStateProvider
                         }
+                        val pageScroll = rememberScrollState()
+                        var pageScrollTop by remember { mutableStateOf(0f) }
                         Column(
-                            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            Modifier.fillMaxSize()
+                                .onGloballyPositioned { pageScrollTop = it.positionInRoot().y }
+                                .verticalScroll(pageScroll)
                                 .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 108.dp),
                             verticalArrangement = Arrangement.spacedBy(22.dp),
                         ) {
@@ -760,6 +932,16 @@ class MainActivity : ComponentActivity() {
                                 Page.BATTERY_DETAILS -> if (service != null) BatteryDetailSettings(service)
                                 Page.SOUND -> if (service != null) SoundSettings(service, state)
                                 Page.SETTINGS -> {
+                                    var qualityAnchorY by remember { mutableStateOf(Float.NaN) }
+                                    LaunchedEffect(Unit) {
+                                        snapshotFlow { settingsJumpToQuality }.filter { it }.collect {
+                                            settingsJumpToQuality = false
+                                            val top = snapshotFlow { qualityAnchorY }.filter { !it.isNaN() }.first()
+                                            // 视口偏移 + 当前滚动量 = 内容坐标；上移 8px 留出组标题呼吸空间
+                                            val target = pageScroll.value + top - pageScrollTop - 8f
+                                            pageScroll.animateScrollTo(target.toInt().coerceAtLeast(0))
+                                        }
+                                    }
                                     Group("连接与输出") {
                                         if (service != null) ModelSelector(service, state)
                                         else Setting(Icons.Outlined.Share, Indigo, "当前输出", (state.imported?.name ?: state.model.title), enabled = false)
@@ -814,12 +996,11 @@ class MainActivity : ComponentActivity() {
                                                     autoPip = enabled
                                                     autoPipEnabled = enabled
                                                     dashboardPrefs().edit().putBoolean("auto_pip", enabled).apply()
+                                                    applyAutoEnterPipParams()
                                                 })
                                             })
-                                        Rule()
-                                        Setting(Icons.Outlined.Build, Blue, "桌面快捷指令", "启动投屏 / 停止投屏") { pinProjectionShortcuts() }
                                     }
-                                    Group("画面与声音") {
+                                    Group("画面与声音", modifier = Modifier.onGloballyPositioned { qualityAnchorY = it.positionInRoot().y }) {
                                         if (service != null && state.model.isInstrument) {
                                             var editingArea by remember(state.model) { mutableStateOf(false) }
                                             Setting(Icons.Outlined.Build, Gray, "显示区域", enabled = !state.outputRunning) { editingArea = true }
@@ -830,38 +1011,10 @@ class MainActivity : ComponentActivity() {
                                             }
                                             Rule()
                                         }
-                                        if (service != null && state.model.isSymYunmo) {
-                                            // fork 侧定制（SymDash）：渲染尺寸档位（自动=原生 1:1 / 2 倍超采样 / 自定义带校验）。
-                                            // 只改 CarLife 渲染画布；发送给仪表的画面恒为仪表上报的 800×352。改档重开投屏生效。
-                                            var sizeExpanded by remember { mutableStateOf(false) }
-                                            var editingCustomSize by remember { mutableStateOf(false) }
-                                            Box {
-                                                Setting(Icons.Outlined.Settings, Blue, "车机尺寸", state.symDashSizeLabel,
-                                                    enabled = idle, selector = true) { sizeExpanded = true }
-                                                DropdownMenu(sizeExpanded, { sizeExpanded = false }) {
-                                                    // fork 侧定制（SymDash）：菜单项去掉「原生 1:1」字样，保留尺寸；与 iOS 短名对齐（自动/2 倍超采样/自定义）。
-                                                    DropdownMenuItem(text = { Text("自动（800×352）") }, onClick = {
-                                                        service?.setSymDashSize("auto"); sizeExpanded = false
-                                                    })
-                                                    DropdownMenuItem(text = { Text("2 倍超采样（1600×704）") }, onClick = {
-                                                        service?.setSymDashSize("super2x"); sizeExpanded = false
-                                                    })
-                                                    DropdownMenuItem(text = { Text("自定义…") }, onClick = {
-                                                        sizeExpanded = false; editingCustomSize = true
-                                                    })
-                                                }
-                                            }
-                                            if (editingCustomSize) SymDashCustomSizeDialog(
-                                                initial = state.symDashSizeLabel.takeIf { it.matches(Regex("\\d+×\\d+")) } ?: "",
-                                                dismiss = { editingCustomSize = false }) { w, h ->
-                                                service?.setSymDashSize("custom", w, h)
-                                                editingCustomSize = false
-                                            }
-                                            Rule()
-                                        }
                                         var expanded by remember { mutableStateOf(false) }
                                         Box {
-                                            Setting(ImageVector.vectorResource(R.drawable.ic_frame_speed), Green, "请求帧率", "${state.fps} FPS",
+                                            Setting(ImageVector.vectorResource(R.drawable.ic_frame_speed), Green, "请求帧率",
+                                                "${state.displayFps} FPS",
                                                 enabled = idle, selector = true) { expanded = true }
                                             DropdownMenu(expanded, { expanded = false }) {
                                                 carLifeFrameRates.forEach { fps ->
@@ -869,6 +1022,30 @@ class MainActivity : ComponentActivity() {
                                                         service?.selectFps(fps)
                                                         expanded = false
                                                     })
+                                                }
+                                            }
+                                        }
+                                        if (state.model.isSymYunmo || state.model.isSymEasyConn) {
+                                            // 三阳投屏画质：倍率以 800×352 为基底（1.0–3.0×），发送尺寸恒 800×352；
+                                            // 紧跟「请求帧率」放在画面与声音组（无 SDK 门槛，Android 9 可见），
+                                            // 仅三阳档位显示，其他档位不渲染此行、行为不受影响。
+                                            Rule()
+                                            var symScaleExpanded by remember { mutableStateOf(false) }
+                                            Box {
+                                                val scale = service?.symScale() ?: service?.symDefaultScale() ?: 10
+                                                val (sw, sh) = service?.symCanvasSize() ?: (800 to 352)
+                                                Setting(Icons.Outlined.Build, Blue, "分辨率倍率",
+                                                    "%.1f×（%d×%d）".format(scale / 10.0, sw, sh),
+                                                    enabled = idle, selector = true) { symScaleExpanded = true }
+                                                DropdownMenu(symScaleExpanded, { symScaleExpanded = false }) {
+                                                    (10..30).forEach { s ->
+                                                        val mw = (800 * s / 10 / 2) * 2
+                                                        val mh = (352 * s / 10 / 2) * 2
+                                                        DropdownMenuItem(text = { Text("%.1f×（%d×%d）".format(s / 10.0, mw, mh)) }, onClick = {
+                                                            service?.selectSymScale(s)
+                                                            symScaleExpanded = false
+                                                        })
+                                                    }
                                                 }
                                             }
                                         }
@@ -887,7 +1064,7 @@ class MainActivity : ComponentActivity() {
                                                     navigationPreferences.edit().putBoolean("full_amap", enabled).apply()
                                                 })
                                             })
-                                            if ((fullAmapEnabled || state.model == InstrumentModel.CFMOTO_800MTX || state.model.isSymHusky) &&
+                                            if ((fullAmapEnabled || state.model == InstrumentModel.CFMOTO_800MTX || state.model == InstrumentModel.KAIWEI_T502X || state.model.isSymEasyConn) &&
                                                 state.model != InstrumentModel.BROWSER) {
                                                 Rule()
                                                 var resolutionExpanded by remember { mutableStateOf(false) }
@@ -1027,6 +1204,51 @@ class MainActivity : ComponentActivity() {
                                             service?.startCarLife()
                                         }
                                     }
+                                    // 问题上报（P0）：自动上报默认开、可在下方开关关闭；手动上报不受开关限制。
+                                    Group("问题上报") {
+                                        var telemetryEnabled by remember { mutableStateOf(Telemetry.enabled(this@MainActivity)) }
+                                        Setting(Icons.AutoMirrored.Outlined.Send, Green, "自动上报错误日志", chevron = false,
+                                            onClick = {
+                                                val on = !telemetryEnabled
+                                                telemetryEnabled = on
+                                                Telemetry.setEnabled(this@MainActivity, on)
+                                                if (on) Telemetry.flushAsync(this@MainActivity)
+                                            },
+                                            trailing = {
+                                                Switch(telemetryEnabled, onCheckedChange = { on ->
+                                                    telemetryEnabled = on
+                                                    Telemetry.setEnabled(this@MainActivity, on)
+                                                    if (on) Telemetry.flushAsync(this@MainActivity)
+                                                })
+                                            })
+                                        Rule()
+                                        var manualReport by remember { mutableStateOf(false) }
+                                        Setting(Icons.Outlined.Email, Indigo, "上报问题", chevron = false) {
+                                            manualReport = true
+                                        }
+                                        if (manualReport) {
+                                            var reportText by remember { mutableStateOf("") }
+                                            AlertDialog(
+                                                onDismissRequest = { manualReport = false },
+                                                title = { Text("上报问题") },
+                                                text = {
+                                                    OutlinedTextField(value = reportText, onValueChange = { reportText = it },
+                                                        placeholder = { Text("描述问题，可留空（会附带留存日志）") }, minLines = 2)
+                                                },
+                                                confirmButton = {
+                                                    TextButton(onClick = {
+                                                        manualReport = false
+                                                        Telemetry.reportManual(this@MainActivity, reportText) {
+                                                            Telemetry.retainedLogTail(service ?: this@MainActivity)
+                                                        }
+                                                        android.widget.Toast.makeText(this@MainActivity,
+                                                            "已提交，有网络时自动发送", android.widget.Toast.LENGTH_SHORT).show()
+                                                    }) { Text("发送") }
+                                                },
+                                                dismissButton = { TextButton(onClick = { manualReport = false }) { Text("取消") } },
+                                            )
+                                        }
+                                    }
                                     Group("连接日志") {
                                         LogActions(service, state.logs)
                                         if (state.logs.isEmpty()) Text("暂无日志", Modifier.padding(16.dp))
@@ -1047,6 +1269,7 @@ class MainActivity : ComponentActivity() {
                         DashboardHome(
                             service = service, state = state,
                             showOutput = { showOutput(Page.HOME) },
+                            openQuality = { settingsJumpToQuality = true; tab = Tab.SETTINGS; page = Page.SETTINGS },
                             fullScreen = { page = Page.FULLSCREEN },
                             showLiveSurface = true,
                             vehicleProfile = vehicleProfile,
@@ -1057,10 +1280,10 @@ class MainActivity : ComponentActivity() {
                                 autoPip = enabled
                                 autoPipEnabled = enabled
                                 dashboardPrefs().edit().putBoolean("auto_pip", enabled).apply()
+                                applyAutoEnterPipParams()
                             },
                             onOpenPiP = { openFloatingWindow(state) },
                             onOpenBatterySettings = ::openAppDetails,
-                            onPinShortcuts = ::pinProjectionShortcuts,
                         )
                     } else {
                         DashboardWifi(service, state)
@@ -1265,8 +1488,10 @@ class MainActivity : ComponentActivity() {
 
     private fun openFloatingWindow(state: ProjectionState) {
         val ratio = (state.width.toFloat() / state.height.coerceAtLeast(1)).coerceIn(0.5f, 2.3f)
-        enterPictureInPictureMode(PictureInPictureParams.Builder()
-            .setAspectRatio(Rational((ratio * 1000).toInt(), 1000)).build())
+        val params = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational((ratio * 1000).toInt(), 1000)).build()
+        val result = runCatching { enterPictureInPictureMode(params) }
+        Log.i("CarWithinPip", "enterPictureInPictureMode result=$result")
     }
 
     @Composable
@@ -1355,7 +1580,7 @@ class MainActivity : ComponentActivity() {
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            "${state.fps} FPS",
+                            "${state.displayFps} FPS",
                             color = DashboardPalette.primaryText,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1367,8 +1592,8 @@ class MainActivity : ComponentActivity() {
                     Text(profile.brand, color = DashboardPalette.secondaryText, fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Spacer(Modifier.width(6.dp))
-                    // fork 侧定制（SymDash）：车型自动缩字，对齐 iOS 行为（32pt·0.45 ≈ 28sp → 13sp 下限）。
-                    // 注意：LocalTextStyle.current 的读取要放在 BasicText 调用之外（新重载非 @Composable 上下文）。
+                    // 车型自动缩字（对齐 iOS 32pt·0.45：28sp 向下缩到 13sp），长车型名不再被截断成「HUSKY AD...」。
+                    // 注意：LocalTextStyle.current 的读取要放在 BasicText 调用之外（该重载非 @Composable 上下文）。
                     val modelStyle = LocalTextStyle.current.copy(
                         fontWeight = FontWeight.ExtraBold,
                         color = DashboardPalette.primaryText,
@@ -1580,6 +1805,7 @@ class MainActivity : ComponentActivity() {
     private fun DashboardDisplaySettingsCard(
         state: ProjectionState,
         profile: DashboardVehicle,
+        openQuality: () -> Unit,
         showOutput: () -> Unit,
         editVehicle: () -> Unit,
     ) {
@@ -1587,8 +1813,9 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 CardEyebrow("显示设置")
                 Spacer(Modifier.height(6.dp))
-                DashboardInfoRow("车机画面", "${state.width}×${state.height} · ${state.fps} FPS",
-                    Icons.Outlined.Build, onClick = showOutput)
+                DashboardInfoRow("车机画面",
+                    "${state.resolvedCanvasWidth}×${state.resolvedCanvasHeight} · ${state.displayFps} FPS",
+                    Icons.Outlined.Build, onClick = openQuality)
                 DashboardInfoRow("当前输出", state.model.title, Icons.Outlined.Share, onClick = showOutput)
                 DashboardInfoRow("首页车辆", "${profile.brand} ${profile.model}".trim(),
                     Icons.Outlined.Home, onClick = editVehicle)
@@ -1601,6 +1828,7 @@ class MainActivity : ComponentActivity() {
         service: ProjectionService?,
         state: ProjectionState,
         showOutput: () -> Unit,
+        openQuality: () -> Unit,
         fullScreen: () -> Unit,
         showLiveSurface: Boolean,
         vehicleProfile: DashboardVehicle,
@@ -1610,7 +1838,6 @@ class MainActivity : ComponentActivity() {
         onToggleAutoPip: (Boolean) -> Unit,
         onOpenPiP: () -> Unit,
         onOpenBatterySettings: () -> Unit,
-        onPinShortcuts: () -> Unit,
     ) {
         val profile = resolveDashboardVehicle(vehicleProfile, state)
         Column(
@@ -1627,8 +1854,8 @@ class MainActivity : ComponentActivity() {
             DashboardConnectCard(service, state, showOutput)
             DashboardBrowserCard(service, state)
             DashboardInstrumentCard(state, showOutput)
-            DashboardDisplaySettingsCard(state, profile, showOutput) { editVehicle() }
-            DashboardAutomationCard(state, service, autoPip, onToggleAutoPip, onOpenPiP, onOpenBatterySettings, onPinShortcuts)
+            DashboardDisplaySettingsCard(state, profile, openQuality = openQuality, showOutput = showOutput) { editVehicle() }
+            DashboardAutomationCard(state, service, autoPip, onToggleAutoPip, onOpenPiP, onOpenBatterySettings)
         }
     }
 
@@ -1640,8 +1867,11 @@ class MainActivity : ComponentActivity() {
         onToggleAutoPip: (Boolean) -> Unit,
         onOpenPiP: () -> Unit,
         onOpenBatterySettings: () -> Unit,
-        onPinShortcuts: () -> Unit,
     ) {
+        val host = selectedHost
+        val hostUnrestricted = remember(host, batteryRefresh) {
+            host?.let { isUnrestricted(it.packageName) } ?: true
+        }
         GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 CardEyebrow("启动与后台")
@@ -1674,12 +1904,23 @@ class MainActivity : ComponentActivity() {
                     icon = Icons.Outlined.CheckCircle,
                     onClick = onOpenBatterySettings,
                 )
-                DashboardInfoRow(
-                    title = "桌面快捷指令",
-                    value = "启动投屏 / 停止投屏",
-                    icon = Icons.Outlined.Build,
-                    onClick = onPinShortcuts,
-                )
+                if (host != null) {
+                    // 当前宿主省电策略：与「后台保持（省电策略）」同款行样式，显示宿主名称。
+                    DashboardInfoRow(
+                        title = "${host.title} 省电策略",
+                        value = if (hostUnrestricted) "已允许" else "去设置",
+                        icon = Icons.Outlined.CheckCircle,
+                        onClick = { openHostBatterySettings(host) },
+                    )
+                    // Android 无统一 API 查询宿主「自启动 / 后台活动」，固定常驻提醒（不可点击）。
+                    Text(
+                        "请在宿主应用信息中允许「自启动/后台活动」，投屏时不要划掉${host.title}。",
+                        color = DashboardPalette.secondaryText,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        modifier = Modifier.padding(start = 29.dp, end = 2.dp, top = 2.dp, bottom = 4.dp),
+                    )
+                }
             }
         }
     }
@@ -2792,17 +3033,45 @@ class MainActivity : ComponentActivity() {
     }
 
     /** HyperOS freezes apps a few seconds after screen off unless their battery policy is unrestricted. */
-    private fun isUnrestricted() =
-        getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+    private fun isUnrestricted() = isUnrestricted(packageName)
+
+    /** 查询不到状态（异常 / 返回 null）时按「去设置」处理。 */
+    private fun isUnrestricted(pkg: String): Boolean =
+        runCatching {
+            getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(pkg)
+        }.getOrNull() ?: false
 
     private fun openAppDetails() {
+        // B1：电池优化白名单引导优先拉起系统「忽略电池优化」请求弹窗，失败再回退应用详情。
+        if (!isUnrestricted()) {
+            val request = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:$packageName"))
+            if (runCatching { startActivity(request) }.isSuccess) return
+        }
+        openPackageDetails(packageName)
+    }
+
+    /** 宿主（CarWith / CarLife+ 等）省电策略：优先系统忽略电池优化弹窗，再回退宿主应用信息页。 */
+    private fun openHostBatterySettings(host: LocalCarLifeHost) {
+        if (!isUnrestricted(host.packageName)) {
+            val request = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${host.packageName}"))
+            if (runCatching { startActivity(request) }.isSuccess) return
+        }
+        openPackageDetails(host.packageName)
+    }
+
+    private fun openPackageDetails(pkg: String) {
         runCatching {
             startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", packageName, null)))
+                Uri.fromParts("package", pkg, null)))
         }
     }
 
     override fun onDestroy() {
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(telemetryNetworkCallback)
+        }
         if (bound) unbindService(connection)
         super.onDestroy()
     }
@@ -2835,9 +3104,10 @@ private fun NavigationButton(
 internal fun Group(
     title: String? = null,
     titleStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.titleSmall,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
         if (title != null) Text(title, Modifier.padding(horizontal = 18.dp),
             style = titleStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Surface(shape = RoundedCornerShape(25.dp), color = MaterialTheme.colorScheme.surface) {
@@ -3032,46 +3302,4 @@ private class PreviewView(
             dragging = false
         }
     }
-}
-
-/**
- * fork 侧定制（SymDash）：自定义车机尺寸对话框。宽松解析（x、星号、全角逗号、空格均可分隔），
- * 校验 64–1920 偶数宽高且总像素不超过 1920×1080（与 StreamProfile 紧凑构造器约束一致）。
- */
-@Composable
-private fun SymDashCustomSizeDialog(initial: String, dismiss: () -> Unit, onConfirm: (Int, Int) -> Unit) {
-    var text by remember { mutableStateOf(initial) }
-    var error by remember { mutableStateOf<String?>(null) }
-    fun validate(): Pair<Int, Int>? {
-        val parts = text.trim().split(Regex("[xX×*，,\\s]+")).mapNotNull { it.toIntOrNull() }
-        if (parts.size != 2) return null
-        val (w, h) = parts
-        if (w !in 64..1920 || h !in 64..1920) return null
-        if (w % 2 != 0 || h % 2 != 0) return null
-        if (w.toLong() * h > 2_073_600L) return null
-        return w to h
-    }
-    AlertDialog(onDismissRequest = dismiss,
-        title = { Text("自定义车机尺寸") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("宽高用 × 分隔（也支持 x、*、，）。64–1920 的偶数宽高，总像素不超过 1920×1080。发送给仪表的画面始终按仪表上报的 800×352 编码。",
-                    style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(value = text, onValueChange = { text = it; error = null },
-                    singleLine = true, isError = error != null,
-                    placeholder = { Text("1600×704") },
-                    supportingText = { error?.let { Text(it, color = MaterialTheme.colorScheme.error) } })
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val size = validate()
-                if (size == null) {
-                    error = "格式或范围无效：64–1920 的偶数宽高，总像素 ≤ 1920×1080"
-                } else {
-                    onConfirm(size.first, size.second)
-                }
-            }) { Text("确定") }
-        },
-        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } })
 }

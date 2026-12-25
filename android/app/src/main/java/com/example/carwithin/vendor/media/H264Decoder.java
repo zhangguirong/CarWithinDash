@@ -27,6 +27,9 @@ public final class H264Decoder {
         void onBitmap(Bitmap bitmap);
 
         void onDecoderError(String message);
+
+        /** 输入缓冲实际等待毫秒数，供上层做解码载荷自适应（三阳 EasyConn 独立策略）。 */
+        default void onInputWait(long waitedMs) {}
     }
 
     private static final int COLOR_FormatYUV420Flexible = 0x7F420888;
@@ -48,10 +51,12 @@ public final class H264Decoder {
 
     private int[] argb;
     private Bitmap bitmap;
-    private byte[] yRowBuf;
+    /** Y 行缓冲（最多 3 行：垂直 box 区间宽 ≤ ceil(srcH/outH)），用于 2D box 降采样。 */
+    private byte[][] yRowBufs;
     private byte[] uRowBuf;
     private byte[] vRowBuf;
-    private int[] yXMap;
+    private int[] yXStart;
+    private int[] yXEnd;
     private int[] uXMap;
     private int[] vXMap;
     private long frameIndex;
@@ -188,11 +193,15 @@ public final class H264Decoder {
     // ------------------------------------------------------------ 解码
 
     private void queue(byte[] data, int off, int len, long ptsUs) {
-        int index = codec.dequeueInputBuffer(8000);
+        long started = android.os.SystemClock.elapsedRealtime();
+        // 旧实现 8s + 40s = 48s 才判死链；缩短到 2s + 2s，让上层能快速重建而非长时间卡死。
+        int index = codec.dequeueInputBuffer(2000);
         if (index < 0) {
             drain();
-            index = codec.dequeueInputBuffer(40000);
+            index = codec.dequeueInputBuffer(2000);
         }
+        long waited = android.os.SystemClock.elapsedRealtime() - started;
+        listener.onInputWait(waited);
         if (index < 0) {
             throw new IllegalStateException("解码器输入缓冲区超时");
         }
@@ -275,7 +284,7 @@ public final class H264Decoder {
                     up.getBuffer(), up.getRowStride(), uPixStride,
                     vp.getBuffer(), vp.getRowStride(), vPixStride,
                     crop.left, crop.top, w, h, outW, outH,
-                    argb, yRowBuf, uRowBuf, vRowBuf, yXMap, uXMap, vXMap);
+                    argb, yRowBufs, uRowBuf, vRowBuf, yXStart, yXEnd, uXMap, vXMap);
             bitmap.setPixels(argb, 0, outW, 0, 0, outW, outH);
             listener.onBitmap(bitmap);
             return true;
@@ -284,14 +293,20 @@ public final class H264Decoder {
         }
     }
 
+    /**
+     * Y 通道 2D box 平均 + UV 最近邻转 ARGB（复用缓冲区）。
+     * 超采样降载关键：每个输出像素对应源区间 [sx0..sx1]×[sy0..sy1] 全采样平均（无走样），
+     * 采样总次数 = 输出像素 × 区间宽 ≤ 源像素数；文字边缘质量由 Y 通道决定，
+     * UV 色度低频保持最近邻即可。缩放 1:1 时区间宽 1，退化为原最近邻行为。
+     */
     public static int convertYuv420ToArgb(
             ByteBuffer yb, int yRowStride, int yPixStride,
             ByteBuffer ub, int uRowStride, int uPixStride,
             ByteBuffer vb, int vRowStride, int vPixStride,
             int cropLeft, int cropTop, int srcW, int srcH,
             int outW, int outH,
-            int[] argb, byte[] yRowBuf, byte[] uRowBuf, byte[] vRowBuf,
-            int[] yXMap, int[] uXMap, int[] vXMap) {
+            int[] argb, byte[][] yRowBufs, byte[] uRowBuf, byte[] vRowBuf,
+            int[] yXStart, int[] yXEnd, int[] uXMap, int[] vXMap) {
         if (srcW <= 0 || srcH <= 0 || outW <= 0 || outH <= 0) {
             return 0;
         }
@@ -299,9 +314,13 @@ public final class H264Decoder {
         ByteBuffer uBuf = ub.duplicate();
         ByteBuffer vBuf = vb.duplicate();
         for (int ox = 0; ox < outW; ox++) {
-            int sx = (int) (((long) ox * srcW) / outW);
-            yXMap[ox] = sx * yPixStride;
-            int uvx = ((cropLeft & 1) + sx) >> 1;
+            int sx0 = (int) (((long) ox * srcW) / outW);
+            int sx1 = (int) (((long) (ox + 1) * srcW) / outW) - 1;
+            if (sx1 < sx0) sx1 = sx0;
+            if (sx1 > srcW - 1) sx1 = srcW - 1;
+            yXStart[ox] = sx0 * yPixStride;
+            yXEnd[ox] = sx1 * yPixStride;
+            int uvx = ((cropLeft & 1) + sx0) >> 1;
             uXMap[ox] = uvx * uPixStride;
             vXMap[ox] = uvx * vPixStride;
         }
@@ -316,11 +335,17 @@ public final class H264Decoder {
         int idx = 0;
         int lastUvRow = -1;
         for (int oy = 0; oy < outH; oy++) {
-            int sy = (int) (((long) oy * srcH) / outH);
-            int yStart = (cropTop + sy) * yRowStride + cropLeft * yPixStride;
-            yBuf.position(yStart);
-            yBuf.get(yRowBuf, 0, yRowBytes);
-            int uvRow = (cropTop + sy) >> 1;
+            int sy0 = (int) (((long) oy * srcH) / outH);
+            int sy1 = (int) (((long) (oy + 1) * srcH) / outH) - 1;
+            if (sy1 < sy0) sy1 = sy0;
+            if (sy1 > srcH - 1) sy1 = srcH - 1;
+            int rows = sy1 - sy0 + 1;
+            for (int k = 0; k < rows; k++) {
+                int yStart = (cropTop + sy0 + k) * yRowStride + cropLeft * yPixStride;
+                yBuf.position(yStart);
+                yBuf.get(yRowBufs[k], 0, yRowBytes);
+            }
+            int uvRow = (cropTop + ((sy0 + sy1) >> 1)) >> 1;
             if (uvRow != lastUvRow) {
                 lastUvRow = uvRow;
                 int uStart = uvRow * uRowStride + cropUvLeft * uPixStride;
@@ -331,7 +356,15 @@ public final class H264Decoder {
                 vBuf.get(vRowBuf, 0, vRowBytes);
             }
             for (int ox = 0; ox < outW; ox++) {
-                int Y = yRowBuf[yXMap[ox]] & 0xFF;
+                int s0 = yXStart[ox];
+                int s1 = yXEnd[ox];
+                int ySum = 0;
+                for (int k = 0; k < rows; k++) {
+                    byte[] row = yRowBufs[k];
+                    for (int sx = s0; sx <= s1; sx += yPixStride) ySum += row[sx] & 0xFF;
+                }
+                int n = rows * ((s1 - s0) / yPixStride + 1);
+                int Y = (ySum + n / 2) / n;
                 int U = uRowBuf[uXMap[ox]] & 0xFF;
                 int V = vRowBuf[vXMap[ox]] & 0xFF;
                 sumY += Y;
@@ -347,8 +380,9 @@ public final class H264Decoder {
             bitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
             argb = new int[outW * outH];
         }
-        if (yXMap == null || yXMap.length < outW) {
-            yXMap = new int[outW];
+        if (yXStart == null || yXStart.length < outW) {
+            yXStart = new int[outW];
+            yXEnd = new int[outW];
             uXMap = new int[outW];
             vXMap = new int[outW];
         }
@@ -356,7 +390,11 @@ public final class H264Decoder {
         int uvSrcW = (srcW >> 1) + 1;
         int uRowBytes = Math.max(1, (uvSrcW - 1) * uPixStride + 1);
         int vRowBytes = Math.max(1, (uvSrcW - 1) * vPixStride + 1);
-        if (yRowBuf == null || yRowBuf.length < yRowBytes) yRowBuf = new byte[yRowBytes];
+        if (yRowBufs == null || yRowBufs.length < 3 || yRowBufs[0].length < yRowBytes) {
+            yRowBufs = new byte[][]{new byte[yRowBytes], new byte[yRowBytes], new byte[yRowBytes]};
+        } else {
+            for (int k = 0; k < 3; k++) if (yRowBufs[k].length < yRowBytes) yRowBufs[k] = new byte[yRowBytes];
+        }
         if (uRowBuf == null || uRowBuf.length < uRowBytes) uRowBuf = new byte[uRowBytes];
         if (vRowBuf == null || vRowBuf.length < vRowBytes) vRowBuf = new byte[vRowBytes];
     }
@@ -389,10 +427,11 @@ public final class H264Decoder {
             bitmap = null;
             argb = null;
         }
-        yRowBuf = null;
+        yRowBufs = null;
         uRowBuf = null;
         vRowBuf = null;
-        yXMap = null;
+        yXStart = null;
+        yXEnd = null;
         uXMap = null;
         vXMap = null;
         lastRenderNs = 0;

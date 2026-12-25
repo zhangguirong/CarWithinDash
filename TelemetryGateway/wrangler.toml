@@ -1,0 +1,13 @@
+name = "carwithin-telemetry"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# GitHub 仓（建议独立私有仓；Issues 即报错面板）
+GITHUB_REPO = "zhangguirong/CarWithinDash-telemetry"
+# 单设备单日新建 Issue 上限（查重合并的评论不计入）
+MAX_PER_DEVICE_PER_DAY = "20"
+
+# secrets 用 `wrangler secret put` 配置，不要写在这里：
+#   GITHUB_TOKEN  fine-grained PAT，仅授 CarWithinDash-telemetry 的 Issues: Read and write
+#   REPORT_KEY    与 App 端 Telemetry.kt 的 REPORT_KEY 一致（当前生成值见部署记录，可随时轮换）

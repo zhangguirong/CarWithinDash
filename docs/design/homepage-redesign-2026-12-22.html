@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SymDash 首页重设计 · 设计提案 2026-12-22</title>
+<style>
+  :root{
+    --page:#0b0d13; --panel:#12151d; --panel2:#171b24; --line:#262c38;
+    --ink:#e9ecf4; --ink-dim:#9aa3b5; --ink-faint:#6b7488;
+    --cyan:#00e5ff; --purple:#7c4dff; --amber:#ffb020; --orange:#ff5722;
+    --blue:#5b7cff; --violet:#9b5bff; --green:#38e08a; --red:#ff5d5d;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:var(--page); color:var(--ink); font-family:-apple-system,"SF Pro SC","PingFang SC","Microsoft YaHei",sans-serif; padding:40px 48px 64px;}
+  .top{max-width:1480px; margin:0 auto 28px;}
+  .tag{display:inline-flex; align-items:center; gap:8px; font-size:12px; color:var(--cyan); background:rgba(0,229,255,.08); border:1px solid rgba(0,229,255,.28); border-radius:999px; padding:5px 14px; letter-spacing:1px;}
+  h1{font-size:26px; font-weight:700; margin:14px 0 6px; letter-spacing:.5px;}
+  .sub{font-size:13px; color:var(--ink-dim); line-height:1.7;}
+  .board{max-width:1480px; margin:0 auto; display:flex; flex-wrap:wrap; gap:28px;}
+  .col{width:308px; flex:0 0 auto;}
+  .colhead{display:flex; align-items:baseline; gap:10px; margin:6px 0 12px; padding-left:4px;}
+  .colhead .no{font-size:12px; color:var(--ink-faint); letter-spacing:2px;}
+  .colhead h2{font-size:16px; font-weight:700;}
+  .colhead .badge{font-size:11px; padding:2px 8px; border-radius:999px;}
+  .badge.now{color:var(--ink-dim); background:#1c202b; border:1px solid var(--line);}
+  .badge.rec{color:#051018; background:var(--cyan);}
+  .phone{width:280px; height:610px; margin:0 auto; border-radius:46px; border:7px solid #1d212b; background:#000; overflow:hidden; position:relative; box-shadow:0 24px 60px rgba(0,0,0,.55);}
+  .island{position:absolute; top:10px; left:50%; transform:translateX(-50%); width:88px; height:24px; background:#000; border-radius:14px; z-index:9;}
+  .statusbar{display:flex; justify-content:space-between; align-items:center; padding:14px 22px 4px; font-size:12px; font-weight:600;}
+  .notes{margin:14px 4px 0; font-size:12.5px; color:var(--ink-dim); line-height:1.75;}
+  .notes b{color:var(--ink); font-weight:600;}
+  .notes li{margin-left:16px; margin-bottom:3px;}
+  .spec{max-width:1480px; margin:44px auto 0; background:var(--panel); border:1px solid var(--line); border-radius:20px; padding:26px 30px;}
+  .spec h2{font-size:17px; margin-bottom:18px;}
+  .specgrid{display:flex; flex-wrap:wrap; gap:32px;}
+  .specblock{min-width:300px; flex:1;}
+  .specblock h3{font-size:13px; color:var(--ink-dim); font-weight:600; margin-bottom:12px; letter-spacing:1px;}
+  .swatches{display:flex; flex-wrap:wrap; gap:10px;}
+  .sw{width:118px; border-radius:12px; overflow:hidden; border:1px solid var(--line); background:var(--panel2);}
+  .sw .c{height:44px;}
+  .sw .t{padding:7px 10px; font-size:11px; color:var(--ink-dim);}
+  .sw .t b{display:block; color:var(--ink); font-size:12px; font-weight:600;}
+  table{border-collapse:collapse; width:100%; font-size:12.5px;}
+  td,th{border-bottom:1px solid var(--line); padding:8px 10px; text-align:left; color:var(--ink-dim);}
+  th{color:var(--ink); font-weight:600;}
+  td:first-child{color:var(--ink); white-space:nowrap;}
+  .foot{max-width:1480px; margin:26px auto 0; font-size:12.5px; color:var(--ink-faint); line-height:1.8;}
+  .moto{display:block;}
+  .chips{display:flex; gap:6px; flex-wrap:wrap;}
+  .chip{display:inline-flex; align-items:center; gap:6px; font-size:10.5px; padding:4px 9px; border-radius:999px; white-space:nowrap;}
+  .dot{width:6px; height:6px; border-radius:50%;}
+  .dock{position:absolute; left:50%; transform:translateX(-50%); bottom:16px; display:flex; gap:4px; padding:7px 10px; border-radius:999px;}
+  .dockitem{display:flex; flex-direction:column; align-items:center; gap:2px; font-size:9.5px; padding:4px 14px; border-radius:16px;}
+  .greet{padding:6px 22px 0;}
+  .greet .h{font-size:19px; font-weight:700;}
+  .greet .d{font-size:11px; margin-top:2px;}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <g id="bikeArt" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="50" cy="98" r="24"/><circle cx="50" cy="98" r="9"/>
+      <circle cx="174" cy="98" r="24"/><circle cx="174" cy="98" r="9"/>
+      <path d="M50 98 L90 86"/>
+      <path d="M90 86 L120 52"/>
+      <path d="M120 52 L152 62"/>
+      <path d="M152 62 L174 98"/>
+      <path d="M120 52 L114 38 L138 32"/>
+      <path d="M90 86 L86 64 L114 56"/>
+      <path d="M152 62 L160 46 L174 42"/>
+      <path d="M86 64 L120 52"/>
+    </g>
+    <g id="bolt" fill="currentColor">
+      <path d="M12 2 L4 14 h6 l-2 8 8-12 h-6 z"/>
+    </g>
+  </defs>
+</svg>
+
+<div class="top">
+  <span class="tag">改前 / 改后对照 · 仅设计稿，未动任何代码</span>
+  <h1>SymDash 首页重设计提案</h1>
+  <p class="sub">现状首页为浅蓝玻璃卡片风（问候头部 + 车辆卡 + 三行状态 + 大启动按钮 + 3-Tab）。本次给出 1 个现状对照 + 3 个市面主流的"炫酷"方向：<b>深空座舱</b>（特斯拉/小米汽车 App 式暗色 HMI）、<b>碳纤赛道</b>（机车 telemetry 风格）、<b>极昼玻璃</b>（iOS 18 浅色玻璃 + 弥散光）。页面中的车辆、数值均为示例数据。</p>
+</div>
+
+<div class="board">
+
+  <!-- ================= 现状 ================= -->
+  <div class="col">
+    <div class="colhead"><span class="no">00</span><h2>现状首页</h2><span class="badge now">对照基线</span></div>
+    <div class="phone" style="border-color:#2a3242;">
+      <div style="position:absolute; inset:0; background:linear-gradient(180deg,#eef2fb 0%, #e2e9f7 100%);"></div>
+      <div style="position:absolute; top:-80px; left:-60px; width:320px; height:260px; background:radial-gradient(circle, rgba(91,124,255,.22), transparent 70%);"></div>
+      <div class="island" style="background:#10141f;"></div>
+      <div class="statusbar" style="color:#1c2333; position:relative;">
+        <span>16:20</span>
+        <span style="display:flex; gap:5px; align-items:center;">
+          <svg width="14" height="11" viewBox="0 0 14 11"><path d="M7 9 L2 4 a7 7 0 0 1 10 0 Z" fill="#1c2333"/></svg>
+          <span style="width:20px; height:10px; border:1px solid #1c2333; border-radius:3px; display:inline-block; position:relative;"><span style="position:absolute; inset:1.5px; right:5px; background:#1c2333; border-radius:1px;"></span></span>
+        </span>
+      </div>
+      <div class="greet" style="position:relative; color:#1c2333;">
+        <div style="font-size:11px; color:#5a6478; margin-bottom:2px;">CarWithin · 12月22日 · 周二</div>
+        <div class="h" style="color:#1c2333;">下午好</div>
+      </div>
+      <div style="position:relative; margin:14px 16px 0; background:rgba(255,255,255,.66); border:1px solid rgba(91,124,255,.28); border-radius:22px; padding:16px; backdrop-filter:blur(8px); color:#1c2333;">
+        <svg class="moto" viewBox="0 0 224 128" style="width:100%; height:86px; color:#5b7cff;"><use href="#bikeArt"/></svg>
+        <div style="font-size:14px; font-weight:700; margin-top:6px;">SYM Husky 300</div>
+        <div style="font-size:11px; color:#5a6478; margin-top:2px;">26款 · 4.3寸仪表</div>
+        <div class="chips" style="margin-top:10px;">
+          <span class="chip" style="background:rgba(52,199,89,.12); color:#1d7a45;"><span class="dot" style="background:#34c759;"></span>Wi-Fi 已连接</span>
+          <span class="chip" style="background:rgba(255,159,10,.12); color:#a36908;"><span class="dot" style="background:#ff9f0a;"></span>仪表 待连接</span>
+        </div>
+      </div>
+      <div style="position:relative; margin:12px 16px 0; background:rgba(255,255,255,.6); border:1px solid rgba(120,140,190,.22); border-radius:18px; padding:12px 16px; font-size:11.5px; color:#3c465c;">
+        <div style="display:flex; justify-content:space-between; padding:5px 0; border-bottom:1px solid rgba(120,140,190,.15);"><span>Wi-Fi 网络</span><span style="color:#1c2333; font-weight:600;">SYM-DASH-5G</span></div>
+        <div style="display:flex; justify-content:space-between; padding:5px 0; border-bottom:1px solid rgba(120,140,190,.15);"><span>仪表状态</span><span style="color:#a36908; font-weight:600;">未连接</span></div>
+        <div style="display:flex; justify-content:space-between; padding:5px 0;"><span>投屏状态</span><span style="color:#5a6478; font-weight:600;">空闲</span></div>
+      </div>
+      <div style="position:relative; margin:16px 16px 0; height:52px; border-radius:26px; background:linear-gradient(90deg,#4c6ef5,#6f8bff); display:flex; align-items:center; justify-content:center; gap:8px; color:#fff; font-size:15px; font-weight:700; box-shadow:0 10px 24px rgba(76,110,245,.35);">
+        <svg width="16" height="16" viewBox="0 0 24 24" style="color:#fff;"><use href="#bolt"/></svg>启动本机 CarPlay
+      </div>
+      <div style="position:absolute; bottom:0; left:0; right:0; height:56px; background:rgba(255,255,255,.85); border-top:1px solid rgba(120,140,190,.25); display:flex; align-items:center; justify-content:space-around; font-size:11px; color:#5a6478;">
+        <span style="color:#4c6ef5; font-weight:700;">● 显示设置</span><span>○ WiFi 设置</span><span>○ 设置</span>
+      </div>
+    </div>
+    <ul class="notes">
+      <li><b>保留价值</b>：信息架构清晰（车 → 状态 → 启动）。</li>
+      <li><b>问题</b>：视觉平、无驾驶氛围；启动按钮不够"主角"；三行状态文字密度高、扫读弱。</li>
+    </ul>
+  </div>
+
+  <!-- ================= 方案 A 深空座舱 ================= -->
+  <div class="col">
+    <div class="colhead"><span class="no">A</span><h2>深空座舱</h2><span class="badge rec">推荐</span></div>
+    <div class="phone">
+      <div style="position:absolute; inset:0; background:#05060b;"></div>
+      <div style="position:absolute; top:-110px; left:-90px; width:360px; height:320px; background:radial-gradient(circle, rgba(0,229,255,.20), transparent 68%);"></div>
+      <div style="position:absolute; top:120px; right:-120px; width:340px; height:340px; background:radial-gradient(circle, rgba(124,77,255,.22), transparent 68%);"></div>
+      <div class="island"></div>
+      <div class="statusbar" style="color:#cfd6e6; position:relative;">
+        <span>16:20</span>
+        <span style="display:flex; gap:5px; align-items:center;">
+          <svg width="14" height="11" viewBox="0 0 14 11"><path d="M7 9 L2 4 a7 7 0 0 1 10 0 Z" fill="#cfd6e6"/></svg>
+          <span style="width:20px; height:10px; border:1px solid #cfd6e6; border-radius:3px; display:inline-block; position:relative;"><span style="position:absolute; inset:1.5px; right:5px; background:#cfd6e6; border-radius:1px;"></span></span>
+        </span>
+      </div>
+      <div class="greet" style="position:relative;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-size:10px; letter-spacing:3px; color:rgba(0,229,255,.75); font-weight:600;">SYMDASH</span>
+          <span style="font-size:10px; color:#6b7488;">12月22日 · 周二</span>
+        </div>
+        <div class="h" style="color:#eef2fa; margin-top:6px;">下午好，骑士</div>
+      </div>
+      <div style="position:relative; margin:14px 16px 0; border-radius:24px; background:rgba(255,255,255,.045); border:1px solid rgba(0,229,255,.22); padding:14px 16px; backdrop-filter:blur(10px);">
+        <svg class="moto" viewBox="0 0 224 128" style="width:100%; height:88px; color:var(--cyan); filter:drop-shadow(0 0 6px rgba(0,229,255,.45));"><use href="#bikeArt"/></svg>
+        <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:4px;">
+          <span style="font-size:15px; font-weight:700; color:#f2f5fc;">SYM Husky 300</span>
+          <span style="font-size:10px; color:#6b7488;">26款 · 4.3寸</span>
+        </div>
+        <div class="chips" style="margin-top:9px;">
+          <span class="chip" style="background:rgba(56,224,138,.10); color:#7ceab0; border:1px solid rgba(56,224,138,.25);"><span class="dot" style="background:var(--green); box-shadow:0 0 6px var(--green);"></span>Wi-Fi 已连接</span>
+          <span class="chip" style="background:rgba(255,176,32,.10); color:#ffd27a; border:1px solid rgba(255,176,32,.25);"><span class="dot" style="background:var(--amber); box-shadow:0 0 6px var(--amber);"></span>仪表 待连接</span>
+          <span class="chip" style="background:rgba(154,163,181,.08); color:#8a93a6; border:1px solid rgba(154,163,181,.2);">FPS —</span>
+        </div>
+      </div>
+      <div style="position:relative; display:flex; flex-direction:column; align-items:center; margin-top:26px;">
+        <div style="width:148px; height:148px; border-radius:50%; padding:3px; background:conic-gradient(from 210deg, var(--cyan), var(--purple) 55%, rgba(124,77,255,.15) 78%, rgba(0,229,255,.1)); box-shadow:0 0 34px rgba(0,229,255,.28), 0 0 60px rgba(124,77,255,.18); display:flex;">
+          <div style="flex:1; border-radius:50%; background:radial-gradient(circle at 50% 30%, #0b1120, #05060b 75%); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" style="color:var(--cyan); filter:drop-shadow(0 0 5px rgba(0,229,255,.6));"><use href="#bolt"/></svg>
+            <span style="font-size:14px; font-weight:700; color:#eef2fa; letter-spacing:1px;">启动投屏</span>
+            <span style="font-size:9.5px; color:#6b7488;">本机 CarPlay</span>
+          </div>
+        </div>
+        <div style="display:flex; gap:26px; margin-top:20px;">
+          <div style="text-align:center;"><div style="font-size:15px; font-weight:700; color:#eef2fa; font-variant-numeric:tabular-nums;">-52</div><div style="font-size:9.5px; color:#6b7488; margin-top:1px;">信号 dBm</div></div>
+          <div style="text-align:center;"><div style="font-size:15px; font-weight:700; color:#eef2fa; font-variant-numeric:tabular-nums;">12ms</div><div style="font-size:9.5px; color:#6b7488; margin-top:1px;">链路延迟</div></div>
+          <div style="text-align:center;"><div style="font-size:15px; font-weight:700; color:#eef2fa; font-variant-numeric:tabular-nums;">24</div><div style="font-size:9.5px; color:#6b7488; margin-top:1px;">峰值 FPS</div></div>
+        </div>
+      </div>
+      <div class="dock" style="background:rgba(20,24,34,.85); border:1px solid rgba(0,229,255,.18); backdrop-filter:blur(14px);">
+        <div class="dockitem" style="background:rgba(0,229,255,.12); color:var(--cyan);"><svg width="14" height="14" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 21h8" stroke="currentColor" stroke-width="2"/></svg>仪表盘</div>
+        <div class="dockitem" style="color:#6b7488;"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M12 18 L4 9 a11 11 0 0 1 16 0 Z" fill="none" stroke="currentColor" stroke-width="2"/></svg>WiFi</div>
+        <div class="dockitem" style="color:#6b7488;"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2"/></svg>设置</div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li><b>风格</b>：特斯拉 / 小米汽车 App 式暗色 HMI，电光青 × 星云紫双色调。</li>
+      <li><b>启动按钮</b>：升级为环形"启动环"，连接中变进度环、连接后常亮呼吸光。</li>
+      <li><b>三行状态</b>：改为车辆卡上三枚状态胶囊 + 环下三格遥测数字，扫读更快。</li>
+      <li><b>动效</b>：环境光晕慢漂移、状态点脉冲、启动环呼吸（2.4s 循环）。</li>
+    </ul>
+  </div>
+
+  <!-- ================= 方案 B 碳纤赛道 ================= -->
+  <div class="col">
+    <div class="colhead"><span class="no">B</span><h2>碳纤赛道</h2><span class="badge now">备选</span></div>
+    <div class="phone">
+      <div style="position:absolute; inset:0; background:repeating-linear-gradient(45deg,#0b0b0e 0 6px,#0e0e12 6px 12px);"></div>
+      <div style="position:absolute; bottom:-120px; left:50%; transform:translateX(-50%); width:420px; height:300px; background:radial-gradient(circle, rgba(255,87,34,.16), transparent 68%);"></div>
+      <div class="island"></div>
+      <div class="statusbar" style="color:#d8d4cc; position:relative;">
+        <span>16:20</span>
+        <span style="display:flex; gap:5px; align-items:center;">
+          <svg width="14" height="11" viewBox="0 0 14 11"><path d="M7 9 L2 4 a7 7 0 0 1 10 0 Z" fill="#d8d4cc"/></svg>
+          <span style="width:20px; height:10px; border:1px solid #d8d4cc; border-radius:3px; display:inline-block; position:relative;"><span style="position:absolute; inset:1.5px; right:5px; background:#d8d4cc; border-radius:1px;"></span></span>
+        </span>
+      </div>
+      <div class="greet" style="position:relative;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-size:10px; letter-spacing:3px; color:var(--amber); font-weight:700;">RACE MODE</span>
+          <span style="font-size:10px; color:#7a756a;">12月22日 · 周二</span>
+        </div>
+        <div style="font-size:24px; font-weight:800; font-style:italic; letter-spacing:1px; color:#f4efe4; margin-top:8px;">HUSKY 300</div>
+        <div style="font-size:10px; letter-spacing:2px; color:#7a756a; margin-top:2px;">TELEMETRY · STANDBY</div>
+      </div>
+      <div style="position:relative; margin:16px 16px 0; display:flex; gap:8px;">
+        <div style="flex:1; background:rgba(255,255,255,.05); border:1px solid rgba(255,176,32,.18); border-radius:12px; padding:8px 10px;">
+          <div style="font-size:9px; color:#7a756a; letter-spacing:1px;">BATTERY</div>
+          <div style="font-size:14px; font-weight:700; color:var(--amber); font-variant-numeric:tabular-nums; font-family:'SF Mono',monospace;">58.4V</div>
+        </div>
+        <div style="flex:1; background:rgba(255,255,255,.05); border:1px solid rgba(255,176,32,.18); border-radius:12px; padding:8px 10px;">
+          <div style="font-size:9px; color:#7a756a; letter-spacing:1px;">SOC</div>
+          <div style="font-size:14px; font-weight:700; color:#f4efe4; font-variant-numeric:tabular-nums; font-family:'SF Mono',monospace;">76%</div>
+        </div>
+        <div style="flex:1; background:rgba(255,255,255,.05); border:1px solid rgba(255,176,32,.18); border-radius:12px; padding:8px 10px;">
+          <div style="font-size:9px; color:#7a756a; letter-spacing:1px;">LINK</div>
+          <div style="font-size:14px; font-weight:700; color:#ff8a5c; font-variant-numeric:tabular-nums; font-family:'SF Mono',monospace;">WAIT</div>
+        </div>
+      </div>
+      <div style="position:relative; display:flex; flex-direction:column; align-items:center; margin-top:26px;">
+        <div style="width:170px; height:170px; border-radius:50%; background:conic-gradient(from 220deg, var(--amber) 0deg, var(--amber) 185deg, rgba(255,176,32,.08) 185deg 300deg, transparent 300deg); -webkit-mask:radial-gradient(circle, transparent 62%, #000 63%, #000 72%, transparent 73%); mask:radial-gradient(circle, transparent 62%, #000 63%, #000 72%, transparent 73%); filter:drop-shadow(0 0 10px rgba(255,176,32,.4));"></div>
+        <div style="position:absolute; top:75px; text-align:center;">
+          <div style="font-size:34px; font-weight:800; color:#f4efe4; font-variant-numeric:tabular-nums; font-family:'SF Mono',monospace;">24<span style="font-size:12px; color:#7a756a;"> FPS</span></div>
+          <div style="font-size:9.5px; letter-spacing:2px; color:var(--amber); margin-top:2px;">PROJECTION</div>
+        </div>
+        <div style="margin-top:26px; width:calc(100% - 0px); position:relative; height:54px; background:linear-gradient(90deg,#ff8a3d,var(--orange)); clip-path:polygon(4% 0, 100% 0, 96% 100%, 0 100%); display:flex; align-items:center; justify-content:center; gap:10px; box-shadow:0 12px 30px rgba(255,87,34,.3);">
+          <span style="font-size:15px; font-weight:800; letter-spacing:2px; color:#160a04;">START ▶▶</span>
+        </div>
+        <div style="font-size:9.5px; letter-spacing:2px; color:#7a756a; margin-top:10px;">本机 CARLIFE · 停止投影</div>
+      </div>
+      <div style="position:absolute; bottom:0; left:0; right:0; height:58px; background:rgba(12,12,15,.92); border-top:2px solid var(--amber); display:flex; align-items:center; justify-content:space-around; font-size:10px; letter-spacing:1px;">
+        <span style="color:var(--amber); font-weight:700;">▲ DASH</span><span style="color:#7a756a;">△ WIFI</span><span style="color:#7a756a;">△ SETUP</span>
+      </div>
+    </div>
+    <ul class="notes">
+      <li><b>风格</b>：碳纤纹理 + 琥珀/橙竞速色，mono 数字，最"机车"的一个方向。</li>
+      <li><b>主角</b>：FPS 仪表环（连接后显示实时帧率弧线），启动键为斜切 START 条。</li>
+      <li><b>适合</b>：和BMS 电池卡片、车把按键等遥测功能联动，信息密度最高。</li>
+      <li><b>风险</b>：风格强烈，浅色/系统融合度低于方案 A，女性用户观感偏硬核。</li>
+    </ul>
+  </div>
+
+  <!-- ================= 方案 C 极昼玻璃 ================= -->
+  <div class="col">
+    <div class="colhead"><span class="no">C</span><h2>极昼玻璃</h2><span class="badge now">备选</span></div>
+    <div class="phone">
+      <div style="position:absolute; inset:0; background:#f3f5fc;"></div>
+      <div style="position:absolute; top:-60px; right:-70px; width:280px; height:280px; background:radial-gradient(circle, rgba(155,91,255,.28), transparent 68%);"></div>
+      <div style="position:absolute; top:130px; left:-90px; width:300px; height:300px; background:radial-gradient(circle, rgba(91,124,255,.26), transparent 68%);"></div>
+      <div style="position:absolute; bottom:-80px; right:-60px; width:280px; height:280px; background:radial-gradient(circle, rgba(255,110,196,.20), transparent 70%);"></div>
+      <div class="island" style="background:#0e1220;"></div>
+      <div class="statusbar" style="color:#171c2c; position:relative;">
+        <span>16:20</span>
+        <span style="display:flex; gap:5px; align-items:center;">
+          <svg width="14" height="11" viewBox="0 0 14 11"><path d="M7 9 L2 4 a7 7 0 0 1 10 0 Z" fill="#171c2c"/></svg>
+          <span style="width:20px; height:10px; border:1px solid #171c2c; border-radius:3px; display:inline-block; position:relative;"><span style="position:absolute; inset:1.5px; right:5px; background:#171c2c; border-radius:1px;"></span></span>
+        </span>
+      </div>
+      <div class="greet" style="position:relative;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-size:10px; letter-spacing:3px; color:var(--blue); font-weight:700;">SYMDASH</span>
+          <span style="font-size:10px; color:#8a91a5;">12月22日 · 周二</span>
+        </div>
+        <div class="h" style="color:#171c2c; margin-top:6px;">下午好，骑士</div>
+      </div>
+      <div style="position:relative; margin:14px 16px 0; border-radius:24px; background:rgba(255,255,255,.62); border:1px solid rgba(255,255,255,.85); padding:14px 16px; backdrop-filter:blur(16px); box-shadow:0 14px 36px rgba(91,124,255,.14);">
+        <svg class="moto" viewBox="0 0 224 128" style="width:100%; height:88px; color:var(--blue);"><use href="#bikeArt"/></svg>
+        <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:4px;">
+          <span style="font-size:15px; font-weight:700; color:#171c2c;">SYM Husky 300</span>
+          <span style="font-size:10px; color:#8a91a5;">26款 · 4.3寸</span>
+        </div>
+        <div class="chips" style="margin-top:9px;">
+          <span class="chip" style="background:rgba(52,199,89,.12); color:#1d7a45;"><span class="dot" style="background:#34c759;"></span>Wi-Fi 已连接</span>
+          <span class="chip" style="background:rgba(255,159,10,.14); color:#a36908;"><span class="dot" style="background:#ff9f0a;"></span>仪表 待连接</span>
+          <span class="chip" style="background:rgba(120,130,160,.1); color:#6c7590;">FPS —</span>
+        </div>
+      </div>
+      <div style="position:relative; margin:14px 16px 0; display:flex; gap:10px;">
+        <div style="flex:1; background:rgba(255,255,255,.6); border:1px solid rgba(255,255,255,.9); border-radius:16px; padding:10px 12px; backdrop-filter:blur(10px);"><div style="font-size:9.5px; color:#8a91a5;">信号</div><div style="font-size:14px; font-weight:700; color:#171c2c;">-52dBm</div></div>
+        <div style="flex:1; background:rgba(255,255,255,.6); border:1px solid rgba(255,255,255,.9); border-radius:16px; padding:10px 12px; backdrop-filter:blur(10px);"><div style="font-size:9.5px; color:#8a91a5;">延迟</div><div style="font-size:14px; font-weight:700; color:#171c2c;">12ms</div></div>
+        <div style="flex:1; background:rgba(255,255,255,.6); border:1px solid rgba(255,255,255,.9); border-radius:16px; padding:10px 12px; backdrop-filter:blur(10px);"><div style="font-size:9.5px; color:#8a91a5;">峰值FPS</div><div style="font-size:14px; font-weight:700; color:#171c2c;">24</div></div>
+      </div>
+      <div style="position:relative; margin:22px 16px 0; height:56px; border-radius:28px; background:linear-gradient(90deg,var(--blue),var(--violet)); display:flex; align-items:center; justify-content:center; gap:8px; color:#fff; font-size:15px; font-weight:700; box-shadow:0 14px 34px rgba(123,92,255,.42);">
+        <svg width="16" height="16" viewBox="0 0 24 24" style="color:#fff;"><use href="#bolt"/></svg>启动本机 CarPlay
+      </div>
+      <div style="position:relative; margin:12px 16px 0; border-radius:16px; background:rgba(255,255,255,.55); border:1px solid rgba(255,255,255,.9); padding:10px 14px; font-size:11px; color:#6c7590; backdrop-filter:blur(10px);">
+        最近连接 · <b style="color:#171c2c;">凯越 625X</b> · 昨天 18:42
+      </div>
+      <div class="dock" style="background:rgba(255,255,255,.72); border:1px solid rgba(255,255,255,.95); backdrop-filter:blur(16px); box-shadow:0 10px 26px rgba(91,124,255,.16);">
+        <div class="dockitem" style="background:rgba(91,124,255,.14); color:var(--blue);"><svg width="14" height="14" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 21h8" stroke="currentColor" stroke-width="2"/></svg>仪表盘</div>
+        <div class="dockitem" style="color:#8a91a5;"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M12 18 L4 9 a11 11 0 0 1 16 0 Z" fill="none" stroke="currentColor" stroke-width="2"/></svg>WiFi</div>
+        <div class="dockitem" style="color:#8a91a5;"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2"/></svg>设置</div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li><b>风格</b>：iOS 18 浅色玻璃 + 弥散光斑（蓝/紫/粉），是现状的"高级化"而非推翻。</li>
+      <li><b>改动</b>：三行状态改为遥测小卡；新增"最近连接"快捷入口；底部改悬浮 dock。</li>
+      <li><b>适合</b>：想保留浅色习惯、改动成本最低（复用现有 GlassCardView 体系）。</li>
+    </ul>
+  </div>
+
+</div>
+
+<div class="spec">
+  <h2>设计规范（三案通用）</h2>
+  <div class="specgrid">
+    <div class="specblock">
+      <h3>色板</h3>
+      <div class="swatches">
+        <div class="sw"><div class="c" style="background:#05060b;"></div><div class="t"><b>深空黑</b>#05060B · 方案A底</div></div>
+        <div class="sw"><div class="c" style="background:#00e5ff;"></div><div class="t"><b>电光青</b>#00E5FF · 主色</div></div>
+        <div class="sw"><div class="c" style="background:#7c4dff;"></div><div class="t"><b>星云紫</b>#7C4DFF · 辅色</div></div>
+        <div class="sw"><div class="c" style="background:#ffb020;"></div><div class="t"><b>竞速琥珀</b>#FFB020 · 方案B主</div></div>
+        <div class="sw"><div class="c" style="background:#ff5722;"></div><div class="t"><b>赛道橙</b>#FF5722 · 方案B辅</div></div>
+        <div class="sw"><div class="c" style="background:#5b7cff;"></div><div class="t"><b>晴空蓝</b>#5B7CFF · 方案C主</div></div>
+        <div class="sw"><div class="c" style="background:#9b5bff;"></div><div class="t"><b>虹紫</b>#9B5BFF · 方案C辅</div></div>
+        <div class="sw"><div class="c" style="background:#f3f5fc;"></div><div class="t"><b>云白</b>#F3F5FC · 方案C底</div></div>
+      </div>
+    </div>
+    <div class="specblock" style="min-width:380px; flex:1.2;">
+      <h3>字体 / 圆角 / 间距</h3>
+      <table>
+        <tr><th>项</th><th>规范</th></tr>
+        <tr><td>字体</td><td>SF Pro SC / 苹方；遥测数字用 SF Mono + tabular-nums</td></tr>
+        <tr><td>大标题</td><td>19–24px / 700；正文 13px / 400；标注 9.5–11px</td></tr>
+        <tr><td>圆角</td><td>卡片 22–24（连续曲率）、小卡 12–16、按钮全圆、dock 999</td></tr>
+        <tr><td>间距</td><td>页边距 16、卡片间距 12–14、区块间距 22–26</td></tr>
+        <tr><td>暗色玻璃</td><td>rgba(255,255,255,.045) + 1px 彩色描边（α 18–25%）+ blur 10</td></tr>
+        <tr><td>浅色玻璃</td><td>rgba(255,255,255,.6–.7) + 白描边 + blur 14–16</td></tr>
+      </table>
+    </div>
+    <div class="specblock" style="min-width:380px; flex:1.2;">
+      <h3>动效清单</h3>
+      <table>
+        <tr><th>场景</th><th>效果</th></tr>
+        <tr><td>启动环 / FPS 环</td><td>待机呼吸光 2.4s 循环；连接中转 conic 进度环；成功后常亮 + 一次涟漪</td></tr>
+        <tr><td>环境光晕</td><td>背景 radial 光斑 20s 极慢漂移，CPU 占用可控（CAGradientLayer 位移）</td></tr>
+        <tr><td>状态点</td><td>未连接琥珀点脉冲 1.6s；已连接绿点静止微光</td></tr>
+        <tr><td>卡片进场</td><td>首页加载 spring 上浮 12px，级联延迟 60ms</td></tr>
+        <tr><td>按钮按压</td><td>scale 0.96 + 光晕收敛；启动中按钮文字切换为"连接仪表…"</td></tr>
+        <tr><td>Tab 切换</td><td>dock 高亮胶囊滑动过渡（UIAnimation spring damping 0.8）</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<p class="foot">下一步：确认方向后，我会在 ReceiverViewController + DashboardUI.swift 内实现（不动任何连接/协议逻辑，仅 UI 层），并保留浅色/深色自适应与现有无障碍行为。示例车辆与数值仅为占位。</p>
+
+</body>
+</html>
