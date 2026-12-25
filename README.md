@@ -33,6 +33,13 @@
 
 [![Release](https://img.shields.io/github/v/release/zhangguirong/CarWithinDash?label=release)](https://github.com/zhangguirong/CarWithinDash/releases/latest)
 
+**iOS 1.3.0（31）**
+
+- 改善返回主屏或锁屏后部分仪表画面停住的问题。Wi-Fi 恢复后，若本机 CarPlay 仍没有新帧，App 会尝试恢复视频源。
+- 优化春风 500SR、九号 4.3 寸和极核 AE2 的断线恢复。张雪 820R 会重新协商视频参数，从关键帧开始发送。
+- 改善浏览器兼容播放器在缓冲边缘卡住的问题。新增繁体中文、日语和意大利语界面。
+- [查看版本更新记录](CHANGELOG.md)
+
 **iOS 1.2.2**
 
 - 优化 Wi-Fi 切换后的本机 CarPlay 启动和首帧恢复。地址稳定后继续启动，控制连接迟迟未到时自动重试。
@@ -42,6 +49,21 @@
 - 以往版本见[版本更新记录](CHANGELOG.md)。
 
 </details>
+
+## Wi-Fi 连回来了，导航画面还在更新吗？
+
+切换到其他 App 后，部分仪表画面会卡住。这个问题已在本版修复。另一个常见情况是仪表已经回应，画面却停在断线前的路口。**iOS 1.3.0** 会检查本机 CarPlay 有没有送来新画面。建议开启 App 的后台保持，回到仪表 Wi-Fi 覆盖范围后，先让手机自动连回原网络。
+
+我们用 iPhone 真机投屏，让 Mac 模拟仪表。测试中让 App 退到后台，再中断连接、冻结旧视频源。Mac 同时解码手机原始视频和仪表画面，检查切页时两边是否一起变化。
+
+| 开发版测试 | 观察到的结果 |
+| --- | --- |
+| 69 个内置预设 | 画面都恢复了更新。首轮 138 次切页中，135 次确认跟随，3 次缺少对照帧。 |
+| 6 个预设，各投屏 12 分 15 秒 | 分别模拟中断 8、35、60 秒，18 次都在后台恢复画面。 |
+| 在 iPhone 设置中实际关闭再打开 Wi-Fi | 春风 500SR、九号 7 寸和极核 AE2 Pro 各复测一次，都无需手动打开 App。 |
+
+接收端为 Mac，实车表现还取决于仪表固件、蓝牙唤醒和网络环境。[查看测试方法与逐项结果](docs/ios-1.3.0-recovery.md) · [官网查看回连时间](https://www.carwithin.top/#recovery)
+
 
 ![CarWithin 连接示意图：iPhone 本机显示，也可输出到浏览器、无线 CarLife、兼容仪表或实验性 AirPlay。](docs/images/carwithin-connections-zh.png)
 

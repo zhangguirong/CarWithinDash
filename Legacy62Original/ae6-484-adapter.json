@@ -37,6 +37,10 @@
     {
       "original": "回应 \\(isZeeho ? \"H.264\" : \"JPEG\") / \\(profile.width)×\\(profile.height)",
       "adapted": "回应 \\(isZeeho ? \"H.264\" : \"JPEG\") / \\(dimensions.width)×\\(dimensions.height)"
+    },
+    {
+      "original": "        UserDefaults.standard.set(targetIP, forKey: TailingDiscovery.savedAddressKey)",
+      "adapted": "        #if DEBUG\n        if InstrumentLab.current == nil { UserDefaults.standard.set(targetIP, forKey: TailingDiscovery.savedAddressKey) }\n        #else\n        UserDefaults.standard.set(targetIP, forKey: TailingDiscovery.savedAddressKey)\n        #endif"
     }
   ]
 }

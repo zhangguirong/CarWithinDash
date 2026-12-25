@@ -33,6 +33,13 @@
 
 [![Release](https://img.shields.io/github/v/release/zhangguirong/CarWithinDash?label=release)](https://github.com/zhangguirong/CarWithinDash/releases/latest)
 
+**iOS 1.3.0 (31)**
+
+- Improved recovery when a dashboard freezes after returning to the Home Screen or locking the phone. If Wi-Fi returns without new CarPlay frames, the app attempts to restore the video source.
+- Improved reconnection for the CFMOTO 500SR, Ninebot 4.3-inch and ZEEHO AE2. The ZXMOTO 820R now renegotiates the video format and starts with a keyframe.
+- Fixed a stall at the buffer edge in the browser compatibility player. Added Traditional Chinese, Japanese and Italian interfaces.
+- [Version history](CHANGELOG.en.md)
+
 **iOS 1.2.2**
 
 - Improves local CarPlay startup after switching Wi-Fi, with address stabilization and bounded retry while waiting for the control connection.
@@ -42,6 +49,21 @@
 - For earlier releases, see the [release changelog](CHANGELOG.en.md).
 
 </details>
+
+## Does the map update when Wi-Fi returns?
+
+We fixed a freeze on some dashboards when switching apps. A dashboard can acknowledge a connection while still showing the last intersection. **iOS 1.3.0** checks for fresh CarPlay frames. Enable background keep-alive and let the iPhone rejoin the dashboard’s Wi-Fi when you return.
+
+We projected from a real iPhone to a Mac emulating the dashboard. With the app in the background, we interrupted the connection and froze the old video source. The Mac decoded both streams to check whether a page change appeared on the dashboard.
+
+| Development build test | Result |
+| --- | --- |
+| 69 built-in presets | All 69 showed changing pictures again. We confirmed 135 of 138 page changes in the first pass. Three lacked a reference frame. |
+| Six presets, 12 min 15 s each | All 18 simulated outages of 8, 35 and 60 seconds recovered in the background. |
+| Wi-Fi switched off and on in iPhone Settings | One retest each with CFMOTO 500SR, Ninebot 7-inch and ZEEHO AE2 Pro recovered without reopening the app. |
+
+The receiver was a Mac. Dashboard firmware, Bluetooth wake-up and network conditions can affect real vehicles. [Methods and results (Chinese)](docs/ios-1.3.0-recovery.md)
+
 
 ![CarWithin connection diagram showing playback on iPhone and output to a browser, wireless CarLife, compatible dashboards, or experimental AirPlay.](docs/images/carwithin-connections-en.png)
 
