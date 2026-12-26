@@ -41,13 +41,12 @@
 - Added 8 built-in SYM presets; Yunmo 2026 models include adaptive load and reconnect protection (see [What this fork adds](#what-this-fork-adds)).
 - [Version history](CHANGELOG.en.md)
 
-**iOS 1.2.2**
+**iOS 1.3.0 (31)**
 
-- Improves local CarPlay startup after switching Wi-Fi, with address stabilization and bounded retry while waiting for the control connection.
-- Detects compatible dashboards on the current Wi-Fi and suggests a preset once per app launch, requiring confirmation before switching.
-- Adds QR import from Photos and negotiated canvas selection, and improves screen, lock-screen, Kove and Wuyang-Honda recovery.
-- Experimental factory-head-unit CarLink connection obtains hotspot credentials via BLE and selects or updates Wi-Fi presets. Vehicle video and reconnection still need validation.
-- For earlier releases, see the [release changelog](CHANGELOG.en.md).
+- Improved recovery when a dashboard freezes after returning to the Home Screen or locking the phone. If Wi-Fi returns without new CarPlay frames, the app attempts to restore the video source.
+- Improved reconnection for the CFMOTO 500SR, Ninebot 4.3-inch and ZEEHO AE2. The ZXMOTO 820R now renegotiates the video format and starts with a keyframe.
+- Fixed a stall at the buffer edge in the browser compatibility player. Added Traditional Chinese, Japanese and Italian interfaces.
+- [Version history](CHANGELOG.en.md)
 
 </details>
 

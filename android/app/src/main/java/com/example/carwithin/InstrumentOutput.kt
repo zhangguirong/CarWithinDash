@@ -36,6 +36,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     HONDA_NS150GX("本田 NS150GX（25 款，实验）", StreamProfile.easyConn(1600,700,30,4000000,StreamProfile.Transport.NS150GX_TCP)),
     HONDA_NWF150("五羊本田 NWF150 智能扶手版（实验）", StreamProfile.easyConn(600,726,30,4000000,StreamProfile.Transport.NS150GX_TCP)),
     HONDA_NS125LA("本田 NS125LA 5 寸 TFT（实验）", StreamProfile.easyConn(800,480,24,4194304,StreamProfile.Transport.NS125LA_TCP)),
+    LIKEMOTO("凌肯 250", StreamProfile.easyConn(800,480,25,4000000,StreamProfile.Transport.LIKEMOTO_TCP)),
     ZONGSHEN_RT150E("赛科龙 RT150E 5 寸（实验）", StreamProfile.easyConn(480,720,24,4194304,StreamProfile.Transport.RT150E_TCP)),
     CFMOTO_5("春风 5 寸（实验）", StreamProfile.easyConn(800, 386, 25, 2500000)),
     CFMOTO_62("春风 6.2 寸（实验）", StreamProfile.easyConn(1024, 516, 30, 4500000)),
@@ -118,11 +119,16 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     SYM_FIDDLE_5("飞度5 小提琴（26款）", StreamProfile.symYunmo()),
     // 哈士奇 26 款（Yunmo 车机）：与巡弋 250/400 · 飞度 5 共用同一套 Yunmo 实现；哈士奇 150 仅标准版，青春版不适用。
     SYM_HUSKY_300_26("Husky ADV 300（26款）", StreamProfile.symYunmo()),
-    SYM_HUSKY_150_26("Husky 150（26款）", StreamProfile.symYunmo());
+    SYM_HUSKY_150_26("Husky 150（26款）", StreamProfile.symYunmo()),
+    KYMCO_H150("光阳 H150（25 款，实验）",
+        StreamProfile.easyConn(1600, 700, 30, 4000000, StreamProfile.Transport.NS150GX_TCP)),
+    SYM_CRUISYM_250_2026("三阳 巡弋 250 26 款 7 寸（实验）", StreamProfile.symCruisym250()),
+    SYM_HUSKY150_2026("三阳 哈士奇 150 26 款（实验）", StreamProfile.symHusky150()),
+    NIU_NX_PRO("小牛 NX 风速 Pro（实验）", StreamProfile.niuNx());
 
     val isInstrument get() = profile != null
     val isShouqu get() = this == SHOUQU_43 || this == SHOUQU_FIVE || this == SHOUQU_FIVE_JPEG || this == SHOUQU_62
-    val usesNamedAp get() = profile?.isZeeho() == true || isShouqu || this == ZXMOTO_820R || (name.startsWith("CFMOTO_") && !preferGateway) || name.startsWith("HONDA_") || this == ZONGSHEN_RT150E || this == ZONGSHEN_RT250
+    val usesNamedAp get() = apOnly || this == LIKEMOTO || this == KYMCO_H150 || this == NIU_NX_PRO || profile?.isZeeho() == true || isShouqu || this == ZXMOTO_820R || (name.startsWith("CFMOTO_") && !preferGateway) || name.startsWith("HONDA_") || this == ZONGSHEN_RT150E || this == ZONGSHEN_RT250
     val usesThinkerRide get() = profile?.transport() == StreamProfile.Transport.THINKERRIDE_TCP
     val usesEasyConnBle get() = profile?.easyConnBle() == true
     val is500rr get() = profile?.zxmoto500rr() == true
@@ -132,8 +138,9 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     val preferGateway get() = this == VOGE_250RR || profile?.legacyPxc() == true || is500rr || this == GAOKIN_STORR500 || this == VOGE_DS625X_2026
     val usesManualGateway get() = preferGateway || this == HAOJUE_UFR150_VVL ||
         this == QJ_SAI_600_RS || this == KOVE_800X_TRAVEL_2023
-    val supportsAp get() = supportsPeer && !p2pOnly
+    val supportsAp get() = (supportsPeer || apOnly) && !p2pOnly
     val apGateway get() = when (this) {
+        SYM_CRUISYM_250_2026, SYM_HUSKY150_2026 -> null
         KAIWEI_T502X -> "192.168.13.1"
         HONDA_NWF150 -> "192.168.0.1"
         VOGE_DS625X_2026 -> "192.168.13.1"
@@ -145,7 +152,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
         StreamProfile.Transport.YUNMO_TCP, StreamProfile.Transport.SYM_YUNMO_TCP -> "192.168.4.1"
         StreamProfile.Transport.KOVE_450RR_TCP, StreamProfile.Transport.KOVE_800X_EY_TCP,
         StreamProfile.Transport.ZONTES_150D_TCP -> "192.168.13.1"
-        StreamProfile.Transport.NWT150_PRO_2025_TCP, StreamProfile.Transport.SYM_HUSKY_TCP,
+        StreamProfile.Transport.LIKEMOTO_TCP, StreamProfile.Transport.NWT150_PRO_2025_TCP, StreamProfile.Transport.SYM_HUSKY_TCP,
         StreamProfile.Transport.SYM_HUSKY_300_TCP -> "192.168.49.1"
         else -> null
     }
@@ -153,6 +160,11 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     val supportsVehicleBle get() = this == NINEBOT_JPEG || this == NINEBOT_FIVE || this == NINEBOT_SEVEN
 
     fun matches(name: String?) = when (this) {
+        LIKEMOTO -> name?.matches(Regex("(?i)EASYCONN_5G-[A-Za-z0-9]+")) == true
+        KYMCO_H150 -> name?.matches(Regex("(?i)EASYCONN_5G-[A-Za-z0-9]+")) == true
+        SYM_CRUISYM_250_2026, SYM_HUSKY150_2026 -> name?.matches(Regex("(?i)SmartWF-[A-Za-z0-9_-]+")) == true
+        NIU_NX_PRO -> name?.matches(Regex("(?i)(?:DIRECT-[a-z0-9]{2}-)?NIU[-_][a-z0-9][a-z0-9_-]{0,24}")) == true
+
         NINEBOT_FIVE -> DeviceCatalog.ninebotFiveCandidate(name)
         NINEBOT_SEVEN -> name?.matches(Regex("DIRECT-[A-Za-z0-9]{8}")) == true
         TAILING, TAILING_SEVEN -> DeviceCatalog.tailingCandidate(name)
