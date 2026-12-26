@@ -158,11 +158,11 @@ private object PosterColors {
     val pageBottom = Color(0xFFE9ECF1)
 }
 
-// MARK: - 海报首页（待机）
+// MARK: - 海报首页（待机 / 已投屏返回首页）
 
 /**
- * 全幅拉通海报首页：灰阶渐变 + 红蓝光晕铺满整屏，顶部悬浮玻璃按钮与车型名，
- * 左上 Wi‑Fi / 仪表玻璃状态芯片，右侧竖栏，底部极光描边启动按钮；3 Tab 由宿主悬浮覆盖。
+ * 全幅拉通海报首页：灰阶渐变 + 红蓝光晕铺满整屏，顶部仅居中车型名，
+ * 左上 Wi‑Fi / 仪表玻璃状态芯片，右上投屏状态块，右侧竖栏，底部拉通启动按钮；3 Tab 由宿主悬浮覆盖。
  */
 @Composable
 internal fun PosterHome(
@@ -175,7 +175,7 @@ internal fun PosterHome(
     hero: ImageBitmap?,
     launchBusy: Boolean,
     launchTitle: String,
-    onMenu: () -> Unit,
+    onCastClick: () -> Unit,
     onChangeVehicle: () -> Unit,
     onDiagnostics: () -> Unit,
     onShare: () -> Unit,
@@ -199,16 +199,8 @@ internal fun PosterHome(
         initialValue = 0f, targetValue = -5f,
         animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Reverse), label = "float",
     )
-    val borderAngle by transition.animateFloat(
-        initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(5000, easing = LinearEasing), RepeatMode.Restart), label = "border",
-    )
-    val sheen by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart), label = "sheen",
-    )
 
-    // 仪表状态面板：点击仪表图标从右侧滑入，2.4s 后自动收起
+    // 仪表状态小面板：出现在仪表芯片右侧（同 46dp 大小），2.4s 后自动收起
     var showInstrumentPanel by remember { mutableStateOf(false) }
     var panelTick by remember { mutableStateOf(0) }
     LaunchedEffect(panelTick) {
@@ -222,15 +214,10 @@ internal fun PosterHome(
         instrumentConnecting -> Color(0xFFE5A024)
         else -> Color(0xFF9AA1AC)
     }
-    val instrumentTitle = when {
-        instrumentOn -> "仪表已连接"
-        instrumentConnecting -> "仪表连接中"
-        else -> "仪表未连接"
-    }
-    val instrumentSub = when {
-        instrumentOn -> "握手成功 · 可以开始投屏"
-        instrumentConnecting -> "正在与仪表握手…"
-        else -> "请检查仪表热点与 Wi-Fi"
+    val instrumentLabel = when {
+        instrumentOn -> "已连接"
+        instrumentConnecting -> "连接中"
+        else -> "未连接"
     }
 
     Box(
@@ -278,94 +265,106 @@ internal fun PosterHome(
                 }
             },
     ) {
-        // 车辆图（真实车型图有浮动；默认 SYM logo 静态居中）
+        // 车辆图：缩小并左移，避开右侧竖栏（真实车型图有浮动；默认 SYM logo 静态居中）
         if (hero != null) {
             Image(
                 bitmap = hero, contentDescription = "当前车型", contentScale = ContentScale.Fit,
                 modifier = Modifier.align(Alignment.Center)
-                    .padding(top = 26.dp, bottom = 116.dp).fillMaxWidth().height(310.dp)
+                    .padding(start = 4.dp, end = 64.dp, top = 44.dp, bottom = 128.dp)
+                    .fillMaxWidth().height(238.dp)
                     .graphicsLayer { translationY = if (motion) floatY.dp.toPx() else 0f },
             )
         } else {
             Image(
                 painter = painterResource(R.drawable.brand_sym), contentDescription = "SYM",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.align(Alignment.Center).padding(bottom = 36.dp).width(138.dp).height(52.dp),
+                modifier = Modifier.align(Alignment.Center).padding(end = 34.dp, bottom = 34.dp).width(132.dp).height(50.dp),
             )
         }
 
-        // 顶部：菜单 / 仅车型名 / 投屏状态
+        // 顶部：仅居中车型名（去掉左上角操作按钮）
         Row(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 12.dp),
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PosterGlassCircle(onClick = onMenu) {
-                Icon(Icons.Outlined.Menu, contentDescription = "打开设置", tint = PosterColors.ink, modifier = Modifier.size(21.dp))
-            }
             Text(
                 title, color = PosterColors.ink, fontSize = 17.5.sp, fontWeight = FontWeight.ExtraBold,
                 textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                modifier = Modifier.weight(1f),
             )
-            PosterGlassCircle(onClick = { if (displayed) onMenu() }) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_poster_cast),
-                    contentDescription = if (displayed) "正在投屏" else "投屏未启动",
-                    tint = PosterColors.ink, modifier = Modifier.size(21.dp),
+        }
+
+        // 右上投屏状态块（回到原位置：海报区右上角，带状态点；投屏中点击回到投屏页）
+        Box(
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 16.dp)
+                .size(46.dp)
+                .shadow(
+                    10.dp, RoundedCornerShape(16.dp),
+                    ambientColor = if (displayed) Color(0x551AAD66) else Color(0x22203050),
+                    spotColor = if (displayed) Color(0x551AAD66) else Color(0x22203050),
                 )
+                .clip(RoundedCornerShape(16.dp))
+                .background(Brush.linearGradient(listOf(Color(0xE0FFFFFF), Color(0x94FFFFFF))))
+                .border(1.dp, Color(0xF2FFFFFF), RoundedCornerShape(16.dp))
+                .clickable(enabled = displayed, onClick = onCastClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_poster_cast),
+                contentDescription = if (displayed) "正在投屏" else "投屏未启动",
+                tint = if (displayed) Color(0xFF15824E) else PosterColors.ink, modifier = Modifier.size(23.dp),
+            )
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp).size(15.dp)
+                    .clip(CircleShape).background(Color.White).border(1.dp, Color(0xFFF4F6FA), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
                 Box(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 7.dp).size(10.dp).clip(CircleShape)
-                        .background(if (displayed) Color(0xFF1AAD66) else Color(0xFFA2A9B4))
-                        .border(2.dp, Color.White, CircleShape),
+                    Modifier.size(9.dp).clip(CircleShape)
+                        .background(if (displayed) Color(0xFF1AAD66) else Color(0xFFA2A9B4)),
                 )
             }
         }
 
-        // 左上状态芯片：Wi‑Fi（点击跳 WiFi 设置）/ 仪表（点击从右侧滑出连接状态）
+        // 左上状态芯片：Wi‑Fi（点击跳 WiFi 设置）/ 仪表（点击在右侧展开同尺寸连接状态）
         Column(
             Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 64.dp, start = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             PosterStatusChip(iconRes = R.drawable.ic_poster_wifi, label = "Wi-Fi", on = wifiOn, connecting = wifiConnecting, onClick = onWifiClick)
-            PosterStatusChip(
-                iconRes = R.drawable.ic_poster_gauge, label = "仪表", on = instrumentOn, connecting = instrumentConnecting,
-                onClick = {
-                    showInstrumentPanel = true
-                    panelTick++
-                },
-            )
-        }
-
-        // 仪表状态：从右侧滑入的胶囊面板
-        AnimatedVisibility(
-            visible = showInstrumentPanel,
-            enter = slideInHorizontally(animationSpec = tween(280, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(180)),
-            exit = slideOutHorizontally(animationSpec = tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(160)),
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 110.dp, end = 14.dp),
-        ) {
-            Row(
-                Modifier.shadow(14.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x33203050), spotColor = Color(0x33203050))
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Brush.horizontalGradient(listOf(Color(0xF5FFFFFF), Color(0xE6FFFFFF))))
-                    .border(1.dp, Color.White, RoundedCornerShape(22.dp))
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
-                    Modifier.size(34.dp).clip(CircleShape).background(instrumentTone.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PosterStatusChip(
+                    iconRes = R.drawable.ic_poster_gauge, label = "仪表", on = instrumentOn, connecting = instrumentConnecting,
+                    onClick = {
+                        showInstrumentPanel = true
+                        panelTick++
+                    },
+                )
+                AnimatedVisibility(
+                    visible = showInstrumentPanel,
+                    enter = slideInHorizontally(animationSpec = tween(260, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(160)),
+                    exit = slideOutHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140)),
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_poster_gauge), contentDescription = null,
-                        tint = instrumentTone, modifier = Modifier.size(19.dp),
-                    )
+                    Column(
+                        Modifier.size(46.dp)
+                            .shadow(
+                                10.dp, RoundedCornerShape(16.dp),
+                                ambientColor = if (instrumentOn) Color(0x551AAD66) else Color(0x22203050),
+                                spotColor = if (instrumentOn) Color(0x551AAD66) else Color(0x22203050),
+                            )
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Brush.linearGradient(listOf(Color(0xF2FFFFFF), Color(0xE6FFFFFF))))
+                            .border(1.dp, Color(0xF2FFFFFF), RoundedCornerShape(16.dp)),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(instrumentTone))
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            instrumentLabel, color = instrumentTone, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                        )
+                    }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(instrumentTitle, color = PosterColors.ink, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                    Text(instrumentSub, color = Color(0xFF6B7280), fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                }
-                Box(Modifier.size(8.dp).clip(CircleShape).background(instrumentTone))
             }
         }
 
@@ -379,7 +378,7 @@ internal fun PosterHome(
             PosterRailButton(label = "分享", iconRes = R.drawable.ic_poster_share, onClick = onShare)
         }
 
-        // 启动 CarLife：深墨胶囊 + 流动极光描边 + 高光扫过
+        // 启动 / 停止 CarLife：深墨胶囊 + 静态极光描边（无闪光扫光）
         Box(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                 .padding(start = 18.dp, end = 18.dp, bottom = 102.dp)
@@ -389,31 +388,15 @@ internal fun PosterHome(
                 .background(Brush.verticalGradient(listOf(Color(0xFF20232B), Color(0xFF13151B))))
                 .drawBehind {
                     val stroke = 1.5.dp.toPx()
-                    val angle = if (reduceMotion) 0f else borderAngle
-                    rotate(angle) {
-                        drawRoundRect(
-                            brush = Brush.sweepGradient(
-                                listOf(Color(0xFFE84848), Color(0xFFFF9B4A), Color(0xFF4B7BF5), Color(0xFF37D3FF), Color(0xFF8A6BFF), Color(0xFFE84848))
-                            ),
-                            topLeft = Offset(stroke / 2, stroke / 2),
-                            size = Size(size.width - stroke, size.height - stroke),
-                            cornerRadius = CornerRadius(22.dp.toPx() - stroke / 2),
-                            style = Stroke(stroke),
-                        )
-                    }
-                    if (!reduceMotion) {
-                        val band = 90.dp.toPx()
-                        val sx = -band + (size.width + band * 2) * sheen
-                        rotate(-22f, pivot = Offset(sx + band / 2, size.height / 2)) {
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    listOf(Color.Transparent, Color.White.copy(alpha = 0.20f), Color.Transparent),
-                                    startX = sx, endX = sx + band,
-                                ),
-                                topLeft = Offset(sx, -size.height), size = Size(band, size.height * 3),
-                            )
-                        }
-                    }
+                    drawRoundRect(
+                        brush = Brush.sweepGradient(
+                            listOf(Color(0xFFE84848), Color(0xFFFF9B4A), Color(0xFF4B7BF5), Color(0xFF37D3FF), Color(0xFF8A6BFF), Color(0xFFE84848))
+                        ),
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        cornerRadius = CornerRadius(22.dp.toPx() - stroke / 2),
+                        style = Stroke(stroke),
+                    )
                 }
                 .clickable(enabled = !launchBusy, onClick = onLaunch),
             contentAlignment = Alignment.Center,
@@ -437,11 +420,6 @@ internal fun PosterHome(
                     if (launchBusy) "正在校验…" else launchTitle,
                     color = Color.White, fontSize = 16.5.sp, fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.8.sp, maxLines = 1,
-                )
-                Spacer(Modifier.width(9.dp))
-                Text(
-                    "一键投屏", color = Color.White.copy(alpha = 0.55f), fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 3.dp),
                 )
             }
             Box(
@@ -563,8 +541,8 @@ internal fun PosterTabBar(
             .fillMaxWidth().height(70.dp)
             .shadow(18.dp, RoundedCornerShape(35.dp), ambientColor = Color(0x3322345A), spotColor = Color(0x3322345A))
             .clip(RoundedCornerShape(35.dp))
-            .background(Color(0xB8FFFFFF))
-            .border(1.dp, Color(0xF2FFFFFF), RoundedCornerShape(35.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF1F4FA))))
+            .border(1.dp, Color(0xFFFFFFFF), RoundedCornerShape(35.dp))
             .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -604,21 +582,14 @@ internal fun PosterTabBar(
 // MARK: - 已投屏页海报顶栏
 
 @Composable
-internal fun PosterLiveTopBar(title: String, onStop: () -> Unit, onSettings: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
+internal fun PosterLiveTopBar(title: String, onHome: () -> Unit) {
     Column(Modifier.fillMaxWidth().height(52.dp).background(PosterColors.topBar)) {
         Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box {
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable { menu = true }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Menu, contentDescription = "菜单", tint = PosterColors.ink, modifier = Modifier.size(22.dp))
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("停止投屏") }, onClick = { menu = false; onStop() })
-                    DropdownMenuItem(text = { Text("打开设置") }, onClick = { menu = false; onSettings() })
-                }
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onHome), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回首页", tint = PosterColors.ink, modifier = Modifier.size(20.dp))
             }
             Text(
-                title, color = PosterColors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                title, color = PosterColors.ink, fontSize = 17.5.sp, fontWeight = FontWeight.ExtraBold,
                 textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.size(44.dp))
@@ -995,7 +966,34 @@ private fun posterInstrumentProbe(state: ProjectionState, host: String, timeoutM
     }
 }
 
-/** 启动前校验：仅要求已连接 Wi‑Fi（连接车机热点）即可开始投屏。 */
+/** 诊断页「车机 AP」检测：本机已连 Wi‑Fi 且已匹配车机热点（或已识别仪表连接）。 */
+private fun posterApResult(local: String?, state: ProjectionState): PosterDiagRow {
+    if (local == null) {
+        return PosterDiagRow("车机 AP", 4, "未检测到车机 AP", "当前未连接 Wi-Fi，请加入车机热点。")
+    }
+    val hotspot = state.hotspot
+    return if (hotspot != null || state.connected) {
+        PosterDiagRow(
+            "车机 AP", 2, "已匹配车机热点",
+            "热点 ${hotspot?.ssid ?: "已连接"}" + (hotspot?.gateway?.let { " · 网关 $it" } ?: ""),
+        )
+    } else {
+        PosterDiagRow("车机 AP", 4, "当前 Wi-Fi 不是车机 AP", "未检测到车机热点（SSID/网关不匹配），请连接车机热点。")
+    }
+}
+
+private fun posterWifiResult(local: String?, state: ProjectionState): PosterDiagRow {
+    if (local == null) {
+        return PosterDiagRow("本机 Wi-Fi", 4, "未连接 Wi-Fi", "请先在系统设置中加入车机热点；未连接 Wi-Fi 时无法启动投屏。")
+    }
+    val hotspot = state.hotspot
+    return PosterDiagRow(
+        "本机 Wi-Fi", 2, "已连接 · $local",
+        if (hotspot != null) "热点 ${hotspot.ssid ?: "名称不可见"} · 网关 ${hotspot.gateway ?: "—"}" else "Wi‑Fi 已连接",
+    )
+}
+
+/** 启动前校验：仅要求已连接 Wi‑Fi（连接车机热点）即可开始投屏；车机 AP 检测保留在诊断页。 */
 internal fun posterLaunchFailure(context: Context): String? =
     if (posterLocalIPv4(context) == null) "未连接 Wi‑Fi · 请加入车机热点" else null
 
@@ -1061,7 +1059,7 @@ private fun PosterDiagStepCard(index: Int, title: String, row: PosterDiagRow?, a
             }
             Text(title, color = PosterColors.ink, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
             Text(
-                row?.summary ?: "等待检测", color = diagTextColor(level), fontSize = 11.sp,
+                row?.summary ?: "等待检测", color = if (active) Color(0xFF3866F2) else diagTextColor(level), fontSize = 11.sp,
                 fontWeight = FontWeight.ExtraBold, maxLines = 1,
             )
         }
@@ -1102,12 +1100,13 @@ internal fun PosterDiagnosticsOverlay(state: ProjectionState, onClose: () -> Uni
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     var job by remember { mutableStateOf<Job?>(null) }
+    var apRow by remember { mutableStateOf<PosterDiagRow?>(null) }
     var wifiRow by remember { mutableStateOf<PosterDiagRow?>(null) }
     var instrumentRow by remember { mutableStateOf<PosterDiagRow?>(null) }
     var activeStep by remember { mutableStateOf(-1) }
     var running by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
-    var hint by remember { mutableStateOf("依次检测本机 Wi‑Fi 与仪表握手，每完成一项立即显示结果。") }
+    var hint by remember { mutableStateOf("依次检测车机 AP、本机 Wi‑Fi 与仪表握手，每完成一项立即显示结果。") }
 
     val spin by rememberInfiniteTransition(label = "diagSpin").animateFloat(
         initialValue = 0f, targetValue = 360f,
@@ -1128,27 +1127,30 @@ internal fun PosterDiagnosticsOverlay(state: ProjectionState, onClose: () -> Uni
             running = true
             finished = false
             activeStep = 0
-            wifiRow = PosterDiagRow("本机 Wi-Fi", 1, "检测中…", "正在检查本机 Wi‑Fi 连接…")
+            apRow = PosterDiagRow("车机 AP", 1, "检测中…", "正在检测车机热点（AP）…")
+            wifiRow = PosterDiagRow("本机 Wi-Fi", 0, "等待检测")
             instrumentRow = PosterDiagRow("仪表握手", 0, "等待检测")
-            hint = "正在检测本机 Wi‑Fi 连接…"
+            hint = "正在检测车机 AP…"
 
-            val wifiStarted = SystemClock.elapsedRealtime()
+            // Step 1: 车机 AP
+            val apStarted = SystemClock.elapsedRealtime()
             val local = withContext(Dispatchers.IO) { posterLocalIPv4(context) }
-            val wifiWait = 700 - (SystemClock.elapsedRealtime() - wifiStarted)
-            if (wifiWait > 0) delay(wifiWait)
-            val wifi = if (local == null) {
-                PosterDiagRow("本机 Wi-Fi", 4, "未连接 Wi-Fi", "请先在系统设置中加入车机热点；未连接 Wi‑Fi 时无法启动投屏。")
-            } else {
-                val hotspot = state.hotspot
-                PosterDiagRow(
-                    "本机 Wi-Fi", 2, "已连接 · $local",
-                    if (hotspot != null) "热点 ${hotspot.ssid ?: "名称不可见"} · 网关 ${hotspot.gateway ?: "—"}" else "Wi‑Fi 已连接",
-                )
-            }
-            wifiRow = wifi
+            val apWait = 650 - (SystemClock.elapsedRealtime() - apStarted)
+            if (apWait > 0) delay(apWait)
+            apRow = posterApResult(local, state)
 
+            // Step 2: 本机 Wi‑Fi
             activeStep = 1
-            delay(240)
+            delay(200)
+            wifiRow = PosterDiagRow("本机 Wi-Fi", 1, "检测中…", "正在检查本机 Wi‑Fi 连接…")
+            hint = "正在检测本机 Wi‑Fi…"
+            delay(620)
+            wifiRow = posterWifiResult(local, state)
+
+            // Step 3: 仪表握手
+            activeStep = 2
+            delay(200)
+            hint = "正在检测仪表握手…"
             val gateway = state.hotspot?.gateway
                 ?: local?.split(".")?.take(3)?.joinToString(".")?.let { "$it.1" }
             val instrumentStarted = SystemClock.elapsedRealtime()
@@ -1159,18 +1161,55 @@ internal fun PosterDiagnosticsOverlay(state: ProjectionState, onClose: () -> Uni
                 hint = "正在与仪表握手（最长 8 秒）…"
                 withContext(Dispatchers.IO) { posterInstrumentProbe(state, gateway, 8000) }
             }
-            val instrumentWait = 900 - (SystemClock.elapsedRealtime() - instrumentStarted)
-            if (instrumentWait > 0) delay(instrumentWait)
+            val instWait = 850 - (SystemClock.elapsedRealtime() - instrumentStarted)
+            if (instWait > 0) delay(instWait)
             instrumentRow = instrument
+
             activeStep = -1
             running = false
             finished = true
-            val ok = wifi.level == 2 && (instrument.level == 2 || instrument.level == 3)
-            hint = if (ok) "检测完成：点击首页「启动 CarLife」即可开始投屏。" else "检测完成：请按上方提示处理后再启动投屏。"
+            val rows = listOf(apRow, wifiRow, instrumentRow)
+            val passed = rows.count { it != null && (it.level == 2 || it.level == 3) }
+            hint = when {
+                passed == 3 -> "检测完成：全部通过，点击首页「启动 CarLife」即可开始投屏。"
+                passed == 0 -> "检测完成：全部未通过，请按上方提示处理后再启动投屏。"
+                else -> "检测完成：$passed/3 项通过，请按上方提示处理后再启动投屏。"
+            }
         }
     }
 
     LaunchedEffect(Unit) { start() }
+
+    // 三项汇总：全部通过=绿，部分通过=黄，全部不通过=红
+    val rows = listOf(apRow, wifiRow, instrumentRow)
+    val passed = rows.count { it != null && (it.level == 2 || it.level == 3) }
+    val complete = finished && rows.all { it != null }
+    val overallColor = when {
+        !complete -> Color(0xFF3866F2)
+        passed == 3 -> Color(0xFF1AAD66)
+        passed == 0 -> Color(0xFFE84848)
+        else -> Color(0xFFE5A024)
+    }
+    val overallTitle = when {
+        running -> "检测中…"
+        complete && passed == 3 -> "全部通过"
+        complete && passed == 0 -> "全部未通过"
+        complete -> "部分通过"
+        else -> "重新检测"
+    }
+    val overallSub = when {
+        running -> "正在进行真实握手"
+        complete -> "$passed/3 项通过 · 点击重新检测"
+        else -> "点击开始检测"
+    }
+    val failedColor = overallColor
+    val hintColor = if (complete) {
+        when {
+            passed == 3 -> Color(0xFF138A52)
+            passed == 0 -> Color(0xFFD53B3B)
+            else -> Color(0xFFB7791F)
+        }
+    } else Color(0xFF7A8291)
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFF7F8FA), Color(0xFFEEF0F4), Color(0xFFE4E8EF))))) {
         // 顶部环境光
@@ -1211,41 +1250,45 @@ internal fun PosterDiagnosticsOverlay(state: ProjectionState, onClose: () -> Uni
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    hint, color = Color(0xFF7A8291), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+                    hint, color = hintColor, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center, lineHeight = 16.sp,
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp),
                 )
                 // 扫描圆盘
                 Box(Modifier.size(176.dp), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {
-                        if (!running) return@Canvas
                         val center = Offset(size.width / 2f, size.height / 2f)
-                        val base = size.minDimension * 0.405f
-                        // 呼吸波纹
-                        val r1 = base * (0.86f + 0.42f * ripple)
-                        drawCircle(Color(0x4D3866F2), radius = r1, center = center, style = Stroke(1.5.dp.toPx()))
-                        val t2 = (ripple + 0.5f) % 1f
-                        val r2 = base * (0.86f + 0.42f * t2)
-                        drawCircle(Color(0x383866F2), radius = r2, center = center, style = Stroke(1.5.dp.toPx()))
-                        // 旋转扫描弧
                         val ringR = size.minDimension * 0.47f
-                        rotate(spin, pivot = center) {
-                            drawArc(
-                                brush = Brush.sweepGradient(
-                                    listOf(Color.Transparent, Color(0x333866F2), Color(0xFF38D3FF), Color(0xFF3866F2), Color.Transparent),
-                                    center = center,
-                                ),
-                                startAngle = 0f, sweepAngle = 360f, useCenter = false,
-                                topLeft = Offset(center.x - ringR, center.y - ringR),
-                                size = Size(ringR * 2, ringR * 2),
-                                style = Stroke(4.dp.toPx(), cap = StrokeCap.Round),
-                            )
+                        if (running) {
+                            val base = size.minDimension * 0.405f
+                            // 呼吸波纹
+                            val r1 = base * (0.86f + 0.42f * ripple)
+                            drawCircle(Color(0x4D3866F2), radius = r1, center = center, style = Stroke(1.5.dp.toPx()))
+                            val t2 = (ripple + 0.5f) % 1f
+                            val r2 = base * (0.86f + 0.42f * t2)
+                            drawCircle(Color(0x383866F2), radius = r2, center = center, style = Stroke(1.5.dp.toPx()))
+                            // 旋转扫描弧
+                            rotate(spin, pivot = center) {
+                                drawArc(
+                                    brush = Brush.sweepGradient(
+                                        listOf(Color.Transparent, Color(0x333866F2), Color(0xFF38D3FF), Color(0xFF3866F2), Color.Transparent),
+                                        center = center,
+                                    ),
+                                    startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                                    topLeft = Offset(center.x - ringR, center.y - ringR),
+                                    size = Size(ringR * 2, ringR * 2),
+                                    style = Stroke(4.dp.toPx(), cap = StrokeCap.Round),
+                                )
+                            }
+                        } else if (complete) {
+                            // 完成态外环按结果着色
+                            drawCircle(overallColor.copy(alpha = 0.55f), radius = ringR, center = center, style = Stroke(4.dp.toPx()))
                         }
                     }
                     // 中心球体
                     Box(
                         Modifier.size(154.dp)
-                            .shadow(22.dp, CircleShape, ambientColor = Color(0x333866F2), spotColor = Color(0x223866F2))
+                            .shadow(22.dp, CircleShape, ambientColor = overallColor.copy(alpha = 0.22f), spotColor = overallColor.copy(alpha = 0.16f))
                             .clip(CircleShape)
                             .background(
                                 with(density) {
@@ -1255,7 +1298,7 @@ internal fun PosterDiagnosticsOverlay(state: ProjectionState, onClose: () -> Uni
                                     )
                                 }
                             )
-                            .border(1.5.dp, Color.White, CircleShape)
+                            .border(2.dp, if (complete) overallColor.copy(alpha = 0.55f) else Color.White, CircleShape)
                             .clickable(enabled = !running) { start() },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1279,53 +1322,51 @@ internal fun PosterDiagnosticsOverlay(state: ProjectionState, onClose: () -> Uni
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Box(
                                 Modifier.size(44.dp)
-                                    .shadow(8.dp, CircleShape, ambientColor = Color(0x552652E0), spotColor = Color(0x552652E0))
+                                    .shadow(8.dp, CircleShape, ambientColor = overallColor.copy(alpha = 0.35f), spotColor = overallColor.copy(alpha = 0.35f))
                                     .clip(CircleShape)
                                     .background(
                                         Brush.linearGradient(
-                                            if (finished) listOf(Color(0xFF33C47C), Color(0xFF158A52))
-                                            else listOf(Color(0xFF4B7BF5), Color(0xFF2652E0))
+                                            when {
+                                                !complete -> listOf(Color(0xFF4B7BF5), Color(0xFF2652E0))
+                                                passed == 3 -> listOf(Color(0xFF33C47C), Color(0xFF158A52))
+                                                passed == 0 -> listOf(Color(0xFFF06A6A), Color(0xFFD53B3B))
+                                                else -> listOf(Color(0xFFF5BC4A), Color(0xFFD98F14))
+                                            }
                                         )
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 when {
-                                    finished -> Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
-                                    else -> Icon(
+                                    running -> Icon(
                                         Icons.Outlined.Refresh, contentDescription = null, tint = Color.White,
-                                        modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = if (running) spin else 0f },
+                                        modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = spin },
                                     )
+                                    !complete -> Icon(Icons.Outlined.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                    passed == 3 -> Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                    passed == 0 -> Icon(Icons.Outlined.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                                    else -> Text("!", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black)
                                 }
                             }
-                            Text(
-                                when {
-                                    running -> "检测中…"
-                                    finished -> "检测完成"
-                                    else -> "重新检测"
-                                },
-                                color = PosterColors.ink, fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold,
-                            )
-                            Text(
-                                when {
-                                    running -> "正在进行真实握手"
-                                    finished -> "点击可重新检测"
-                                    else -> "点击开始检测"
-                                },
-                                color = Color(0xFF7A8291), fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                            )
+                            Text(overallTitle, color = if (complete) failedColor else PosterColors.ink, fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(overallSub, color = Color(0xFF7A8291), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                // 逐项结果
-                PosterDiagStepCard(index = 1, title = "本机 Wi‑Fi", row = wifiRow, active = activeStep == 0)
+                // 逐项结果：车机 AP → 本机 Wi‑Fi → 仪表握手
+                PosterDiagStepCard(index = 1, title = "车机 AP", row = apRow, active = activeStep == 0)
                 Spacer(Modifier.height(10.dp))
-                PosterDiagStepCard(index = 2, title = "仪表握手", row = instrumentRow, active = activeStep == 1)
+                PosterDiagStepCard(index = 2, title = "本机 Wi‑Fi", row = wifiRow, active = activeStep == 1)
+                Spacer(Modifier.height(10.dp))
+                PosterDiagStepCard(index = 3, title = "仪表握手", row = instrumentRow, active = activeStep == 2)
                 Spacer(Modifier.height(14.dp))
             }
             // 底部操作
             val copyText = {
                 val lines = mutableListOf("连接诊断 · ${state.model.title}")
+                apRow?.let { row ->
+                    lines += "车机 AP：${row.summary}" + if (row.detail.isNotBlank()) " · ${row.detail}" else ""
+                }
                 wifiRow?.let { row ->
                     lines += "本机 Wi-Fi：${row.summary}" + if (row.detail.isNotBlank()) " · ${row.detail}" else ""
                 }
