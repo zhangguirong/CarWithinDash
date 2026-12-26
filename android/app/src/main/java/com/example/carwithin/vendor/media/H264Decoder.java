@@ -38,6 +38,7 @@ public final class H264Decoder {
     private final int maxOutWidth;
     private final int maxOutHeight;
     private final long minRenderIntervalNs;
+    private final boolean recoverInputWhileDraining;
 
     private MediaCodec codec;
     private MediaCodec.BufferInfo bufferInfo;
@@ -66,7 +67,13 @@ public final class H264Decoder {
     }
 
     public H264Decoder(Listener listener, int maxOutWidth, int maxOutHeight, int maxRenderFps) {
+        this(listener, maxOutWidth, maxOutHeight, maxRenderFps, false);
+    }
+
+    public H264Decoder(Listener listener, int maxOutWidth, int maxOutHeight, int maxRenderFps,
+                       boolean recoverInputWhileDraining) {
         this.listener = listener;
+        this.recoverInputWhileDraining = recoverInputWhileDraining;
         this.maxOutWidth = Math.max(0, maxOutWidth);
         this.maxOutHeight = Math.max(0, maxOutHeight);
         this.minRenderIntervalNs = maxRenderFps > 0 ? (1_000_000_000L / maxRenderFps) : 0L;
@@ -192,14 +199,21 @@ public final class H264Decoder {
 
     private void queue(byte[] data, int off, int len, long ptsUs) {
         long started = android.os.SystemClock.elapsedRealtime();
-        // 旧实现 8s + 40s = 48s 才判死链；缩短到 2s + 2s，让上层能快速重建而非长时间卡死。
-        int index = codec.dequeueInputBuffer(2000);
-        if (index < 0) {
-            drain();
+        int index;
+        if (recoverInputWhileDraining) {
+            long deadline = System.nanoTime() + 160_000_000L;
+            while ((index = codec.dequeueInputBuffer(8_000)) < 0) {
+                drain();
+                if (System.nanoTime() >= deadline) break;
+            }
+        } else {
             index = codec.dequeueInputBuffer(2000);
+            if (index < 0) {
+                drain();
+                index = codec.dequeueInputBuffer(2000);
+            }
         }
-        long waited = android.os.SystemClock.elapsedRealtime() - started;
-        listener.onInputWait(waited);
+        listener.onInputWait(android.os.SystemClock.elapsedRealtime() - started);
         if (index < 0) {
             throw new IllegalStateException("解码器输入缓冲区超时");
         }

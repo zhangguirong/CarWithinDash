@@ -113,12 +113,12 @@ jobs:
             cp "/tmp/mfi-src/Payload/TDSCarKit.app/$f" Payload/TDSCarKit.app/
           done
           mkdir -p dist
-          zip -qry dist/CarWithin-HUSKY-unsigned.ipa Payload
-          unzip -l dist/CarWithin-HUSKY-unsigned.ipa | grep -E "certificate.p7b|leaf.cer|private.x963"
+          zip -qry dist/CarWithin-Sym-unsigned.ipa Payload
+          unzip -l dist/CarWithin-Sym-unsigned.ipa | grep -E "certificate.p7b|leaf.cer|private.x963"
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: CarWithin-HUSKY-unsigned-ipa
-          path: dist/CarWithin-HUSKY-unsigned.ipa
+          name: CarWithin-Sym-unsigned-ipa
+          path: dist/CarWithin-Sym-unsigned.ipa
           retention-days: 30

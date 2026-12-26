@@ -1,6 +1,6 @@
 # Codemagic 配置：云端编译 CarWithinDash（最新上游 + 三阳 HUSKY 150/300 + HondaDash 风格 UI）未签名 IPA
 # 用法：codemagic.io → 新建应用（指向本仓库）→ 选择本工作流 → Start new build
-# 产物：CarWithin-HUSKY-unsigned.ipa（未签名，已注入 MFi 配件身份，需自行用 Sideloadly 签名安装）
+# 产物：CarWithin-Sym-unsigned.ipa（未签名，已注入 MFi 配件身份，需自行用 Sideloadly 签名安装）
 
 workflows:
   husky-unsigned-ipa:
@@ -55,11 +55,11 @@ workflows:
             ls -R "$CM_BUILD_DIR/dd/Build/Products" || true
             exit 1
           fi
-          rm -rf Payload CarWithin-HUSKY-unsigned.ipa
+          rm -rf Payload CarWithin-Sym-unsigned.ipa
           mkdir Payload
           cp -R "$APP" Payload/
-          zip -qry CarWithin-HUSKY-unsigned.ipa Payload
-          ls -lh CarWithin-HUSKY-unsigned.ipa
+          zip -qry CarWithin-Sym-unsigned.ipa Payload
+          ls -lh CarWithin-Sym-unsigned.ipa
 
       - name: 注入 MFi 身份资源
         script: |+
@@ -77,11 +77,11 @@ workflows:
             cp "$SRC_APP/$f" Payload/TDSCarKit.app/
             echo "已注入 $f"
           done
-          rm -f CarWithin-HUSKY-unsigned.ipa
-          zip -qry CarWithin-HUSKY-unsigned.ipa Payload
+          rm -f CarWithin-Sym-unsigned.ipa
+          zip -qry CarWithin-Sym-unsigned.ipa Payload
           echo "--- 产物校验 ---"
-          unzip -l CarWithin-HUSKY-unsigned.ipa | grep -E "certificate.p7b|leaf.cer|private.x963"
-          ls -lh CarWithin-HUSKY-unsigned.ipa
+          unzip -l CarWithin-Sym-unsigned.ipa | grep -E "certificate.p7b|leaf.cer|private.x963"
+          ls -lh CarWithin-Sym-unsigned.ipa
 
     artifacts:
-      - CarWithin-HUSKY-unsigned.ipa
+      - CarWithin-Sym-unsigned.ipa

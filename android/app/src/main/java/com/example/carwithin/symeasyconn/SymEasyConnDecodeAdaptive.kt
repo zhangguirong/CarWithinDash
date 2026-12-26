@@ -25,7 +25,7 @@ class SymEasyConnDecodeAdaptive(
         /** 宿主 60fps 输入下，送往仪表解码器的目标帧率；下限 30fps，不做激进降载。 */
         private val TARGET_FPS = intArrayOf(60, 45, 36, 30)
 
-        const val HIGH_WAIT_MS = 200L
+        const val HIGH_WAIT_MS = 100L
         const val HIGH_WAIT_HOLD_MS = 2_000L
         const val STABLE_WINDOW_MS = 60_000L
         const val MAX_STABLE_WINDOW_MS = 240_000L

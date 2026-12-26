@@ -1,4 +1,4 @@
-name: Release CarWithin HUSKY
+name: Release CarWithin Sym
 
 # 发版流水线（iOS / Android 独立发布）：
 #   - iOS：push v* tag（如 v1.3.0）→ 只构建 iOS → 生成 ios-update.json → 建 Release（--latest）→
@@ -122,14 +122,14 @@ jobs:
         run: |
           set -e
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk dist/CarWithin-HUSKY-release.apk
-          sha256sum dist/CarWithin-HUSKY-release.apk
+          cp android/app/build/outputs/apk/release/app-release.apk dist/CarWithin-Sym-release.apk
+          sha256sum dist/CarWithin-Sym-release.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: dist/CarWithin-HUSKY-release.apk
+          path: dist/CarWithin-Sym-release.apk
           retention-days: 30
 
   ios:
@@ -214,14 +214,14 @@ jobs:
             cp "/tmp/mfi-src/Payload/TDSCarKit.app/$f" Payload/TDSCarKit.app/
           done
           mkdir -p dist
-          zip -qry dist/CarWithin-HUSKY-unsigned.ipa Payload
-          unzip -l dist/CarWithin-HUSKY-unsigned.ipa | grep -E "certificate.p7b|leaf.cer|private.x963"
+          zip -qry dist/CarWithin-Sym-unsigned.ipa Payload
+          unzip -l dist/CarWithin-Sym-unsigned.ipa | grep -E "certificate.p7b|leaf.cer|private.x963"
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: ipa
-          path: dist/CarWithin-HUSKY-unsigned.ipa
+          path: dist/CarWithin-Sym-unsigned.ipa
           retention-days: 30
 
   publish-ios:
@@ -259,7 +259,7 @@ jobs:
           VERSION="${TAG#v}"
           python3 Tools/extract_changelog.py "$VERSION" body.md --platform ios
           echo "=== body.md ==="; cat body.md
-          python3 Tools/make_ios_update.py dist/CarWithin-HUSKY-unsigned.ipa \
+          python3 Tools/make_ios_update.py dist/CarWithin-Sym-unsigned.ipa \
             --notes body.md --output dist/ios-update.json
           echo "=== ios-update.json ==="; cat dist/ios-update.json
 
@@ -271,9 +271,9 @@ jobs:
           # 且要求该发布带唯一 ios-update.json 附件。
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "$TAG" --notes-file body.md --latest || true
+              --title "CarWithin Sym iOS $TAG" --notes-file body.md --latest || true
           gh release upload "$TAG" \
-            dist/CarWithin-HUSKY-unsigned.ipa \
+            dist/CarWithin-Sym-unsigned.ipa \
             dist/ios-update.json \
             --repo "$GITHUB_REPOSITORY" --clobber
 
@@ -283,7 +283,7 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           IPA_SHA=$(python3 -c "import json;print(json.load(open('dist/ios-update.json'))['sha256'])")
           IPA_GOT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
-            --jq '.assets[] | select(.name=="CarWithin-HUSKY-unsigned.ipa") | .digest')
+            --jq '.assets[] | select(.name=="CarWithin-Sym-unsigned.ipa") | .digest')
           echo "ipa manifest=$IPA_SHA server=$IPA_GOT"
           [ "$IPA_GOT" = "sha256:$IPA_SHA" ] || { echo "::error::IPA SHA-256 与清单不一致"; exit 1; }
 
@@ -373,7 +373,7 @@ jobs:
           VERSION="${TAG#android-v}"
           python3 Tools/extract_changelog.py "$VERSION" body.md --platform android
           echo "=== body.md ==="; cat body.md
-          python3 Tools/make_android_update.py dist/CarWithin-HUSKY-release.apk \
+          python3 Tools/make_android_update.py dist/CarWithin-Sym-release.apk \
             --tag "$TAG" --notes "$(cat body.md)" --output dist/android-update.json
           # Android 客户端（AndroidUpdates.kt MANIFEST）在 Releases API 发现路径只认
           # update.json 附件名；android-update.json 仅作仓库静态清单与归档用途。
@@ -388,9 +388,9 @@ jobs:
           # ios-update.json，Android Release 抢占 Latest 会让 iOS 检查更新退回静态清单。
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "$TAG" --notes-file body.md --latest=false || true
+              --title "CarWithin Sym Android $TAG" --notes-file body.md --latest=false || true
           gh release upload "$TAG" \
-            dist/CarWithin-HUSKY-release.apk \
+            dist/CarWithin-Sym-release.apk \
             dist/update.json \
             dist/android-update.json \
             --repo "$GITHUB_REPOSITORY" --clobber
@@ -401,7 +401,7 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           APK_SHA=$(python3 -c "import json;print(json.load(open('dist/android-update.json'))['sha256'])")
           APK_GOT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
-            --jq '.assets[] | select(.name=="CarWithin-HUSKY-release.apk") | .digest')
+            --jq '.assets[] | select(.name=="CarWithin-Sym-release.apk") | .digest')
           echo "apk manifest=$APK_SHA server=$APK_GOT"
           [ "$APK_GOT" = "sha256:$APK_SHA" ] || { echo "::error::APK SHA-256 与清单不一致"; exit 1; }
 

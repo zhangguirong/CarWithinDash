@@ -1985,7 +1985,7 @@ class ProjectionService : Service() {
             instrumentDecoder?.release()
             instrumentDecoder = if (enabled) {
                 val profile = state.value.imported?.profile ?: state.value.model.profile
-                if (profile != null) H264Decoder(this, profile.width(), profile.height(), profile.fps() + 2)
+                if (profile != null) H264Decoder(this, profile.width(), profile.height(), profile.fps() + 2, state.value.model.isSymHusky)
                 else H264Decoder(this, 960, 960, 30)
             } else null
             awaitingRecovery = null
