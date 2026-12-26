@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "product": "CarWithin",
+  "platform": "android",
+  "versionName": "1.3.0",
+  "versionCode": 24,
+  "minSdk": 26,
+  "releaseTag": "android-v1.3.0",
+  "apkName": "CarWithin-Sym-release.apk",
+  "size": 2824359,
+  "sha256": "0eb445542803a87f066159d774738bc0b8e94cdf58b02bf2e793d33a27a15f2b",
+  "notes": "- 修复切换其他 App 后仪表导航画面卡死的问题。\n- 改善锁屏、切后台及 Wi-Fi 恢复后的画面更新。\n- 优化仪表输出缓冲复用，减少内存压力。\n- 改善浏览器投屏卡顿问题。"
+}
