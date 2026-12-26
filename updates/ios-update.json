@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "product": "CarWithin",
+  "platform": "ios",
+  "version": "1.3.0",
+  "build": 34,
+  "minimumOSVersion": "16.0",
+  "releaseTag": "v1.3.0",
+  "ipaName": "CarWithin-Sym-unsigned.ipa",
+  "size": 7690996,
+  "sha256": "45c3d6e7bbb121cc5e8257b6f2297882ae35908dea1e45465061314d01e6fd63",
+  "notes": "- 修复切换其他 App 后仪表导航画面卡死的问题。\n- 改善锁屏、切后台及 Wi-Fi 恢复后的画面更新。\n- 优化仪表输出缓冲复用，减少内存压力。\n- 改善浏览器投屏卡顿问题。"
+}
