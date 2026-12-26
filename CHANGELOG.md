@@ -4,6 +4,13 @@
 
 完整安装包、校验文件与各版详细发布附件请见 [GitHub Releases](https://github.com/zhangguirong/CarWithinDash/releases)。
 
+## Android 1.3.0（24）
+
+- 修复切换其他 App 后仪表导航画面卡死的问题。
+- 改善锁屏、切后台及 Wi-Fi 恢复后的画面更新。
+- 优化仪表输出缓冲复用，减少内存压力。
+- 改善浏览器投屏卡顿问题。
+
 ## iOS 1.3.0（34）
 
 - 修复切换其他 App 后仪表导航画面卡死的问题。

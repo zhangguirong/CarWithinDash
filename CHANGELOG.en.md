@@ -4,6 +4,13 @@
 
 For release packages, checksums, and full release assets, see [GitHub Releases](https://github.com/zhangguirong/CarWithinDash/releases).
 
+## Android 1.3.0 (24)
+
+- Fixed dashboard navigation freezing after switching to another app.
+- Improved frame updates after locking the screen, entering the background, or restoring Wi-Fi.
+- Reused dashboard output buffers to reduce memory pressure.
+- Improved browser projection stutter.
+
 ## iOS 1.3.0 (34)
 
 - Fixed dashboard navigation freezing after switching to another app.
