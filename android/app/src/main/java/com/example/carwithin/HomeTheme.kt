@@ -287,13 +287,14 @@ internal fun PosterHome(
                 }
             },
     ) {
-        // 车辆图：左右对称留白 → 严格水平居中；留白宽度 = 右侧竖栏占位 + 间距，避免与功能按钮重叠
+        // 车辆图：保持原有显示尺寸（宽 屏宽-68dp、高 238dp）不变，改为左右对称留白实现严格居中；
+        // 居中后与右侧竖栏仍留有间隙，不重叠
         if (hero != null) {
             Image(
                 bitmap = hero, contentDescription = "当前车型", contentScale = ContentScale.Fit,
                 modifier = Modifier.align(Alignment.Center)
-                    .padding(start = 72.dp, end = 72.dp, top = 26.dp, bottom = 146.dp)
-                    .fillMaxWidth().height(212.dp)
+                    .padding(start = 34.dp, end = 34.dp, top = 44.dp, bottom = 128.dp)
+                    .fillMaxWidth().height(238.dp)
                     .graphicsLayer { translationY = if (motion) floatY.dp.toPx() else 0f },
             )
         } else {
@@ -390,9 +391,9 @@ internal fun PosterHome(
             }
         }
 
-        // 右侧竖栏：换车型 / 诊断 / 分享
+        // 右侧竖栏：换车型 / 诊断 / 分享（贴右 8dp，为居中车图让出更多间隙）
         Column(
-            Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 216.dp),
+            Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 216.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             PosterRailButton(label = "换车型", iconRes = R.drawable.ic_poster_swap, onClick = onChangeVehicle)
