@@ -35,6 +35,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -42,6 +43,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -161,8 +164,27 @@ private object PosterColors {
 // MARK: - 海报首页（待机 / 已投屏返回首页）
 
 /**
+ * 无方形水波纹的按压反馈：去除默认 ripple 底色，改为轻微缩放，避免按钮按下时出现方形灰底。
+ */
+@Composable
+private fun Modifier.posterPressable(enabled: Boolean = true, onClick: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.94f else 1f,
+        animationSpec = tween(110), label = "posterPress",
+    )
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
+}
+
+/**
  * 全幅拉通海报首页：灰阶渐变 + 红蓝光晕铺满整屏，顶部仅居中车型名，
- * 左上 Wi‑Fi / 仪表玻璃状态芯片，右上投屏状态块，右侧竖栏，底部拉通启动按钮；3 Tab 由宿主悬浮覆盖。
+ * 左上 Wi‑Fi / 仪表玻璃状态芯片，右上投屏状态块，右侧竖栏，底部居中玻璃启动按钮；3 Tab 由宿主悬浮覆盖。
  */
 @Composable
 internal fun PosterHome(
@@ -265,20 +287,20 @@ internal fun PosterHome(
                 }
             },
     ) {
-        // 车辆图：缩小并左移，避开右侧竖栏（真实车型图有浮动；默认 SYM logo 静态居中）
+        // 车辆图：左右对称留白 → 严格水平居中；留白宽度 = 右侧竖栏占位 + 间距，避免与功能按钮重叠
         if (hero != null) {
             Image(
                 bitmap = hero, contentDescription = "当前车型", contentScale = ContentScale.Fit,
                 modifier = Modifier.align(Alignment.Center)
-                    .padding(start = 4.dp, end = 64.dp, top = 44.dp, bottom = 128.dp)
-                    .fillMaxWidth().height(238.dp)
+                    .padding(start = 72.dp, end = 72.dp, top = 26.dp, bottom = 146.dp)
+                    .fillMaxWidth().height(212.dp)
                     .graphicsLayer { translationY = if (motion) floatY.dp.toPx() else 0f },
             )
         } else {
             Image(
                 painter = painterResource(R.drawable.brand_sym), contentDescription = "SYM",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.align(Alignment.Center).padding(end = 34.dp, bottom = 34.dp).width(132.dp).height(50.dp),
+                modifier = Modifier.align(Alignment.Center).padding(bottom = 30.dp).width(132.dp).height(50.dp),
             )
         }
 
@@ -298,6 +320,7 @@ internal fun PosterHome(
         Box(
             Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 16.dp)
                 .size(46.dp)
+                .posterPressable(enabled = displayed, onClick = onCastClick)
                 .shadow(
                     10.dp, RoundedCornerShape(16.dp),
                     ambientColor = if (displayed) Color(0x551AAD66) else Color(0x22203050),
@@ -305,8 +328,7 @@ internal fun PosterHome(
                 )
                 .clip(RoundedCornerShape(16.dp))
                 .background(Brush.linearGradient(listOf(Color(0xE0FFFFFF), Color(0x94FFFFFF))))
-                .border(1.dp, Color(0xF2FFFFFF), RoundedCornerShape(16.dp))
-                .clickable(enabled = displayed, onClick = onCastClick),
+                .border(1.dp, Color(0xF2FFFFFF), RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -378,59 +400,56 @@ internal fun PosterHome(
             PosterRailButton(label = "分享", iconRes = R.drawable.ic_poster_share, onClick = onShare)
         }
 
-        // 启动 / 停止 CarLife：深墨胶囊 + 静态极光描边（无闪光扫光）
+        // 启动 / 停止 CarLife：居中的轻量玻璃胶囊（自适应宽度 + 蓝色渐变图标 + 细渐变描边），融入浅色页面不突兀
+        val stopping = launchTitle.startsWith("停止") || launchTitle.startsWith("取消")
+        val accentStart = if (stopping) Color(0xFFF06A6A) else Color(0xFF4B7BF5)
+        val accentEnd = if (stopping) Color(0xFFD53B3B) else Color(0xFF2652E0)
+        val rimColors = if (stopping) listOf(Color(0xFFFFB0A0), Color(0xFFE84848), Color(0xFFFF8A7A))
+            else listOf(Color(0xFF6EA8FF), Color(0xFF8A6BFF), Color(0xFF37D3FF))
         Box(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                .padding(start = 18.dp, end = 18.dp, bottom = 102.dp)
-                .fillMaxWidth().height(64.dp)
-                .shadow(16.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x552652E0), spotColor = Color(0x442652E0))
-                .clip(RoundedCornerShape(22.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFF20232B), Color(0xFF13151B))))
-                .drawBehind {
-                    val stroke = 1.5.dp.toPx()
-                    drawRoundRect(
-                        brush = Brush.sweepGradient(
-                            listOf(Color(0xFFE84848), Color(0xFFFF9B4A), Color(0xFF4B7BF5), Color(0xFF37D3FF), Color(0xFF8A6BFF), Color(0xFFE84848))
-                        ),
-                        topLeft = Offset(stroke / 2, stroke / 2),
-                        size = Size(size.width - stroke, size.height - stroke),
-                        cornerRadius = CornerRadius(22.dp.toPx() - stroke / 2),
-                        style = Stroke(stroke),
-                    )
-                }
-                .clickable(enabled = !launchBusy, onClick = onLaunch),
+                .padding(bottom = 104.dp)
+                .height(56.dp)
+                .posterPressable(enabled = !launchBusy, onClick = onLaunch)
+                .shadow(
+                    14.dp, RoundedCornerShape(28.dp),
+                    ambientColor = if (stopping) Color(0x33D53B3B) else Color(0x3D2652E0),
+                    spotColor = if (stopping) Color(0x33D53B3B) else Color(0x3D2652E0),
+                )
+                .clip(RoundedCornerShape(28.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFAFFFFFF), Color(0xEDF2F6FD))))
+                .border(1.5.dp, Brush.linearGradient(rimColors), RoundedCornerShape(28.dp))
+                .padding(start = 10.dp, end = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(42.dp)
-                        .shadow(8.dp, RoundedCornerShape(14.dp), ambientColor = Color(0xAA2652E0), spotColor = Color(0xAA2652E0))
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF4B7BF5), Color(0xFF2652E0)))),
+                    Modifier.size(38.dp)
+                        .shadow(
+                            6.dp, RoundedCornerShape(19.dp),
+                            ambientColor = if (stopping) Color(0x55D53B3B) else Color(0x552652E0),
+                            spotColor = if (stopping) Color(0x55D53B3B) else Color(0x552652E0),
+                        )
+                        .clip(RoundedCornerShape(19.dp))
+                        .background(Brush.linearGradient(listOf(accentStart, accentEnd))),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (launchBusy) {
-                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(17.dp))
                     } else {
-                        Icon(painter = painterResource(R.drawable.ic_poster_bolt), contentDescription = null, tint = Color.White, modifier = Modifier.size(23.dp))
+                        Icon(painter = painterResource(R.drawable.ic_poster_bolt), contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
                     }
                 }
-                Spacer(Modifier.width(11.dp))
+                Spacer(Modifier.width(10.dp))
                 Text(
                     if (launchBusy) "正在校验…" else launchTitle,
-                    color = Color.White, fontSize = 16.5.sp, fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.8.sp, maxLines = 1,
+                    color = Color(0xFF1D1F22), fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.4.sp, maxLines = 1,
                 )
-            }
-            Box(
-                Modifier.align(Alignment.CenterEnd).padding(end = 14.dp).size(30.dp)
-                    .clip(CircleShape).background(Color.White.copy(alpha = 0.09f))
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
+                Spacer(Modifier.width(6.dp))
                 Icon(
                     Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(18.dp),
+                    tint = Color(0xFF7A8496), modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -441,11 +460,11 @@ internal fun PosterHome(
 private fun PosterGlassCircle(onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     Box(
         Modifier.size(44.dp)
+            .posterPressable(onClick = onClick)
             .shadow(6.dp, CircleShape, ambientColor = Color(0x2220304A), spotColor = Color(0x2220304A))
             .clip(CircleShape)
             .background(Brush.linearGradient(listOf(Color(0xA6FFFFFF), Color(0x94FFFFFF))))
-            .border(1.dp, Color(0xF2FFFFFF), CircleShape)
-            .clickable(onClick = onClick),
+            .border(1.dp, Color(0xF2FFFFFF), CircleShape),
         contentAlignment = Alignment.Center,
         content = content,
     )
@@ -470,7 +489,7 @@ private fun PosterStatusChip(
         else -> PosterColors.ink
     }
     val pulseGlow = if (on) 0x9933C47C else if (connecting) 0x88E5A024 else 0x00000000
-    Box(modifier = Modifier.size(46.dp).clickable(onClick = onClick)) {
+    Box(modifier = Modifier.size(46.dp).posterPressable(onClick = onClick)) {
         Box(
             Modifier.fillMaxSize()
                 .shadow(
@@ -502,21 +521,21 @@ private fun PosterStatusChip(
 @Composable
 private fun PosterRailButton(label: String, iconRes: Int, onClick: () -> Unit) {
     Column(
-        Modifier.width(56.dp).clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.width(48.dp).posterPressable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Box(
-            Modifier.size(44.dp)
+            Modifier.size(42.dp)
                 .shadow(8.dp, CircleShape, ambientColor = Color(0x22203050), spotColor = Color(0x22203050))
                 .clip(CircleShape)
                 .background(Brush.linearGradient(listOf(Color(0xDBFFFFFF), Color(0x8CFFFFFF))))
                 .border(1.dp, Color(0xF2FFFFFF), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painter = painterResource(iconRes), contentDescription = label, tint = Color(0xFF252932), modifier = Modifier.size(21.dp))
+            Icon(painter = painterResource(iconRes), contentDescription = label, tint = Color(0xFF252932), modifier = Modifier.size(20.dp))
         }
         Text(
-            label, color = Color(0xFF3E4656), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            label, color = Color(0xFF3E4656), fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1,
             modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xA6FFFFFF))
                 .padding(horizontal = 5.dp, vertical = 1.dp),
         )
@@ -552,6 +571,7 @@ internal fun PosterTabBar(
             val pill = RoundedCornerShape(30.dp)
             Box(
                 Modifier.weight(1f).fillMaxHeight()
+                    .posterPressable { onSelect(index) }
                     .then(
                         if (selected) Modifier.shadow(8.dp, pill, ambientColor = Color(0x662652E0), spotColor = Color(0x662652E0))
                         else Modifier
@@ -560,8 +580,7 @@ internal fun PosterTabBar(
                     .background(
                         if (selected) Brush.linearGradient(listOf(Color(0xFF4B7BF5), Color(0xFF2652E0)))
                         else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
-                    )
-                    .clickable { onSelect(index) },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
