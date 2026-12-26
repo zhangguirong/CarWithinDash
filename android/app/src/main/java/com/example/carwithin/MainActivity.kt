@@ -1477,31 +1477,8 @@ class MainActivity : ComponentActivity() {
                         val posterLive = homeTheme == HomeTheme.POSTER && state.carLifeRunning && service != null
                         if (posterIdle) {
                             val vehicle = resolveDashboardVehicle(vehicleProfile, state)
-                            val vehicleTitle = listOf(vehicle.brand, vehicle.model)
-                                .filter { it.isNotBlank() }.joinToString(" ").ifBlank { "车辆" }
-                            val captionPrimary: String
-                            val captionSecondary: String
-                            if (heroBitmap != null) {
-                                val hotspot = state.hotspot
-                                val addr = posterIp?.substringBeforeLast(".")?.let { "$it.x" } ?: "未连接"
-                                captionPrimary = listOf(vehicleTitle, hotspot?.ssid ?: "未连接热点", addr)
-                                    .joinToString(" · ")
-                                captionSecondary = "Wi-Fi 已连接 · 投屏未启动 · 目标 ${state.displayFps} FPS"
-                            } else {
-                                captionPrimary = "点击右侧「换车型」选择官方车型"
-                                captionSecondary = "图片加载失败自动使用 SYM logo"
-                            }
-                            val brandTag = when {
-                                state.imported != null -> "声明协议"
-                                state.model.isSymYunmo -> "Yunmo"
-                                state.model.isInstrument -> "EasyConn"
-                                else -> "默认"
-                            }
                             PosterHome(
-                                title = vehicleTitle,
-                                captionPrimary = captionPrimary,
-                                captionSecondary = captionSecondary,
-                                brandTag = brandTag,
+                                title = vehicle.model.ifBlank { "车型" },
                                 wifiOn = posterIp != null,
                                 wifiConnecting = state.connecting,
                                 instrumentOn = state.carLifeRunning && state.connected && state.pictureReady,
@@ -1510,11 +1487,6 @@ class MainActivity : ComponentActivity() {
                                 hero = heroBitmap,
                                 launchBusy = posterBusy,
                                 launchTitle = if (state.connecting || state.pendingCarLifeStart) "取消连接" else "启动 CarLife",
-                                progress = when {
-                                    state.pictureReady -> 1f
-                                    state.connecting -> 0.35f
-                                    else -> 0f
-                                },
                                 onMenu = {
                                     tab = Tab.SETTINGS
                                     page = Page.SETTINGS
@@ -1535,7 +1507,7 @@ class MainActivity : ComponentActivity() {
                                         posterBusy = true
                                         uiScope.launch {
                                             val failure = withContext(Dispatchers.IO) {
-                                                posterLaunchFailure(this@MainActivity, state)
+                                                posterLaunchFailure(this@MainActivity)
                                             }
                                             posterBusy = false
                                             if (failure != null) posterToast = failure
@@ -1543,9 +1515,9 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 },
-                                onDisplaySettings = {
-                                    tab = Tab.SETTINGS
-                                    page = Page.SETTINGS
+                                onWifiClick = {
+                                    tab = Tab.WIFI
+                                    page = Page.HOME
                                 },
                             )
                         } else if (posterLive) {
@@ -1595,23 +1567,33 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (!(homeTheme == HomeTheme.POSTER && tab == Tab.HOME && state.carLifeRunning)) {
-                DashboardTabBar(
-                    selectedIndex = tab.ordinal,
-                    items = listOf(
-                        DashboardTab("显示设置", Icons.Outlined.Home),
-                        DashboardTab("WiFi 设置", ImageVector.vectorResource(R.drawable.ic_dashboard_wifi)),
-                        DashboardTab("设置", Icons.Outlined.Settings),
-                    ),
-                    onSelect = { index ->
+                    val selectTabIndex: (Int) -> Unit = { index ->
                         val target = Tab.entries[index]
                         if (target != tab) {
                             tab = target
                             page = if (target == Tab.SETTINGS) Page.SETTINGS else Page.HOME
                         }
-                    },
-                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                        .padding(horizontal = 18.dp).padding(bottom = 8.dp),
-                )
+                    }
+                    if (homeTheme == HomeTheme.POSTER) {
+                        PosterTabBar(
+                            selectedIndex = tab.ordinal,
+                            onSelect = selectTabIndex,
+                            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                                .padding(horizontal = 18.dp).padding(bottom = 8.dp),
+                        )
+                    } else {
+                        DashboardTabBar(
+                            selectedIndex = tab.ordinal,
+                            items = listOf(
+                                DashboardTab("显示设置", Icons.Outlined.Home),
+                                DashboardTab("WiFi 设置", ImageVector.vectorResource(R.drawable.ic_dashboard_wifi)),
+                                DashboardTab("设置", Icons.Outlined.Settings),
+                            ),
+                            onSelect = selectTabIndex,
+                            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                                .padding(horizontal = 18.dp).padding(bottom = 8.dp),
+                        )
+                    }
                 }
               }
             }

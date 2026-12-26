@@ -9,9 +9,27 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.PixelCopy
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.Job
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -142,12 +160,13 @@ private object PosterColors {
 
 // MARK: - 海报首页（待机）
 
+/**
+ * 全幅拉通海报首页：灰阶渐变 + 红蓝光晕铺满整屏，顶部悬浮玻璃按钮与车型名，
+ * 左上 Wi‑Fi / 仪表玻璃状态芯片，右侧竖栏，底部极光描边启动按钮；3 Tab 由宿主悬浮覆盖。
+ */
 @Composable
 internal fun PosterHome(
     title: String,
-    captionPrimary: String,
-    captionSecondary: String,
-    brandTag: String,
     wifiOn: Boolean,
     wifiConnecting: Boolean,
     instrumentOn: Boolean,
@@ -156,260 +175,429 @@ internal fun PosterHome(
     hero: ImageBitmap?,
     launchBusy: Boolean,
     launchTitle: String,
-    progress: Float,
     onMenu: () -> Unit,
     onChangeVehicle: () -> Unit,
     onDiagnostics: () -> Unit,
     onShare: () -> Unit,
     onLaunch: () -> Unit,
-    onDisplaySettings: () -> Unit,
+    onWifiClick: () -> Unit,
 ) {
     val context = LocalContext.current
     val animator = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }
-    val motion = hero != null && !displayed && animator > 0f
+    val reduceMotion = animator <= 0f
+    val motion = hero != null && !displayed && !reduceMotion
     val transition = rememberInfiniteTransition(label = "posterMotion")
     val sweep by transition.animateFloat(
-        initialValue = -22f, targetValue = 22f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Reverse), label = "sweep",
+        initialValue = -26f, targetValue = 26f,
+        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Reverse), label = "sweep",
     )
     val flow by transition.animateFloat(
         initialValue = 0f, targetValue = 64f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "flow",
+        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "flow",
     )
     val floatY by transition.animateFloat(
-        initialValue = 0f, targetValue = -3f,
-        animationSpec = infiniteRepeatable(tween(1700, easing = LinearEasing), RepeatMode.Reverse), label = "float",
+        initialValue = 0f, targetValue = -5f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Reverse), label = "float",
+    )
+    val borderAngle by transition.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(5000, easing = LinearEasing), RepeatMode.Restart), label = "border",
+    )
+    val sheen by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart), label = "sheen",
     )
 
-    val appear = remember { Animatable(if (animator > 0f) 0.94f else 1f) }
-    LaunchedEffect(Unit) {
-        if (animator > 0f) appear.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
-    }
-    Column(
-        Modifier.fillMaxSize().background(PosterColors.statusBar).statusBarsPadding()
-            .graphicsLayer {
-                scaleX = appear.value
-                scaleY = appear.value
-                alpha = ((appear.value - 0.94f) / 0.06f).coerceIn(0f, 1f)
-            },
-    ) {
-        // 顶栏 52
-        Column(Modifier.fillMaxWidth().height(52.dp).background(PosterColors.topBar)) {
-            Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onMenu), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Menu, contentDescription = "打开设置", tint = PosterColors.ink, modifier = Modifier.size(22.dp))
-                }
-                Text(
-                    title, color = PosterColors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Notifications, contentDescription = null, tint = PosterColors.ink, modifier = Modifier.size(21.dp))
-                }
-            }
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0x14232A3A)))
+    // 仪表状态面板：点击仪表图标从右侧滑入，2.4s 后自动收起
+    var showInstrumentPanel by remember { mutableStateOf(false) }
+    var panelTick by remember { mutableStateOf(0) }
+    LaunchedEffect(panelTick) {
+        if (showInstrumentPanel) {
+            delay(2400)
+            showInstrumentPanel = false
         }
+    }
+    val instrumentTone = when {
+        instrumentOn -> Color(0xFF1AAD66)
+        instrumentConnecting -> Color(0xFFE5A024)
+        else -> Color(0xFF9AA1AC)
+    }
+    val instrumentTitle = when {
+        instrumentOn -> "仪表已连接"
+        instrumentConnecting -> "仪表连接中"
+        else -> "仪表未连接"
+    }
+    val instrumentSub = when {
+        instrumentOn -> "握手成功 · 可以开始投屏"
+        instrumentConnecting -> "正在与仪表握手…"
+        else -> "请检查仪表热点与 Wi-Fi"
+    }
 
-        // 海报区
-        Box(
-            Modifier.fillMaxWidth().weight(1f).drawBehind {
-                drawRect(Brush.verticalGradient(listOf(PosterColors.heroTop, PosterColors.heroBottom)))
+    Box(
+        Modifier.fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFFF8F9FB), Color(0xFFEFF1F5), Color(0xFFE3E7EE), Color(0xFFD8DDE6))
+                )
+            )
+            .drawBehind {
+                // 红/蓝光晕
                 drawRect(
                     Brush.radialGradient(
                         listOf(Color(0x42DE3E52), Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.80f), radius = size.width * 0.62f,
+                        center = Offset(size.width * 0.12f, size.height * 0.80f), radius = size.width * 0.72f,
                     )
                 )
                 drawRect(
                     Brush.radialGradient(
                         listOf(Color(0x382A74EC), Color.Transparent),
-                        center = Offset(size.width * 0.80f, size.height * 0.76f), radius = size.width * 0.52f,
+                        center = Offset(size.width * 0.94f, size.height * 0.72f), radius = size.width * 0.62f,
                     )
                 )
-                // 地面速度线：仅真实车型图且有动效时流动
-                val groundY = size.height * 0.671f
-                val shift = if (motion) flow.dp.toPx() else 0f
-                var x = -64.dp.toPx() + shift
+                // 斜向光带
+                val beamCenterY = size.height * 0.44f
+                rotate(-8f, pivot = Offset(size.width * 0.5f, beamCenterY)) {
+                    val shift = if (motion) sweep.dp.toPx() else 0f
+                    val bandWidth = size.width * 1.5f
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, Color(0x38E84848), Color(0xD9FFFFFF), Color(0x382D7DEB), Color.Transparent),
+                            startX = -size.width * 0.25f + shift, endX = -size.width * 0.25f + shift + bandWidth,
+                        ),
+                        topLeft = Offset(-size.width * 0.25f + shift, beamCenterY - 40.dp.toPx()),
+                        size = Size(bandWidth, 80.dp.toPx()),
+                    )
+                }
+                // 地面速度线
+                val groundY = size.height * 0.705f
+                val lineShift = if (motion) flow.dp.toPx() else 0f
+                var x = -64.dp.toPx() + lineShift
                 while (x < size.width + 64.dp.toPx()) {
-                    drawLine(Color(0x262A3448), Offset(x, groundY), Offset(x, groundY + size.height * 0.06f), strokeWidth = 2.dp.toPx())
+                    drawLine(Color(0x262A3448), Offset(x, groundY), Offset(x, groundY + size.height * 0.085f), strokeWidth = 2.dp.toPx())
                     x += 64.dp.toPx()
                 }
             },
+    ) {
+        // 车辆图（真实车型图有浮动；默认 SYM logo 静态居中）
+        if (hero != null) {
+            Image(
+                bitmap = hero, contentDescription = "当前车型", contentScale = ContentScale.Fit,
+                modifier = Modifier.align(Alignment.Center)
+                    .padding(top = 26.dp, bottom = 116.dp).fillMaxWidth().height(310.dp)
+                    .graphicsLayer { translationY = if (motion) floatY.dp.toPx() else 0f },
+            )
+        } else {
+            Image(
+                painter = painterResource(R.drawable.brand_sym), contentDescription = "SYM",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.align(Alignment.Center).padding(bottom = 36.dp).width(138.dp).height(52.dp),
+            )
+        }
+
+        // 顶部：菜单 / 仅车型名 / 投屏状态
+        Row(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 左上角标：Wi-Fi / 仪表
-            Column(Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PosterTile(kind = 0, on = wifiOn, connecting = wifiConnecting)
-                PosterTile(kind = 1, on = instrumentOn, connecting = instrumentConnecting)
+            PosterGlassCircle(onClick = onMenu) {
+                Icon(Icons.Outlined.Menu, contentDescription = "打开设置", tint = PosterColors.ink, modifier = Modifier.size(21.dp))
             }
-            // 右上投屏状态块
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 14.dp)
-                    .size(46.dp).clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = if (displayed) 0.68f else 0.30f))
-                    .border(1.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
+            Text(
+                title, color = PosterColors.ink, fontSize = 17.5.sp, fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+            )
+            PosterGlassCircle(onClick = { if (displayed) onMenu() }) {
                 Icon(
-                    Icons.Outlined.Share, contentDescription = if (displayed) "正在投屏" else "投屏未启动",
-                    tint = if (displayed) PosterColors.onDot else PosterColors.offDot, modifier = Modifier.size(18.dp),
+                    painter = painterResource(R.drawable.ic_poster_cast),
+                    contentDescription = if (displayed) "正在投屏" else "投屏未启动",
+                    tint = PosterColors.ink, modifier = Modifier.size(21.dp),
                 )
                 Box(
-                    Modifier.align(Alignment.TopEnd).padding(4.dp).size(8.dp).clip(CircleShape)
-                        .background(if (displayed) PosterColors.onDot else PosterColors.offDot)
-                        .border(1.5.dp, Color.White, CircleShape),
+                    Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 7.dp).size(10.dp).clip(CircleShape)
+                        .background(if (displayed) Color(0xFF1AAD66) else Color(0xFFA2A9B4))
+                        .border(2.dp, Color.White, CircleShape),
                 )
             }
+        }
 
-            // 光带
-            Box(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 132.dp).fillMaxWidth().height(4.dp)
-                    .graphicsLayer {
-                        rotationZ = -2f
-                        translationX = if (motion) sweep.dp.toPx() else 0f
-                    }
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(Color.Transparent, Color(0xB3E63C50), Color(0xF2FFFFFF), Color(0xB32D7DEB), Color.Transparent)
+        // 左上状态芯片：Wi‑Fi（点击跳 WiFi 设置）/ 仪表（点击从右侧滑出连接状态）
+        Column(
+            Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 64.dp, start = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            PosterStatusChip(iconRes = R.drawable.ic_poster_wifi, label = "Wi-Fi", on = wifiOn, connecting = wifiConnecting, onClick = onWifiClick)
+            PosterStatusChip(
+                iconRes = R.drawable.ic_poster_gauge, label = "仪表", on = instrumentOn, connecting = instrumentConnecting,
+                onClick = {
+                    showInstrumentPanel = true
+                    panelTick++
+                },
+            )
+        }
+
+        // 仪表状态：从右侧滑入的胶囊面板
+        AnimatedVisibility(
+            visible = showInstrumentPanel,
+            enter = slideInHorizontally(animationSpec = tween(280, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(180)),
+            exit = slideOutHorizontally(animationSpec = tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(160)),
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 110.dp, end = 14.dp),
+        ) {
+            Row(
+                Modifier.shadow(14.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x33203050), spotColor = Color(0x33203050))
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Brush.horizontalGradient(listOf(Color(0xF5FFFFFF), Color(0xE6FFFFFF))))
+                    .border(1.dp, Color.White, RoundedCornerShape(22.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).background(instrumentTone.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_poster_gauge), contentDescription = null,
+                        tint = instrumentTone, modifier = Modifier.size(19.dp),
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(instrumentTitle, color = PosterColors.ink, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    Text(instrumentSub, color = Color(0xFF6B7280), fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                }
+                Box(Modifier.size(8.dp).clip(CircleShape).background(instrumentTone))
+            }
+        }
+
+        // 右侧竖栏：换车型 / 诊断 / 分享
+        Column(
+            Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 216.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            PosterRailButton(label = "换车型", iconRes = R.drawable.ic_poster_swap, onClick = onChangeVehicle)
+            PosterRailButton(label = "诊断", iconRes = R.drawable.ic_poster_pulse, onClick = onDiagnostics)
+            PosterRailButton(label = "分享", iconRes = R.drawable.ic_poster_share, onClick = onShare)
+        }
+
+        // 启动 CarLife：深墨胶囊 + 流动极光描边 + 高光扫过
+        Box(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                .padding(start = 18.dp, end = 18.dp, bottom = 102.dp)
+                .fillMaxWidth().height(64.dp)
+                .shadow(16.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x552652E0), spotColor = Color(0x442652E0))
+                .clip(RoundedCornerShape(22.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF20232B), Color(0xFF13151B))))
+                .drawBehind {
+                    val stroke = 1.5.dp.toPx()
+                    val angle = if (reduceMotion) 0f else borderAngle
+                    rotate(angle) {
+                        drawRoundRect(
+                            brush = Brush.sweepGradient(
+                                listOf(Color(0xFFE84848), Color(0xFFFF9B4A), Color(0xFF4B7BF5), Color(0xFF37D3FF), Color(0xFF8A6BFF), Color(0xFFE84848))
+                            ),
+                            topLeft = Offset(stroke / 2, stroke / 2),
+                            size = Size(size.width - stroke, size.height - stroke),
+                            cornerRadius = CornerRadius(22.dp.toPx() - stroke / 2),
+                            style = Stroke(stroke),
                         )
-                    ),
-            )
-
-            // 车图：真实车型图有浮动；默认 SYM logo 静态居中
-            if (hero != null) {
-                Image(
-                    bitmap = hero, contentDescription = "当前车型",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp, start = 20.dp, end = 20.dp)
-                        .fillMaxWidth().height(210.dp)
-                        .graphicsLayer { translationY = if (motion) floatY.dp.toPx() else 0f },
-                )
-            } else {
-                Image(
-                    painter = painterResource(R.drawable.brand_sym), contentDescription = "SYM",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.align(Alignment.Center).width(138.dp).height(52.dp),
-                )
-            }
-
-            // 右侧竖栏：换车型 / 诊断 / 分享
-            Column(
-                Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 100.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                PosterRailButton(label = "换车型", onClick = onChangeVehicle)
-                PosterRailButton(label = "诊断", onClick = onDiagnostics)
-                PosterRailButton(label = "分享", onClick = onShare)
-            }
-
-            // 启动 CarPlay / 停止 CarPlay
-            Box(
-                Modifier.align(Alignment.BottomCenter).padding(start = 18.dp, end = 18.dp, bottom = 14.dp)
-                    .fillMaxWidth().height(68.dp).clip(RoundedCornerShape(18.dp))
-                    .background(PosterColors.actionBackground)
-                    .clickable(enabled = !launchBusy, onClick = onLaunch),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    if (launchBusy) {
-                        CircularProgressIndicator(color = PosterColors.actionIcon, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                        Text("正在校验…", color = PosterColors.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    } else {
-                        Icon(Icons.Outlined.Share, contentDescription = null, tint = PosterColors.actionIcon, modifier = Modifier.size(22.dp))
-                        Text(launchTitle, color = PosterColors.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    if (!reduceMotion) {
+                        val band = 90.dp.toPx()
+                        val sx = -band + (size.width + band * 2) * sheen
+                        rotate(-22f, pivot = Offset(sx + band / 2, size.height / 2)) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    listOf(Color.Transparent, Color.White.copy(alpha = 0.20f), Color.Transparent),
+                                    startX = sx, endX = sx + band,
+                                ),
+                                topLeft = Offset(sx, -size.height), size = Size(band, size.height * 3),
+                            )
+                        }
                     }
                 }
-            }
-        }
-
-        // 深色信息条 109
-        Column(Modifier.fillMaxWidth().height(109.dp).background(PosterColors.captionBackground).padding(start = 18.dp, end = 18.dp, top = 11.dp, bottom = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("当前车辆", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                if (brandTag.isNotBlank()) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.clip(RoundedCornerShape(4.dp)).background(PosterColors.captionTag).padding(horizontal = 6.dp, vertical = 1.dp)) {
-                        Text(brandTag, color = Color(0xFFE6E6E6), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "显示与启动设置 ›", color = PosterColors.captionLink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable(onClick = onDisplaySettings),
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "$captionPrimary\n$captionSecondary", color = PosterColors.captionSecondary, fontSize = 11.5.sp,
-                lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-            )
-            Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(1.5.dp)).background(Color.White.copy(alpha = 0.2f))) {
-                Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(Color(0xFFF2F2F2)))
-            }
-        }
-
-        // 底部 3 Tab 悬浮区（深色预留）
-        Box(Modifier.fillMaxWidth().background(PosterColors.tabSpace).navigationBarsPadding().height(86.dp))
-    }
-}
-
-@Composable
-private fun PosterTile(kind: Int, on: Boolean, connecting: Boolean) {
-    val transition = rememberInfiniteTransition(label = "tilePulse")
-    val dotAlpha by transition.animateFloat(
-        initialValue = 1f, targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "dotPulse",
-    )
-    val dotColor = if (on) PosterColors.onDot else PosterColors.offDot
-    val label = if (kind == 0) "Wi-Fi" else "仪表"
-    Box(
-        Modifier.size(46.dp).shadow(4.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.68f)).border(1.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(12.dp)),
-    ) {
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            if (kind == 0) {
-                Icon(
-                    painterResource(R.drawable.ic_dashboard_wifi), contentDescription = null,
-                    tint = Color(0xFF23252A), modifier = Modifier.size(16.dp),
-                )
-                Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    repeat(3) { Box(Modifier.size(2.5.dp).clip(CircleShape).background(Color(0xFFA2A7B0))) }
-                }
-            } else {
-                Icon(Icons.Outlined.Refresh, contentDescription = null, tint = Color(0xFF23252A), modifier = Modifier.size(16.dp))
-                Text("仪表", color = Color(0xFF23252A), fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold)
-            }
-        }
-        Box(
-            Modifier.align(Alignment.TopEnd).padding(4.dp).size(8.dp).clip(CircleShape).background(dotColor)
-                .border(1.5.dp, Color.White, CircleShape)
-                .graphicsLayer { alpha = if (on && connecting) dotAlpha else 1f },
-        )
-        Text("$label，${if (on) (if (connecting) "连接中" else "已连接") else "未连接"}", fontSize = 1.sp, color = Color.Transparent)
-    }
-}
-
-@Composable
-private fun PosterRailButton(label: String, onClick: () -> Unit) {
-    Column(
-        Modifier.width(56.dp).clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Box(
-            Modifier.size(38.dp).clip(CircleShape).background(Color(0x7030343C))
-                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+                .clickable(enabled = !launchBusy, onClick = onLaunch),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                when (label) {
-                    "换车型" -> Icons.Outlined.Home
-                    "诊断" -> Icons.Outlined.Refresh
-                    else -> Icons.Outlined.Share
-                },
-                contentDescription = label, tint = Color.White, modifier = Modifier.size(17.dp),
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(42.dp)
+                        .shadow(8.dp, RoundedCornerShape(14.dp), ambientColor = Color(0xAA2652E0), spotColor = Color(0xAA2652E0))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF4B7BF5), Color(0xFF2652E0)))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (launchBusy) {
+                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    } else {
+                        Icon(painter = painterResource(R.drawable.ic_poster_bolt), contentDescription = null, tint = Color.White, modifier = Modifier.size(23.dp))
+                    }
+                }
+                Spacer(Modifier.width(11.dp))
+                Text(
+                    if (launchBusy) "正在校验…" else launchTitle,
+                    color = Color.White, fontSize = 16.5.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp, maxLines = 1,
+                )
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    "一键投屏", color = Color.White.copy(alpha = 0.55f), fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+            Box(
+                Modifier.align(Alignment.CenterEnd).padding(end = 14.dp).size(30.dp)
+                    .clip(CircleShape).background(Color.White.copy(alpha = 0.09f))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterGlassCircle(onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    Box(
+        Modifier.size(44.dp)
+            .shadow(6.dp, CircleShape, ambientColor = Color(0x2220304A), spotColor = Color(0x2220304A))
+            .clip(CircleShape)
+            .background(Brush.linearGradient(listOf(Color(0xA6FFFFFF), Color(0x94FFFFFF))))
+            .border(1.dp, Color(0xF2FFFFFF), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
+@Composable
+private fun PosterStatusChip(
+    iconRes: Int, label: String, on: Boolean, connecting: Boolean, onClick: () -> Unit,
+) {
+    val pulse by rememberInfiniteTransition(label = "chipPulse").animateFloat(
+        initialValue = 1f, targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dotPulse",
+    )
+    val dotColor = when {
+        on -> PosterColors.onDot
+        connecting -> Color(0xFFE5A024)
+        else -> PosterColors.offDot
+    }
+    val iconTint = when {
+        on -> Color(0xFF15824E)
+        connecting -> Color(0xFFB7791F)
+        else -> PosterColors.ink
+    }
+    val pulseGlow = if (on) 0x9933C47C else if (connecting) 0x88E5A024 else 0x00000000
+    Box(modifier = Modifier.size(46.dp).clickable(onClick = onClick)) {
+        Box(
+            Modifier.fillMaxSize()
+                .shadow(
+                    10.dp, RoundedCornerShape(16.dp),
+                    ambientColor = if (on) Color(pulseGlow) else Color(0x22203050),
+                    spotColor = if (on) Color(pulseGlow) else Color(0x22203050),
+                )
+                .clip(RoundedCornerShape(16.dp))
+                .background(Brush.linearGradient(listOf(Color(0xE0FFFFFF), Color(0x94FFFFFF))))
+                .border(1.dp, Color(0xF2FFFFFF), RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painter = painterResource(iconRes), contentDescription = label, tint = iconTint, modifier = Modifier.size(24.dp))
+        }
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(top = 1.dp, end = 1.dp).size(15.dp)
+                .clip(CircleShape).background(Color.White)
+                .border(1.dp, Color(0xFFF4F6FA), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(9.dp).clip(CircleShape).background(dotColor)
+                    .graphicsLayer { alpha = if (connecting && !on) pulse else 1f }
             )
         }
-        Text(label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun PosterRailButton(label: String, iconRes: Int, onClick: () -> Unit) {
+    Column(
+        Modifier.width(56.dp).clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            Modifier.size(44.dp)
+                .shadow(8.dp, CircleShape, ambientColor = Color(0x22203050), spotColor = Color(0x22203050))
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Color(0xDBFFFFFF), Color(0x8CFFFFFF))))
+                .border(1.dp, Color(0xF2FFFFFF), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painter = painterResource(iconRes), contentDescription = label, tint = Color(0xFF252932), modifier = Modifier.size(21.dp))
+        }
+        Text(
+            label, color = Color(0xFF3E4656), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xA6FFFFFF))
+                .padding(horizontal = 5.dp, vertical = 1.dp),
+        )
+    }
+}
+
+// MARK: - 悬浮 3 Tab（poster 主题）
+
+@Composable
+internal fun PosterTabBar(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val items = listOf(
+        Triple("显示设置", R.drawable.ic_poster_monitor, 0),
+        Triple("WiFi 设置", R.drawable.ic_poster_wifi, 1),
+        Triple("设置", R.drawable.ic_poster_gear, 2),
+    )
+    Row(
+        modifier
+            .fillMaxWidth().height(70.dp)
+            .shadow(18.dp, RoundedCornerShape(35.dp), ambientColor = Color(0x3322345A), spotColor = Color(0x3322345A))
+            .clip(RoundedCornerShape(35.dp))
+            .background(Color(0xB8FFFFFF))
+            .border(1.dp, Color(0xF2FFFFFF), RoundedCornerShape(35.dp))
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        items.forEachIndexed { index, (label, iconRes, _) ->
+            val selected = index == selectedIndex
+            val pill = RoundedCornerShape(30.dp)
+            Box(
+                Modifier.weight(1f).fillMaxHeight()
+                    .then(
+                        if (selected) Modifier.shadow(8.dp, pill, ambientColor = Color(0x662652E0), spotColor = Color(0x662652E0))
+                        else Modifier
+                    )
+                    .clip(pill)
+                    .background(
+                        if (selected) Brush.linearGradient(listOf(Color(0xFF4B7BF5), Color(0xFF2652E0)))
+                        else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
+                    )
+                    .clickable { onSelect(index) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Icon(
+                        painter = painterResource(iconRes), contentDescription = label,
+                        tint = if (selected) Color.White else Color(0xFF6C7484), modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        label, color = if (selected) Color.White else Color(0xFF6C7484), fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -460,15 +648,6 @@ internal fun PosterToastCapsule(message: String, modifier: Modifier = Modifier) 
     }
 }
 
-@Composable
-internal fun PosterToastHost(message: String, modifier: Modifier = Modifier) {
-    LaunchedEffect(message) {
-        delay(2600)
-        // 宿主通过 key 替换消息；到期由宿主置空。
-    }
-    PosterToastCapsule(message, modifier)
-}
-
 // MARK: - 主题预览与切换确认
 
 internal data class PosterPreviewData(
@@ -503,7 +682,7 @@ private fun MiniThemePreview(theme: HomeTheme, data: PosterPreviewData) {
                     Box(Modifier.align(Alignment.TopStart).padding(5.dp).size(11.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.7f)))
                     Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(11.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x99707478)))
                     Row(Modifier.align(Alignment.BottomCenter).padding(6.dp).fillMaxWidth().height(14.dp).clip(RoundedCornerShape(5.dp)).background(PosterColors.actionBackground), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Text("启动 CarPlay", color = PosterColors.ink, fontSize = 6.sp, fontWeight = FontWeight.Bold)
+                        Text("启动 CarLife", color = PosterColors.ink, fontSize = 6.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Column(Modifier.fillMaxWidth().height(44.dp).background(PosterColors.captionBackground).padding(horizontal = 6.dp, vertical = 4.dp)) {
@@ -709,9 +888,7 @@ internal fun PosterShareDialog(bitmap: Bitmap, onDismiss: () -> Unit) {
 // MARK: - 连接诊断与启动前校验
 
 internal data class PosterDiagRow(val title: String, val level: Int, val summary: String, val detail: String = "")
-// level: 0 待检测, 1 检测中, 2 通过, 3 警告/跳过, 4 失败
-
-internal data class PosterDiagReport(val ap: PosterDiagRow, val wifi: PosterDiagRow, val instrument: PosterDiagRow, val localIp: String?)
+// level: 0 等待, 1 检测中, 2 通过, 3 跳过/警告, 4 失败
 
 internal fun posterLocalIPv4(context: Context): String? {
     return try {
@@ -750,7 +927,6 @@ private fun readYunmoFrame(input: InputStream, deadlineMs: Long): Pair<Int, Byte
         if (b < 0) return null
         header[filled++] = b.toByte()
         if (filled >= 5 && !(header[0] == 0xFE.toByte() && header[1] == 0xFE.toByte() && header[2] == 0xFE.toByte() && header[3] == 0xFE.toByte())) {
-            // 滑动窗口重新同步
             for (i in 0..3) header[i] = header[i + 1]
             header[4] = b.toByte()
             filled = 5
@@ -761,7 +937,7 @@ private fun readYunmoFrame(input: InputStream, deadlineMs: Long): Pair<Int, Byte
     if (len > 10240) return null
     val body = ByteArray(len)
     data.readFully(body)
-    input.read() // checksum
+    input.read()
     return cmd to body
 }
 
@@ -786,8 +962,8 @@ private fun probeYunmo(host: String, timeoutMs: Int): Pair<Boolean, String> {
             if (cmd == 0x34) return false to "仪表拒绝显示请求"
         }
         false to "TCP $host:8200 已连接，但未收到仪表尺寸帧，请确认仪表处于互联页面。"
-    } catch (e: Exception) {
-        false to ((e.message ?: "连接失败") + "（$host:8200）")
+    } catch (_: Exception) {
+        false to "TCP $host:8200 不可达，请确认已加入仪表热点"
     } finally {
         runCatching { socket.getOutputStream().write(yunmoFrame(0xA0, byteArrayOf(2))) }
         runCatching { socket.close() }
@@ -799,8 +975,8 @@ private fun probeTcp(host: String, port: Int, timeoutMs: Int): Pair<Boolean, Str
     return try {
         socket.connect(InetSocketAddress(host, port), timeoutMs)
         true to "TCP $host:$port 可达"
-    } catch (e: Exception) {
-        false to ((e.message ?: "连接失败") + "（$host:$port）")
+    } catch (_: Exception) {
+        false to "TCP $host:$port 不可达（连接被拒绝或超时）"
     } finally {
         runCatching { socket.close() }
     }
@@ -819,43 +995,9 @@ private fun posterInstrumentProbe(state: ProjectionState, host: String, timeoutM
     }
 }
 
-internal fun runPosterDiagnostics(context: Context, state: ProjectionState): PosterDiagReport {
-    val local = posterLocalIPv4(context)
-    val hotspot = state.hotspot
-    val gateway = hotspot?.gateway
-        ?: local?.split(".")?.take(3)?.joinToString(".")?.let { "$it.1" }
-    val apRow: PosterDiagRow
-    val wifiRow: PosterDiagRow
-    if (local == null) {
-        wifiRow = PosterDiagRow("本机 Wi-Fi", 4, "未连接 Wi-Fi", "请先在系统设置中加入车机热点；未连接 Wi-Fi 时无法启动投屏。")
-        apRow = PosterDiagRow("车机 AP", 4, "未检测到车机 AP", "当前未连接 Wi-Fi，请加入车机热点。")
-    } else {
-        wifiRow = PosterDiagRow("本机 Wi-Fi", 2, "已连接 · $local", if (hotspot != null) "热点 ${hotspot.ssid ?: "名称不可见"}" else "未识别到车机热点")
-        apRow = if (hotspot != null || state.connected) {
-            PosterDiagRow("车机 AP", 2, "已匹配车机热点", "热点 ${hotspot?.ssid ?: "已连接"}" + (gateway?.let { " · 网关 $it" } ?: ""))
-        } else {
-            PosterDiagRow("车机 AP", 4, "当前 Wi-Fi 不是车机 AP", "未检测到车机热点（SSID/网关不匹配），请连接车机热点。")
-        }
-    }
-    val instrumentRow = if (local == null || gateway == null) {
-        PosterDiagRow("仪表握手", 4, "仪表未连接", "未连接车机热点，无法访问仪表。")
-    } else {
-        posterInstrumentProbe(state, gateway, 8000)
-    }
-    return PosterDiagReport(apRow, wifiRow, instrumentRow, local)
-}
-
-/** 启动前校验：① Wi-Fi 已连接 → ② 车机 AP → ③ 仪表真实握手；返回 nil 表示通过。 */
-internal fun posterLaunchFailure(context: Context, state: ProjectionState): String? {
-    val local = posterLocalIPv4(context)
-    if (local == null) return "未连接 Wi-Fi · 请加入车机热点"
-    val hotspot = state.hotspot
-    if (hotspot == null && !state.connected) return "当前 Wi-Fi 不是车机 AP · 请连接热点"
-    val gateway = hotspot?.gateway ?: local.split(".").take(3).joinToString(".") + ".1"
-    val row = posterInstrumentProbe(state, gateway, 8000)
-    if (row.level == 4) return "仪表未连接 · 请检查热点"
-    return null
-}
+/** 启动前校验：仅要求已连接 Wi‑Fi（连接车机热点）即可开始投屏。 */
+internal fun posterLaunchFailure(context: Context): String? =
+    if (posterLocalIPv4(context) == null) "未连接 Wi‑Fi · 请加入车机热点" else null
 
 private fun diagColor(level: Int): Color = when (level) {
     2 -> PosterColors.onDot
@@ -874,30 +1016,80 @@ private fun diagTextColor(level: Int): Color = when (level) {
 }
 
 @Composable
-private fun PosterDiagRowView(row: PosterDiagRow) {
+private fun PosterDiagStepCard(index: Int, title: String, row: PosterDiagRow?, active: Boolean) {
+    val level = row?.level ?: 0
+    val shape = RoundedCornerShape(18.dp)
+    val borderColor = when {
+        active -> Color(0x733866F2)
+        level == 4 -> Color(0x66E84848)
+        else -> Color(0xF2FFFFFF)
+    }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Color.White)
-            .border(1.dp, Color(0xFFE2E6EE), RoundedCornerShape(15.dp)).padding(horizontal = 14.dp, vertical = 13.dp),
+        Modifier.fillMaxWidth()
+            .shadow(
+                if (active) 12.dp else 6.dp, shape,
+                ambientColor = if (active) Color(0x333866F2) else Color(0x14203050),
+                spotColor = if (active) Color(0x2E3866F2) else Color(0x14203050),
+            )
+            .clip(shape)
+            .background(if (active) Color(0xEBFFFFFF) else Color(0xD1FFFFFF))
+            .border(if (active) 1.5.dp else 1.dp, borderColor, shape)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(12.dp).clip(CircleShape).background(diagColor(row.level)))
-            Text(row.title, color = PosterColors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text(row.summary, color = diagTextColor(row.level), fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Box(
+                Modifier.size(26.dp).clip(CircleShape)
+                    .background(
+                        when {
+                            active -> Brush.linearGradient(listOf(Color(0xFF4B7BF5), Color(0xFF2652E0)))
+                            level == 2 -> Brush.linearGradient(listOf(Color(0xFF33C47C), Color(0xFF158A52)))
+                            level == 4 -> Brush.linearGradient(listOf(Color(0xFFF06A6A), Color(0xFFD53B3B)))
+                            else -> Brush.linearGradient(listOf(Color(0xFFEEF1F6), Color(0xFFEEF1F6)))
+                        }
+                    )
+                    .then(if (level == 0) Modifier.border(1.dp, Color(0xFFE2E7F0), CircleShape) else Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    level == 2 -> Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                    level == 4 -> Icon(Icons.Outlined.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    else -> Text(
+                        "$index", color = if (active) Color.White else Color(0xFF8B93A3),
+                        fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+            }
+            Text(title, color = PosterColors.ink, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            Text(
+                row?.summary ?: "等待检测", color = diagTextColor(level), fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold, maxLines = 1,
+            )
         }
-        if (row.level == 1) {
-            Spacer(Modifier.height(8.dp))
-            CircularProgressIndicator(color = Color(0xFF3866F2), strokeWidth = 2.dp, modifier = Modifier.padding(start = 22.dp).size(16.dp))
+        if (active) {
+            Spacer(Modifier.height(9.dp))
+            val bar by rememberInfiniteTransition(label = "stepBar").animateFloat(
+                initialValue = 0.16f, targetValue = 0.92f,
+                animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bar",
+            )
+            Box(
+                Modifier.padding(start = 36.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFE9EDF5)),
+            ) {
+                Box(
+                    Modifier.fillMaxHeight().fillMaxWidth(bar).clip(RoundedCornerShape(2.dp))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF4B7BF5), Color(0xFF38D3FF)))),
+                )
+            }
         }
-        if (row.detail.isNotBlank()) {
+        if (!row?.detail.isNullOrBlank()) {
             Spacer(Modifier.height(7.dp))
             Text(
-                row.detail, fontSize = 11.sp, lineHeight = 16.sp,
-                color = when (row.level) {
-                    4 -> Color(0xFFB92B2B)
-                    3 -> Color(0xFF9C6913)
+                row.detail,
+                color = when {
+                    level == 4 -> Color(0xFFB92B2B)
+                    active -> Color(0xFF4C6DD8)
                     else -> Color(0xFF6B7280)
                 },
-                modifier = Modifier.padding(start = 22.dp),
+                fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(start = 36.dp),
             )
         }
     }
@@ -908,97 +1100,268 @@ internal fun PosterDiagnosticsOverlay(state: ProjectionState, onClose: () -> Uni
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var report by remember { mutableStateOf<PosterDiagReport?>(null) }
+    val density = LocalDensity.current
+    var job by remember { mutableStateOf<Job?>(null) }
+    var wifiRow by remember { mutableStateOf<PosterDiagRow?>(null) }
+    var instrumentRow by remember { mutableStateOf<PosterDiagRow?>(null) }
+    var activeStep by remember { mutableStateOf(-1) }
     var running by remember { mutableStateOf(false) }
-    var hint by remember { mutableStateOf("依次检测车机热点（AP）、本机 Wi-Fi 与仪表握手；投屏运行中跳过仪表握手。") }
+    var finished by remember { mutableStateOf(false) }
+    var hint by remember { mutableStateOf("依次检测本机 Wi‑Fi 与仪表握手，每完成一项立即显示结果。") }
 
-    val start: () -> Unit = {
-        if (!running) {
-            running = true
-            report = null
-            hint = "正在检测…"
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { runPosterDiagnostics(context, state) }
-                report = result
-                running = false
-                val ok = result.ap.level == 2 && result.wifi.level == 2 && (result.instrument.level == 2 || result.instrument.level == 3)
-                hint = if (ok) "检测完成：可以点击首页「启动投屏」。" else "检测完成：请按上方提示处理后再启动投屏。"
-            }
-        }
-    }
-    LaunchedEffect(Unit) { start() }
     val spin by rememberInfiniteTransition(label = "diagSpin").animateFloat(
         initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "spin",
+        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "spin",
+    )
+    val ripple by rememberInfiniteTransition(label = "diagRipple").animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart), label = "ripple",
+    )
+    val sweep by rememberInfiniteTransition(label = "diagSweep").animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart), label = "sweep",
     )
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(PosterColors.pageTop, PosterColors.pageBottom)))) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Column(Modifier.fillMaxWidth().background(PosterColors.topBar)) {
-                Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-                        Text("‹", color = PosterColors.ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Text("连接诊断", color = PosterColors.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                    Text("重新检测", color = PosterColors.linkBlue, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 12.dp).clickable { start() })
-                }
-                Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0x14232A3A)))
+    fun start() {
+        job?.cancel()
+        job = scope.launch {
+            running = true
+            finished = false
+            activeStep = 0
+            wifiRow = PosterDiagRow("本机 Wi-Fi", 1, "检测中…", "正在检查本机 Wi‑Fi 连接…")
+            instrumentRow = PosterDiagRow("仪表握手", 0, "等待检测")
+            hint = "正在检测本机 Wi‑Fi 连接…"
+
+            val wifiStarted = SystemClock.elapsedRealtime()
+            val local = withContext(Dispatchers.IO) { posterLocalIPv4(context) }
+            val wifiWait = 700 - (SystemClock.elapsedRealtime() - wifiStarted)
+            if (wifiWait > 0) delay(wifiWait)
+            val wifi = if (local == null) {
+                PosterDiagRow("本机 Wi-Fi", 4, "未连接 Wi-Fi", "请先在系统设置中加入车机热点；未连接 Wi‑Fi 时无法启动投屏。")
+            } else {
+                val hotspot = state.hotspot
+                PosterDiagRow(
+                    "本机 Wi-Fi", 2, "已连接 · $local",
+                    if (hotspot != null) "热点 ${hotspot.ssid ?: "名称不可见"} · 网关 ${hotspot.gateway ?: "—"}" else "Wi‑Fi 已连接",
+                )
             }
-            Column(
-                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            wifiRow = wifi
+
+            activeStep = 1
+            delay(240)
+            val gateway = state.hotspot?.gateway
+                ?: local?.split(".")?.take(3)?.joinToString(".")?.let { "$it.1" }
+            val instrumentStarted = SystemClock.elapsedRealtime()
+            val instrument = if (local == null || gateway == null) {
+                PosterDiagRow("仪表握手", 4, "仪表未连接", "未连接 Wi‑Fi，无法访问仪表。")
+            } else {
+                instrumentRow = PosterDiagRow("仪表握手", 1, "检测中…", "正在与仪表真实握手，最长 8 秒…")
+                hint = "正在与仪表握手（最长 8 秒）…"
+                withContext(Dispatchers.IO) { posterInstrumentProbe(state, gateway, 8000) }
+            }
+            val instrumentWait = 900 - (SystemClock.elapsedRealtime() - instrumentStarted)
+            if (instrumentWait > 0) delay(instrumentWait)
+            instrumentRow = instrument
+            activeStep = -1
+            running = false
+            finished = true
+            val ok = wifi.level == 2 && (instrument.level == 2 || instrument.level == 3)
+            hint = if (ok) "检测完成：点击首页「启动 CarLife」即可开始投屏。" else "检测完成：请按上方提示处理后再启动投屏。"
+        }
+    }
+
+    LaunchedEffect(Unit) { start() }
+
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFF7F8FA), Color(0xFFEEF0F4), Color(0xFFE4E8EF))))) {
+        // 顶部环境光
+        Box(
+            Modifier.fillMaxWidth().height(360.dp).drawBehind {
+                drawRect(
+                    Brush.radialGradient(
+                        listOf(Color(0x24304BF5), Color.Transparent),
+                        center = Offset(size.width / 2f, 30.dp.toPx()), radius = size.width * 0.7f,
+                    )
+                )
+            }
+        )
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            // 自绘顶栏
+            Row(
+                Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(hint, color = Color(0xFF6B7280), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
                 Box(
-                    Modifier.padding(top = 4.dp).size(168.dp).clip(CircleShape)
-                        .background(Brush.radialGradient(listOf(Color.White, Color(0xFFE3E7EE))))
-                        .border(3.dp, if (running) Color(0xFF3866F2) else PosterColors.onDot, CircleShape)
-                        .clickable { start() },
+                    Modifier.size(44.dp).clip(CircleShape).background(Color(0xB3FFFFFF))
+                        .border(1.dp, Color.White, CircleShape).clickable(onClick = onClose),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(
-                            Icons.Outlined.Refresh, contentDescription = null,
-                            tint = if (running) Color(0xFF3866F2) else PosterColors.onDot,
-                            modifier = Modifier.size(44.dp).graphicsLayer { rotationZ = if (running) spin else 0f },
-                        )
-                        Text(if (running) "检测中…" else "重新检测", color = PosterColors.ink, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                        Text(if (running) "正在进行真实握手" else "点击开始检测", color = Color(0xFF6B7280), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = PosterColors.ink, modifier = Modifier.size(20.dp))
+                }
+                Text(
+                    "连接诊断", color = PosterColors.ink, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "重新检测", color = PosterColors.linkBlue, fontSize = 12.5.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { start() }.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+            Column(
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    hint, color = Color(0xFF7A8291), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center, lineHeight = 16.sp,
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp),
+                )
+                // 扫描圆盘
+                Box(Modifier.size(176.dp), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        if (!running) return@Canvas
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val base = size.minDimension * 0.405f
+                        // 呼吸波纹
+                        val r1 = base * (0.86f + 0.42f * ripple)
+                        drawCircle(Color(0x4D3866F2), radius = r1, center = center, style = Stroke(1.5.dp.toPx()))
+                        val t2 = (ripple + 0.5f) % 1f
+                        val r2 = base * (0.86f + 0.42f * t2)
+                        drawCircle(Color(0x383866F2), radius = r2, center = center, style = Stroke(1.5.dp.toPx()))
+                        // 旋转扫描弧
+                        val ringR = size.minDimension * 0.47f
+                        rotate(spin, pivot = center) {
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    listOf(Color.Transparent, Color(0x333866F2), Color(0xFF38D3FF), Color(0xFF3866F2), Color.Transparent),
+                                    center = center,
+                                ),
+                                startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                                topLeft = Offset(center.x - ringR, center.y - ringR),
+                                size = Size(ringR * 2, ringR * 2),
+                                style = Stroke(4.dp.toPx(), cap = StrokeCap.Round),
+                            )
+                        }
+                    }
+                    // 中心球体
+                    Box(
+                        Modifier.size(154.dp)
+                            .shadow(22.dp, CircleShape, ambientColor = Color(0x333866F2), spotColor = Color(0x223866F2))
+                            .clip(CircleShape)
+                            .background(
+                                with(density) {
+                                    Brush.radialGradient(
+                                        listOf(Color.White, Color(0xFFF4F6FA), Color(0xFFE2E7F0)),
+                                        center = Offset(154.dp.toPx() * 0.34f, 154.dp.toPx() * 0.28f), radius = 154.dp.toPx() * 0.92f,
+                                    )
+                                }
+                            )
+                            .border(1.5.dp, Color.White, CircleShape)
+                            .clickable(enabled = !running) { start() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (running) {
+                            Canvas(Modifier.fillMaxSize()) {
+                                val c = Offset(size.width / 2f, size.height / 2f)
+                                rotate(sweep, pivot = c) {
+                                    drawArc(
+                                        brush = Brush.sweepGradient(
+                                            listOf(Color.Transparent, Color(0x333866F2), Color(0x4D3866F2), Color.Transparent),
+                                            center = c,
+                                        ),
+                                        startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                                        topLeft = Offset(c.x - size.minDimension * 0.47f, c.y - size.minDimension * 0.47f),
+                                        size = Size(size.minDimension * 0.94f, size.minDimension * 0.94f),
+                                        style = Stroke(22.dp.toPx()),
+                                    )
+                                }
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Box(
+                                Modifier.size(44.dp)
+                                    .shadow(8.dp, CircleShape, ambientColor = Color(0x552652E0), spotColor = Color(0x552652E0))
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            if (finished) listOf(Color(0xFF33C47C), Color(0xFF158A52))
+                                            else listOf(Color(0xFF4B7BF5), Color(0xFF2652E0))
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                when {
+                                    finished -> Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                    else -> Icon(
+                                        Icons.Outlined.Refresh, contentDescription = null, tint = Color.White,
+                                        modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = if (running) spin else 0f },
+                                    )
+                                }
+                            }
+                            Text(
+                                when {
+                                    running -> "检测中…"
+                                    finished -> "检测完成"
+                                    else -> "重新检测"
+                                },
+                                color = PosterColors.ink, fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                when {
+                                    running -> "正在进行真实握手"
+                                    finished -> "点击可重新检测"
+                                    else -> "点击开始检测"
+                                },
+                                color = Color(0xFF7A8291), fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
-                val loadingRow = PosterDiagRow("…", 1, "检测中…")
-                PosterDiagRowView(report?.ap ?: if (running) loadingRow.copy(title = "车机 AP") else PosterDiagRow("车机 AP", 0, "—"))
-                PosterDiagRowView(report?.wifi ?: if (running) loadingRow.copy(title = "本机 Wi-Fi") else PosterDiagRow("本机 Wi-Fi", 0, "—"))
-                PosterDiagRowView(report?.instrument ?: if (running) loadingRow.copy(title = "仪表握手") else PosterDiagRow("仪表握手", 0, "—"))
+                Spacer(Modifier.height(14.dp))
+                // 逐项结果
+                PosterDiagStepCard(index = 1, title = "本机 Wi‑Fi", row = wifiRow, active = activeStep == 0)
+                Spacer(Modifier.height(10.dp))
+                PosterDiagStepCard(index = 2, title = "仪表握手", row = instrumentRow, active = activeStep == 1)
+                Spacer(Modifier.height(14.dp))
+            }
+            // 底部操作
+            val copyText = {
+                val lines = mutableListOf("连接诊断 · ${state.model.title}")
+                wifiRow?.let { row ->
+                    lines += "本机 Wi-Fi：${row.summary}" + if (row.detail.isNotBlank()) " · ${row.detail}" else ""
+                }
+                instrumentRow?.let { row ->
+                    lines += "仪表握手：${row.summary}" + if (row.detail.isNotBlank()) " · ${row.detail}" else ""
+                }
+                lines += "本机地址：${posterLocalIPv4(context) ?: "无"}"
+                lines.joinToString("\n")
             }
             Row(
-                Modifier.fillMaxWidth().background(PosterColors.topBar).navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().background(Color(0xF2F6F7FA))
+                    .navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val copyText = {
-                    val r = report
-                    if (r == null) "连接诊断 · ${state.model.title}" else listOf(
-                        "连接诊断 · ${state.model.title}",
-                        "车机 AP：${r.ap.summary}",
-                        "本机 Wi-Fi：${r.wifi.summary}",
-                        "仪表握手：${r.instrument.summary}",
-                        "本机地址：${r.localIp ?: "无"}",
-                    ).joinToString("\n")
-                }
                 Box(
-                    Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFFE3E7EE)).clickable {
+                    Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xE6FFFFFF)).border(1.dp, Color(0xFFE1E6EF), RoundedCornerShape(16.dp))
+                        .clickable {
                             clipboard.setText(AnnotatedString(copyText()))
                             hint = "诊断信息已复制到剪贴板"
                         },
                     contentAlignment = Alignment.Center,
-                ) { Text("复制诊断信息", color = PosterColors.ink, fontSize = 13.5.sp, fontWeight = FontWeight.Bold) }
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Icon(painter = painterResource(R.drawable.ic_poster_copy), contentDescription = null, tint = PosterColors.ink, modifier = Modifier.size(16.dp))
+                        Text("复制诊断信息", color = PosterColors.ink, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
                 Box(
-                    Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(14.dp))
-                        .background(PosterColors.linkBlue).clickable(onClick = onClose),
+                    Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF4B7BF5), Color(0xFF2652E0))))
+                        .clickable(onClick = onClose),
                     contentAlignment = Alignment.Center,
-                ) { Text("返回首页", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold) }
+                ) {
+                    Text("返回首页", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                }
             }
         }
     }
