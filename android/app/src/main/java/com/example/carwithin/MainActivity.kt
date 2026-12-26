@@ -124,6 +124,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.contentDescription
@@ -670,6 +672,13 @@ class MainActivity : ComponentActivity() {
         var editingDashboardVehicle by remember { mutableStateOf(false) }
         var catalogSelection by remember { mutableStateOf(VehicleCatalogSelectionStore.selection(this@MainActivity)) }
         var showCatalogPicker by remember { mutableStateOf(false) }
+        var homeTheme by remember { mutableStateOf(HomeThemeStore.current(this@MainActivity)) }
+        var showThemePicker by remember { mutableStateOf(false) }
+        var posterDiagVisible by remember { mutableStateOf(false) }
+        var posterBusy by remember { mutableStateOf(false) }
+        var posterToast by remember { mutableStateOf<String?>(null) }
+        var posterShareBitmap by remember { mutableStateOf<Bitmap?>(null) }
+        val uiScope = rememberCoroutineScope()
         val heroBitmap by produceState<ImageBitmap?>(initialValue = null, catalogSelection?.imagePath) {
             val selection = catalogSelection
             value = withContext(Dispatchers.IO) {
@@ -723,6 +732,14 @@ class MainActivity : ComponentActivity() {
         var releaseError by remember { mutableStateOf<String?>(null) }
         val service = projection
         val state = service?.state?.collectAsState()?.value ?: ProjectionState()
+        val posterIp by produceState<String?>(initialValue = null, state.connected, state.hotspot, resumed, homeTheme) {
+            value = withContext(Dispatchers.IO) { posterLocalIPv4(this@MainActivity) }
+        }
+        LaunchedEffect(posterToast) {
+            val message = posterToast ?: return@LaunchedEffect
+            delay(2600)
+            if (posterToast == message) posterToast = null
+        }
         // 观测宿主在后台时链路状态（切回 CarWithin 后宿主进入后台，看 carLifeRunning/pictureReady 是否保持）。
         LaunchedEffect(state.carLifeRunning, state.pictureReady) {
             Log.i("CarWithinHost", "state carLife=${state.carLifeRunning} pictureReady=${state.pictureReady} resumed=$resumed")
@@ -1171,6 +1188,11 @@ class MainActivity : ComponentActivity() {
                                 Page.BATTERY_DETAILS -> if (service != null) BatteryDetailSettings(service)
                                 Page.SOUND -> if (service != null) SoundSettings(service, state)
                                 Page.SETTINGS -> {
+                                    Group("首页外观") {
+                                        Setting(Icons.Outlined.Home, Indigo, "首页主题", homeTheme.title) {
+                                            showThemePicker = true
+                                        }
+                                    }
                                     Group("连接与输出") {
                                         if (service != null) ModelSelector(service, state)
                                         else Setting(Icons.Outlined.Share, Indigo, "当前输出", (state.imported?.name ?: state.model.title), enabled = false)
@@ -1451,6 +1473,104 @@ class MainActivity : ComponentActivity() {
             }
                 } else {
                     if (tab == Tab.HOME) {
+                        val posterIdle = homeTheme == HomeTheme.POSTER && !state.carLifeRunning
+                        val posterLive = homeTheme == HomeTheme.POSTER && state.carLifeRunning && service != null
+                        if (posterIdle) {
+                            val vehicle = resolveDashboardVehicle(vehicleProfile, state)
+                            val vehicleTitle = listOf(vehicle.brand, vehicle.model)
+                                .filter { it.isNotBlank() }.joinToString(" ").ifBlank { "车辆" }
+                            val captionPrimary: String
+                            val captionSecondary: String
+                            if (heroBitmap != null) {
+                                val hotspot = state.hotspot
+                                val addr = posterIp?.substringBeforeLast(".")?.let { "$it.x" } ?: "未连接"
+                                captionPrimary = listOf(vehicleTitle, hotspot?.ssid ?: "未连接热点", addr)
+                                    .joinToString(" · ")
+                                captionSecondary = "Wi-Fi 已连接 · 投屏未启动 · 目标 ${state.displayFps} FPS"
+                            } else {
+                                captionPrimary = "点击右侧「换车型」选择官方车型"
+                                captionSecondary = "图片加载失败自动使用 SYM logo"
+                            }
+                            val brandTag = when {
+                                state.imported != null -> "声明协议"
+                                state.model.isSymYunmo -> "Yunmo"
+                                state.model.isInstrument -> "EasyConn"
+                                else -> "默认"
+                            }
+                            PosterHome(
+                                title = vehicleTitle,
+                                captionPrimary = captionPrimary,
+                                captionSecondary = captionSecondary,
+                                brandTag = brandTag,
+                                wifiOn = posterIp != null,
+                                wifiConnecting = state.connecting,
+                                instrumentOn = state.carLifeRunning && state.connected && state.pictureReady,
+                                instrumentConnecting = state.connecting || (state.carLifeRunning && !state.pictureReady),
+                                displayed = state.carLifeRunning,
+                                hero = heroBitmap,
+                                launchBusy = posterBusy,
+                                launchTitle = if (state.connecting || state.pendingCarLifeStart) "取消连接" else "启动 CarLife",
+                                progress = when {
+                                    state.pictureReady -> 1f
+                                    state.connecting -> 0.35f
+                                    else -> 0f
+                                },
+                                onMenu = {
+                                    tab = Tab.SETTINGS
+                                    page = Page.SETTINGS
+                                },
+                                onChangeVehicle = { showCatalogPicker = true },
+                                onDiagnostics = { posterDiagVisible = true },
+                                onShare = {
+                                    uiScope.launch {
+                                        val shot = captureActivityBitmap(this@MainActivity)
+                                        if (shot != null) posterShareBitmap = shot
+                                        else posterToast = "截图失败，请稍后重试"
+                                    }
+                                },
+                                onLaunch = {
+                                    if (state.connecting || state.pendingCarLifeStart) {
+                                        service?.stopCarLife()
+                                    } else if (!posterBusy) {
+                                        posterBusy = true
+                                        uiScope.launch {
+                                            val failure = withContext(Dispatchers.IO) {
+                                                posterLaunchFailure(this@MainActivity, state)
+                                            }
+                                            posterBusy = false
+                                            if (failure != null) posterToast = failure
+                                            else if (service != null && !state.carLifeRunning) startLocalCarLife(service)
+                                        }
+                                    }
+                                },
+                                onDisplaySettings = {
+                                    tab = Tab.SETTINGS
+                                    page = Page.SETTINGS
+                                },
+                            )
+                        } else if (posterLive) {
+                            PosterLiveHome(
+                                service = service!!,
+                                state = state,
+                                fullScreen = { page = Page.FULLSCREEN },
+                                vehicleProfile = vehicleProfile,
+                                autoPip = autoPip,
+                                onToggleAutoPip = { enabled ->
+                                    autoPip = enabled
+                                    autoPipEnabled = enabled
+                                    dashboardPrefs().edit().putBoolean("auto_pip", enabled).apply()
+                                    applyAutoEnterPipParams()
+                                },
+                                onOpenPiP = { openFloatingWindow(state) },
+                                onOpenBatterySettings = ::openAppDetails,
+                                onShowOutput = { showOutput(Page.HOME) },
+                                onSettings = {
+                                    tab = Tab.SETTINGS
+                                    page = Page.SETTINGS
+                                },
+                                onStop = { service.stopCarLife() },
+                            )
+                        } else {
                         DashboardHome(
                             service = service, state = state,
                             showOutput = { showOutput(Page.HOME) },
@@ -1469,10 +1589,12 @@ class MainActivity : ComponentActivity() {
                             onOpenPiP = { openFloatingWindow(state) },
                             onOpenBatterySettings = ::openAppDetails,
                         )
+                        }
                     } else {
                         DashboardWifi(service, state)
                     }
                 }
+                if (!(homeTheme == HomeTheme.POSTER && tab == Tab.HOME && state.carLifeRunning)) {
                 DashboardTabBar(
                     selectedIndex = tab.ordinal,
                     items = listOf(
@@ -1490,6 +1612,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                         .padding(horizontal = 18.dp).padding(bottom = 8.dp),
                 )
+                }
               }
             }
         }
@@ -1542,6 +1665,50 @@ class MainActivity : ComponentActivity() {
                 vehicleProfile = updated
                 saveDashboardVehicle(updated)
                 showCatalogPicker = false
+            }
+        }
+        if (showThemePicker) {
+            val themeVehicle = resolveDashboardVehicle(vehicleProfile, state)
+            val themeTitle = listOf(themeVehicle.brand, themeVehicle.model)
+                .filter { it.isNotBlank() }.joinToString(" ").ifBlank { "车辆" }
+            PosterThemePickerDialog(
+                current = homeTheme,
+                data = PosterPreviewData(
+                    title = themeTitle,
+                    greeting = "欢迎回来",
+                    vehicleName = themeTitle,
+                    wifiText = if (posterIp != null) "Wi-Fi 已连接" else "Wi-Fi 未连接",
+                    playbackText = if (state.carLifeRunning) "投屏运行中" else "投屏未开始",
+                    hasImage = heroBitmap != null,
+                ),
+                onDismiss = { showThemePicker = false },
+                onConfirm = { theme ->
+                    HomeThemeStore.save(this@MainActivity, theme)
+                    homeTheme = theme
+                    showThemePicker = false
+                    tab = Tab.HOME
+                    page = Page.HOME
+                },
+                onPreviewTheme = { },
+            )
+        }
+        if (posterDiagVisible) {
+            Dialog(
+                onDismissRequest = { posterDiagVisible = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                PosterDiagnosticsOverlay(state) { posterDiagVisible = false }
+            }
+        }
+        posterShareBitmap?.let { shot ->
+            PosterShareDialog(shot) { posterShareBitmap = null }
+        }
+        posterToast?.let { message ->
+            Box(
+                Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 96.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                PosterToastCapsule(message)
             }
         }
         result?.let { detail ->
@@ -2000,6 +2167,41 @@ class MainActivity : ComponentActivity() {
                 DashboardInfoRow("当前输出", state.model.title, Icons.Outlined.Share, onClick = showOutput)
                 DashboardInfoRow("首页车辆", "${profile.brand} ${profile.model}".trim(),
                     Icons.Outlined.Home, onClick = editVehicle)
+            }
+        }
+    }
+
+    @Composable
+    private fun PosterLiveHome(
+        service: ProjectionService,
+        state: ProjectionState,
+        fullScreen: () -> Unit,
+        vehicleProfile: DashboardVehicle,
+        autoPip: Boolean,
+        onToggleAutoPip: (Boolean) -> Unit,
+        onOpenPiP: () -> Unit,
+        onOpenBatterySettings: () -> Unit,
+        onShowOutput: () -> Unit,
+        onSettings: () -> Unit,
+        onStop: () -> Unit,
+    ) {
+        val profile = resolveDashboardVehicle(vehicleProfile, state)
+        val title = listOf(profile.brand, profile.model).filter { it.isNotBlank() }
+            .joinToString(" ").ifBlank { state.model.title }
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxWidth().background(UiColor(0xFFF4F5F7)).statusBarsPadding()) {
+                PosterLiveTopBar(title = title, onStop = onStop, onSettings = onSettings)
+            }
+            Column(
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                    .navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (state.carLifeRunning && state.pictureReady) {
+                    DashboardLivePreview(service, state, fullScreen)
+                }
+                DashboardDisplaySettingsCard(state, profile, onShowOutput) { }
+                DashboardAutomationCard(state, service, autoPip, onToggleAutoPip, onOpenPiP, onOpenBatterySettings)
             }
         }
     }

@@ -431,6 +431,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var dashboardClockTimer: Timer?
     private var dashboardReady = false
     private var pendingScrollToVideo = false
+
+    // MARK: 首页主题（poster 车辆海报 / classic 经典首页零改动）
+    private var homeTheme: HomeTheme = HomeThemeStore.current
+    private lazy var posterHomeView: PosterHomeView = makePosterHomeView()
+    private let posterLiveHeaderHost = PosterLiveHeaderHost()
+    private weak var classicHeaderView: UIView?
+    private weak var classicVehicleCard: UIView?
+    private weak var classicQuickConnectCard: UIView?
+    private var posterLaunchBusy = false
     private var importingVehicleHeroImage = false
     private static let headerDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -1559,10 +1568,21 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
         homeScroll.panGestureRecognizer.require(toFail: videoSurface.touchOwnershipGestureRecognizer)
         homeStack.spacing = 16
+        let headerView = makeHeaderView()
+        classicHeaderView = headerView
+        let vehicleCard = makeVehicleCard()
+        classicVehicleCard = vehicleCard
+        let quickConnectCard = makeQuickConnectCard()
+        classicQuickConnectCard = quickConnectCard
+        posterLiveHeaderHost.isHidden = true
+        posterLiveHeaderHost.topBar.menuButton.addAction(UIAction { [weak self] _ in
+            self?.posterLiveMenuTapped()
+        }, for: .touchUpInside)
         [
-            makeHeaderView(),
-            makeVehicleCard(),
-            makeQuickConnectCard(),
+            posterLiveHeaderHost,
+            headerView,
+            vehicleCard,
+            quickConnectCard,
             inlineVideoContainer,
             videoActions,
             hondaMirrorButton,
@@ -1594,6 +1614,16 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         ])
         navigation.didMove(toParent: self)
         settingsNavigation = navigation
+
+        posterHomeView.translatesAutoresizingMaskIntoConstraints = false
+        posterHomeView.isHidden = true
+        view.addSubview(posterHomeView)
+        NSLayoutConstraint.activate([
+            posterHomeView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            posterHomeView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            posterHomeView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            posterHomeView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
 
         dashboardTabBar.onSelect = { [weak self] index in self?.selectTab(index) }
         view.addSubview(dashboardTabBar)
@@ -2208,9 +2238,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
         selectedTabIndex = index
         dashboardTabBar.selectedIndex = index
-        homeScroll.isHidden = index != 0
-        wifiScroll.isHidden = index != 1
-        settingsContainer.isHidden = index != 2
+        applyHomeThemeVisibility()
         view.endEditing(true)
         switch index {
         case 0:
@@ -2290,6 +2318,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         refreshConnectionStatusCard()
         refreshDisplaySummary()
         refreshSmartCard()
+        refreshPosterHome()
+        applyHomeThemeVisibility()
     }
 
     private func cardStatusText(for text: String?) -> String {
@@ -2475,6 +2505,394 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let presets = WiFiPresetStore.presets()
         wifiEmptyLabel.isHidden = !presets.isEmpty
         presets.forEach { wifiPresetsStack.addArrangedSubview(makePresetRow($0)) }
+    }
+
+    // MARK: - 首页主题（poster 车辆海报 / classic 经典卡片）
+
+    private func makePosterHomeView() -> PosterHomeView {
+        let view = PosterHomeView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.onMenu = { [weak self] in self?.selectTab(2) }
+        view.onDisplayedTap = { [weak self] in
+            guard let self, self.displayedVideo else { return }
+            self.pendingScrollToVideo = false
+            self.scrollToVideoPreview(animated: true)
+        }
+        view.onChangeVehicle = { [weak self] in self?.openPosterVehicleCatalog() }
+        view.onDiagnostics = { [weak self] in self?.openConnectionDiagnostics() }
+        view.onShare = { [weak self] in self?.sharePosterPage() }
+        view.onLaunch = { [weak self] in self?.posterLaunchTapped() }
+        view.onDisplaySettings = { [weak self] in
+            guard let self else { return }
+            self.openSettingsPage { [weak self] in
+                guard let self else { return UIViewController() }
+                return self.posterDisplayLaunchPage()
+            }
+        }
+        return view
+    }
+
+    /// 主题 + 投屏态统一决定首页可见性：poster 待机显示海报首页，poster 已投屏复用经典首页的视频区与两卡（隐藏 3 Tab）。
+    private func applyHomeThemeVisibility() {
+        guard isViewLoaded else { return }
+        let poster = homeTheme == .poster
+        let posterLive = poster && displayedVideo
+        let homeTab = selectedTabIndex == 0
+        posterLiveHeaderHost.isHidden = !posterLive
+        classicHeaderView?.isHidden = posterLive
+        classicVehicleCard?.isHidden = posterLive
+        classicQuickConnectCard?.isHidden = posterLive
+        posterHomeView.isHidden = !(homeTab && poster && !displayedVideo)
+        homeScroll.isHidden = !homeTab || (poster && !displayedVideo)
+        wifiScroll.isHidden = selectedTabIndex != 1
+        settingsContainer.isHidden = selectedTabIndex != 2
+        dashboardTabBar.isHidden = posterLive && homeTab
+        dashboardBackground.isHidden = poster && !displayedVideo && homeTab
+        if poster {
+            view.backgroundColor = displayedVideo
+                ? DashboardPalette.backgroundBottom
+                : UIColor(red: 238 / 255, green: 240 / 255, blue: 243 / 255, alpha: 1)
+        } else {
+            view.backgroundColor = DashboardPalette.backgroundBottom
+        }
+    }
+
+    private func posterVehicleText() -> (brand: String, model: String, full: String) {
+        let profile = DashboardVehicleStore.profile(defaults: defaultVehicleProfile)
+        let fallback = defaultVehicleProfile
+        let brand = profile.brand.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let b = brand.isEmpty ? fallback.brand : brand
+        let m = model.isEmpty ? fallback.model : model
+        return (b, m, [b, m].filter { !$0.isEmpty }.joined(separator: " "))
+    }
+
+    /// 真实车型图 = 官方车型库选中且图片已缓存；相册自选图只做静态展示，默认回退 SYM logo。
+    private func posterHeroImages() -> (real: UIImage?, still: UIImage?) {
+        var real: UIImage?
+        if let selection = VehicleCatalogSelectionStore.selection {
+            real = VehicleCatalogService.cachedImage(relativePath: selection.imagePath)
+        }
+        return (real, DashboardVehicleStore.customImage)
+    }
+
+    private func posterProtocolTag(hasImage: Bool) -> String {
+        guard hasImage else { return CWL("默认") }
+        if outputMode.motorcycleProfile?.transport == .easyConn { return "EasyConn" }
+        if outputMode.motorcycleProfile?.isSymYunmo == true { return "Yunmo" }
+        if importedVehicle != nil { return CWL("声明协议") }
+        return CWL("车型库")
+    }
+
+    private func refreshPosterHome() {
+        guard dashboardReady, homeTheme == .poster else { return }
+        let vehicle = posterVehicleText()
+        let hero = posterHeroImages()
+        let hasImage = hero.real != nil || hero.still != nil
+        let localIP = ReceiverConfiguration.wifiIPv4Address()
+        let preset = WiFiPresetStore.selected()
+        let usesInstrument = outputMode.usesInstrumentWiFi
+        let instrumentConnected = instrumentStatusValueLabel.text == CWL("已连接")
+        let plan = planDisplay(for: targetScreen)
+        let title = vehicle.model.isEmpty ? CWL("车辆") : vehicle.model
+
+        var state = PosterHomeView.State()
+        state.title = title
+        state.wifiOn = localIP != nil
+        state.wifiConnecting = waitingForNetwork
+        state.instrumentOn = usesInstrument && instrumentConnected && running
+        state.instrumentConnecting = usesInstrument && running && !displayedVideo
+        state.displayedVideo = displayedVideo
+        state.realHero = hero.real
+        state.stillHero = hero.still
+        state.brandTag = posterProtocolTag(hasImage: hasImage)
+        state.launchBusy = posterLaunchBusy
+        state.launchTitle = waitingForNetwork ? CWL("取消连接") : (running ? CWL("停止 CarPlay") : CWL("启动 CarPlay"))
+        state.progress = displayedVideo ? 1 : (running ? 0.65 : (waitingForNetwork ? 0.35 : 0))
+
+        if !hasImage {
+            state.captionPrimary = CWL("点击右侧「换车型」选择官方车型")
+            state.captionSecondary = CWL("图片加载失败自动使用 SYM logo")
+        } else {
+            var parts: [String] = []
+            if !vehicle.full.isEmpty { parts.append(vehicle.full) }
+            if let preset, !preset.ssid.isEmpty { parts.append(CWL("热点 {1}", [preset.ssid])) }
+            if let localIP, !localIP.isEmpty { parts.append(localIP) }
+            state.captionPrimary = parts.joined(separator: " · ")
+            let wifiText = localIP == nil ? CWL("Wi-Fi 未连接") : CWL("Wi-Fi 已连接")
+            let playback: String
+            if displayedVideo { playback = CWL("正在投屏") }
+            else if running { playback = CWL("投屏连接中") }
+            else if waitingForNetwork { playback = CWL("等待网络") }
+            else { playback = CWL("投屏未启动") }
+            state.captionSecondary = [wifiText, playback, CWL("目标 {1} FPS", [String(plan.fps)])].joined(separator: " · ")
+        }
+        posterHomeView.update(state)
+        if displayedVideo {
+            posterLiveHeaderHost.topBar.titleLabel.text = title
+        }
+    }
+
+    private func posterLiveMenuTapped() {
+        let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: CWL("停止投屏"), style: .destructive) { [weak self] _ in
+            self?.toggleReceiver()
+        })
+        sheet.addAction(UIAlertAction(title: CWL("打开设置"), style: .default) { [weak self] _ in
+            self?.selectTab(2)
+        })
+        sheet.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = posterLiveHeaderHost.topBar.menuButton
+            pop.sourceRect = posterLiveHeaderHost.topBar.menuButton.bounds
+        }
+        present(sheet, animated: true)
+    }
+
+    /// poster「换车型」：直接 push 官方车型库选择页（不经过设置页）。
+    private func openPosterVehicleCatalog() {
+        let selection = VehicleCatalogSelectionStore.selection
+        let picker = VehicleCatalogViewController(selectedBrandId: selection?.brandId, selectedModelId: selection?.modelId) { [weak self] brand, model, color in
+            guard let self else { return }
+            VehicleCatalogSelectionStore.save(brand: brand, model: model, color: color)
+            var profile = DashboardVehicleStore.profile(defaults: self.defaultVehicleProfile)
+            profile.brand = brand.name
+            profile.model = model.name
+            if !color.name.isEmpty { profile.color = color.name }
+            if let year = ["2026", "2025", "2024", "2023"].first(where: { model.name.contains($0) }) {
+                profile.year = year
+            }
+            DashboardVehicleStore.save(profile)
+            self.refreshHomeUI()
+            self.reloadVisibleSettings()
+            Task { [weak self] in
+                _ = await VehicleCatalogService.downloadImage(relativePath: color.image)
+                await MainActor.run { self?.refreshHomeUI() }
+            }
+        }
+        if let nav = navigationController {
+            nav.setNavigationBarHidden(false, animated: true)
+            nav.pushViewController(picker, animated: true)
+        } else {
+            picker.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak picker] _ in
+                picker?.dismiss(animated: true)
+            })
+            present(UINavigationController(rootViewController: picker), animated: true)
+        }
+    }
+
+    // MARK: 诊断页与启动前校验
+
+    private func makeDiagnosticsContext() -> ConnectionDiagnosticsContext {
+        let instrument: ConnectionDiagnosticsContext.Instrument
+        if let importedVehicle, importedVehicle.engine.usesDeclaredProtocol,
+           let rules = importedVehicle.protocolRules,
+           let control = importedVehicle.controlPort, let video = importedVehicle.videoPort {
+            instrument = .declared(rules: rules, target: importedVehicle.address, controlPort: control, videoPort: video)
+        } else if let profile = outputMode.motorcycleProfile {
+            if profile.isSymYunmo {
+                instrument = .yunmo
+            } else if profile.transport == .easyConn {
+                instrument = .easyConn(port: 10930)
+            } else {
+                instrument = .notApplicable(CWL("当前输出为 {1}，使用专用协议栈，诊断页仅检测 AP 与 Wi-Fi。", [profile.title]))
+            }
+        } else {
+            instrument = .notApplicable(CWL("当前输出为 {1}，不涉及仪表握手。", [headUnitOutput.selectedTitle]))
+        }
+        return ConnectionDiagnosticsContext(outputTitle: headUnitOutput.selectedTitle, instrument: instrument,
+                                            running: running, displayedVideo: displayedVideo)
+    }
+
+    private func openConnectionDiagnostics() {
+        let controller = ConnectionDiagnosticsViewController(context: makeDiagnosticsContext())
+        if let nav = navigationController {
+            nav.setNavigationBarHidden(true, animated: false)
+            nav.pushViewController(controller, animated: true)
+        } else {
+            present(controller, animated: true)
+        }
+    }
+
+    /// poster「启动 CarPlay」：① Wi-Fi 已连接 → ② 车机 AP → ③ 仪表真实握手；失败弹红边胶囊、不进入启动流程。
+    private func posterLaunchTapped() {
+        if running || waitingForNetwork { toggleReceiver(); return }
+        guard !posterLaunchBusy else { return }
+        posterLaunchBusy = true
+        refreshHomeUI()
+        let context = makeDiagnosticsContext()
+        let localIP = ReceiverConfiguration.wifiIPv4Address()
+        let preset = WiFiPresetStore.selected()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let failure: String? = {
+                guard localIP != nil else { return CWL("未连接 Wi-Fi · 请加入车机热点") }
+                let ap = ConnectionDiagnosticsProbe.checkAP(localIP: localIP, preset: preset)
+                guard ap.level == .ok else { return CWL("当前 Wi-Fi 不是车机 AP · 请连接热点") }
+                let instrument = ConnectionDiagnosticsProbe.checkInstrument(context: context, localIP: localIP, timeout: 8)
+                if instrument.level == .fail { return CWL("仪表未连接 · 请检查热点") }
+                return nil
+            }()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.posterLaunchBusy = false
+                self.refreshHomeUI()
+                if let failure {
+                    RefToastView.show(message: failure, in: self.view, bottomInset: 96)
+                } else if !self.running && !self.waitingForNetwork {
+                    self.toggleReceiver()
+                }
+            }
+        }
+    }
+
+    // MARK: 分享（当前页面截图预览 + 保存到相册）
+
+    private func sharePosterPage() {
+        guard let image = captureHomeSnapshot() else {
+            RefToastView.show(message: CWL("无法生成当前页面截图"), in: view, bottomInset: 96)
+            return
+        }
+        topPresenter.present(HomeSharePreviewViewController(image: image), animated: true)
+    }
+
+    private func captureHomeSnapshot() -> UIImage? {
+        let bounds = view.bounds
+        guard bounds.width > 1, bounds.height > 1 else { return nil }
+        let renderer = UIGraphicsImageRenderer(bounds: bounds)
+        return renderer.image { _ in
+            self.view.drawHierarchy(in: bounds, afterScreenUpdates: true)
+        }
+    }
+
+    // MARK: 首页主题预览确认页与切换动画
+
+    private func openHomeThemePicker() {
+        let picker = HomeThemePickerViewController(previewData: makeHomeThemePreviewData()) { [weak self] theme, point in
+            self?.applyHomeTheme(theme, from: point)
+        }
+        settingsNavigation?.pushViewController(picker, animated: true)
+    }
+
+    private func makeHomeThemePreviewData() -> HomeThemePreviewData {
+        let profile = DashboardVehicleStore.profile(defaults: defaultVehicleProfile)
+        let fallback = defaultVehicleProfile
+        let brand = profile.brand.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let b = brand.isEmpty ? fallback.brand : brand
+        let m = model.isEmpty ? fallback.model : model
+        let hero = posterHeroImages()
+        let hasImage = hero.real != nil || hero.still != nil
+        let localIP = ReceiverConfiguration.wifiIPv4Address()
+        let plan = planDisplay(for: targetScreen)
+        let wifiText = wifiStatusValueLabel.text ?? CWL("未选择 Wi-Fi")
+        let instText = instrumentStatusValueLabel.text ?? CWL("不适用")
+        let playback = playbackStatusValueLabel.text ?? CWL("未启动")
+        let greeting = (greetingLabel.text ?? "").isEmpty ? CWL("你好，骑士。") : (greetingLabel.text ?? "")
+        let vehicleName = [b, m].filter { !$0.isEmpty }.joined(separator: " ")
+        var caption = vehicleName
+        if let localIP, !localIP.isEmpty { caption += " · " + localIP }
+        return HomeThemePreviewData(
+            greeting: greeting,
+            vehicleEyebrow: (vehicleColorLabel.text ?? "").isEmpty ? CWL("当前车型") : (vehicleColorLabel.text ?? ""),
+            vehicleBrand: b,
+            vehicleModel: m,
+            wifiText: wifiText,
+            instrumentText: instText,
+            playbackText: playback,
+            fpsText: "\(plan.fps) FPS",
+            heroImage: hero.real ?? hero.still,
+            brandTag: posterProtocolTag(hasImage: hasImage),
+            title: m.isEmpty ? CWL("车辆") : m,
+            captionPrimary: caption.isEmpty ? CWL("当前车辆") : caption,
+            captionSecondary: [wifiText, playback, CWL("目标 {1} FPS", [String(plan.fps)])].joined(separator: " · "),
+            wifiOn: localIP != nil,
+            instrumentOn: usesInstrumentConnected,
+            displayedVideo: displayedVideo
+        )
+    }
+
+    private var usesInstrumentConnected: Bool {
+        running && outputMode.usesInstrumentWiFi && instrumentStatusValueLabel.text == CWL("已连接")
+    }
+
+    /// 主题切换：从确认按钮位置做圆形 reveal（0.42s）+ 新首页 scale 0.94→1.0；
+    /// Reduce Motion / 投屏中 / 无窗口时降级为 0.15s 交叉淡入。
+    private func applyHomeTheme(_ theme: HomeTheme, from windowPoint: CGPoint) {
+        guard isViewLoaded else { return }
+        let reduce = UIAccessibility.isReduceMotionEnabled || displayedVideo || view.window == nil
+        if reduce {
+            let overlay: UIView? = view.window == nil ? nil : view.snapshotView(afterScreenUpdates: false)
+            homeTheme = theme
+            HomeThemeStore.save(theme)
+            selectTab(0)
+            refreshHomeUI()
+            guard let overlay, view.window != nil else { return }
+            let fade = UIView(frame: view.bounds)
+            fade.isUserInteractionEnabled = false
+            fade.addSubview(overlay)
+            overlay.frame = fade.bounds
+            view.addSubview(fade)
+            UIView.animate(withDuration: 0.15, animations: {
+                fade.alpha = 0
+            }, completion: { _ in
+                fade.removeFromSuperview()
+            })
+            return
+        }
+        let oldSnapshot = view.snapshotView(afterScreenUpdates: false)
+        homeTheme = theme
+        HomeThemeStore.save(theme)
+        selectTab(0)
+        refreshHomeUI()
+        view.layoutIfNeeded()
+        guard let oldSnapshot, let window = view.window else { return }
+        let pointInView = view.convert(windowPoint, from: window)
+        let overlay = UIView(frame: view.bounds)
+        overlay.isUserInteractionEnabled = false
+        overlay.addSubview(oldSnapshot)
+        oldSnapshot.frame = overlay.bounds
+        let radius = hypot(max(pointInView.x, view.bounds.width - pointInView.x),
+                           max(pointInView.y, view.bounds.height - pointInView.y)) + 28
+        let tiny = UIBezierPath(ovalIn: CGRect(x: pointInView.x - 1, y: pointInView.y - 1, width: 2, height: 2))
+        let full = UIBezierPath(ovalIn: CGRect(x: pointInView.x - radius, y: pointInView.y - radius,
+                                               width: radius * 2, height: radius * 2))
+        let mask = CAShapeLayer()
+        mask.path = full.cgPath
+        overlay.layer.mask = mask
+        view.addSubview(overlay)
+        let reveal = CABasicAnimation(keyPath: "path")
+        reveal.fromValue = tiny.cgPath
+        reveal.toValue = full.cgPath
+        reveal.duration = 0.42
+        reveal.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        mask.add(reveal, forKey: "homeTheme.reveal")
+        let targets: [UIView] = [posterHomeView, homeScroll]
+        targets.forEach { $0.transform = CGAffineTransform(scaleX: 0.94, y: 0.94) }
+        UIView.animate(withDuration: 0.42, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+            targets.forEach { $0.transform = .identity }
+        } completion: { _ in
+            overlay.removeFromSuperview()
+        }
+    }
+
+    /// poster 信息条「显示与启动设置 ›」：独立子页，复用现有显示/启动设置控件。
+    private func posterDisplayLaunchPage() -> SettingsPageController {
+        page(CWL("显示与启动设置")) { [unowned self] in
+            return [
+                SettingsSection(CWL("显示设置"), [
+                    .page(CWL("画面与分辨率"), icon: ("rectangle.expand.vertical", .systemGreen), detail: { [unowned self] in
+                        let p = self.planDisplay(for: self.targetScreen)
+                        return "\(p.width)×\(p.height) · \(p.fps) FPS"
+                    }) { [unowned self] in self.displayPage() },
+                    .control(CWL("图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), self.iconSizeControl),
+                    .control(CWL("最高帧率"), icon: ("speedometer", .systemGreen), self.frameRateControl)
+                ]),
+                SettingsSection(CWL("启动与后台"), [
+                    .control(CWL("锁屏与后台继续运行"), icon: ("lock.fill", .systemPurple), self.keepAliveSwitch),
+                    .control(CWL("检测到车机自动启动"), icon: ("bolt.car.fill", .systemOrange), self.rootAutoStartSwitch)
+                ])
+            ]
+        }
     }
 
     // MARK: Home vehicle display settings (presentation only)
@@ -5476,6 +5894,11 @@ extension ReceiverViewController {
                 connection.append(.page(CWL("HTTPS 设置"), icon: ("lock.shield", .systemBlue)) { [unowned self] in self.httpsSettingsPage() })
             }
             return [
+                SettingsSection(CWL("首页外观"), footer: CWL("「经典卡片」保持现有首页零改动；「车辆海报」为车辆海报主题，确认后以圆形展开动画切换。"), [
+                    .page(CWL("首页主题"), icon: ("rectangle.3.group.fill", .systemIndigo), detail: { [unowned self] in
+                        self.homeTheme.title
+                    }) { [unowned self] in self.openHomeThemePicker() }
+                ]),
                 SettingsSection(CWL("连接与输出"), footer: CWL("打开 App 或切换 Wi-Fi 时自动识别仪表。发现匹配的预设后，确认才会切换。"), connection),
                 SettingsSection("CarPlay", footer: CWL("停止投屏后可切换。纯地图只影响外接画面，请在手机上操作。等待副屏或副屏断开时显示主屏。"), [
                     .page(CWL("画面"), icon: ("rectangle.on.rectangle", .systemGreen), detail: { [unowned self] in
