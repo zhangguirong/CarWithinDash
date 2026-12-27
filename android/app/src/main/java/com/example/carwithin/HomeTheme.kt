@@ -87,6 +87,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -364,10 +365,11 @@ internal fun PosterHome(
         instrumentConnecting -> Color(0xFFE5A024)
         else -> Color(0xFF9AA1AC)
     }
-    val stopping = launchTitle.startsWith("停止") || launchTitle.startsWith("取消")
+    val stopping = launchTitle.startsWith("停止")
+    val canceling = launchTitle.startsWith("取消")
 
     Box(
-        Modifier.fillMaxSize()
+        Modifier.fillMaxSize().clipToBounds()
             .background(Brush.verticalGradient(surface.bgGradient))
             .drawBehind {
                 // 红/蓝光晕
@@ -561,9 +563,9 @@ internal fun PosterHome(
                 Text("›", color = surface.railChevron, fontSize = 11.sp, fontWeight = FontWeight.Bold, lineHeight = 11.sp)
             }
 
-            // 右侧悬浮分享小圆按钮（30dp，位于车况竖签下方）
+            // 右侧悬浮分享小圆按钮（30dp，位于车况竖签下方，y 324）
             Column(
-                Modifier.align(Alignment.TopEnd).padding(top = 276.dp, end = 8.dp).posterPressable(onClick = onShare),
+                Modifier.align(Alignment.TopEnd).padding(top = 300.dp, end = 8.dp).posterPressable(onClick = onShare),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
@@ -586,17 +588,17 @@ internal fun PosterHome(
                 )
             }
 
-            // 状态胶囊点击提示：Wi‑Fi（SSID | IP，点击进入 WiFi 设置）/ 仪表（已连接绿色、未连接灰色），同款深色胶囊
-            Box(Modifier.align(Alignment.TopCenter).padding(top = 320.dp)) {
+            // 状态胶囊点击提示 v2：车图下沿与四键之间（y 404–450），不再覆盖车辆图
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 380.dp)) {
                 AnimatedVisibility(visible = pillToast != PosterPillToast.NONE, enter = fadeIn(tween(180)), exit = fadeOut(tween(160))) {
-                    val pillShape = RoundedCornerShape(17.dp)
+                    val pillShape = RoundedCornerShape(23.dp)
                     val wifiTone = if (wifiOn) Color(0xFF33C47C) else Color(0xFF9AA1AC)
                     val wifiBorder = if (wifiOn) Color(0x8C33C47C) else Color(0x8C9AA1AC)
                     val instrumentToastTone = if (instrumentOn) Color(0xFF33C47C) else if (instrumentConnecting) Color(0xFFE5A024) else Color(0xFF9AA1AC)
                     val instrumentBorder = if (instrumentOn) Color(0x8C33C47C) else if (instrumentConnecting) Color(0x8CE5A024) else Color(0x8C9AA1AC)
                     val isWifi = pillToast == PosterPillToast.WIFI
                     Row(
-                        Modifier.height(34.dp).widthIn(max = 276.dp)
+                        Modifier.height(46.dp).widthIn(max = 328.dp)
                             .posterPressable {
                                 pillToast = PosterPillToast.NONE
                                 if (isWifi) onOpenWifiSettings()
@@ -605,45 +607,45 @@ internal fun PosterHome(
                             .clip(pillShape)
                             .background(Color(0xF21E2024))
                             .border(1.4.dp, if (isWifi) wifiBorder else instrumentBorder, pillShape)
-                            .padding(horizontal = 12.dp),
+                            .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
                             painter = painterResource(if (isWifi) R.drawable.ic_poster_wifi else R.drawable.ic_poster_gauge),
                             contentDescription = null,
-                            tint = if (isWifi) wifiTone else instrumentToastTone, modifier = Modifier.size(14.dp),
+                            tint = if (isWifi) wifiTone else instrumentToastTone, modifier = Modifier.size(18.dp),
                         )
                         if (isWifi) {
                             if (wifiOn) {
                                 Text(
                                     wifiSsid?.takeIf { it.isNotBlank() } ?: "已连接 Wi‑Fi",
-                                    color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 118.dp),
+                                    color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp),
                                 )
-                                Box(Modifier.width(1.dp).height(10.dp).background(Color(0x38FFFFFF)))
+                                Box(Modifier.width(1.dp).height(14.dp).background(Color(0x38FFFFFF)))
                                 Text(
                                     wifiIp?.takeIf { it.isNotBlank() } ?: "—",
-                                    color = Color(0xFFC6CDDB), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                    color = Color(0xFFC6CDDB), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                                 )
                             } else {
                                 Text(
                                     "未连接 Wi‑Fi · 点击去设置", color = Color(0xFFE7EAF0),
-                                    fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                                 )
                             }
                         } else {
                             Text(
-                                instrumentText, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                                instrumentText, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
                             )
-                            Box(Modifier.width(1.dp).height(10.dp).background(Color(0x38FFFFFF)))
+                            Box(Modifier.width(1.dp).height(14.dp).background(Color(0x38FFFFFF)))
                             Text(
                                 when {
                                     instrumentOn -> instrumentDetail.ifBlank { "仪表连接正常" }
                                     instrumentConnecting -> "正在建立仪表连接"
                                     else -> "请确认已加入仪表热点"
                                 },
-                                color = Color(0xFFC6CDDB), fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFC6CDDB), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -672,8 +674,10 @@ internal fun PosterHome(
                 )
                 PosterActionKey(
                     label = launchTitle, iconRes = R.drawable.ic_poster_bolt, surface = surface,
-                    tint = Color.White, stopGlyph = stopping, busy = launchBusy,
-                    primaryColors = if (stopping) listOf(Color(0xFFF06A6A), Color(0xFFD53B3B)) else listOf(Color(0xFF4B7BF5), Color(0xFF2652E0)),
+                    tint = if (stopping) Color.White else if (dark) Color(0xFF7EA6FF) else Color(0xFF2F63E8),
+                    tintBg = if (stopping) Color.Transparent else if (dark) Color(0x2E4B7BF5) else Color(0x1C4B7BF5),
+                    stopGlyph = stopping, busy = launchBusy, canceling = canceling,
+                    primaryColors = if (stopping) listOf(Color(0xFFF06A6A), Color(0xFFD53B3B)) else null,
                     modifier = Modifier.weight(1f), onClick = onLaunch,
                 )
                 PosterActionKey(
@@ -737,6 +741,7 @@ private fun PosterActionKey(
     primaryColors: List<Color>? = null,
     stopGlyph: Boolean = false,
     busy: Boolean = false,
+    canceling: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
@@ -763,7 +768,7 @@ private fun PosterActionKey(
             contentAlignment = Alignment.Center,
         ) {
             when {
-                busy -> CircularProgressIndicator(
+                busy || canceling -> CircularProgressIndicator(
                     color = if (primary) Color.White else tint, strokeWidth = 2.dp, modifier = Modifier.size(15.dp),
                 )
                 stopGlyph -> Box(Modifier.size(11.dp).clip(RoundedCornerShape(3.dp)).background(tint))

@@ -1530,11 +1530,6 @@ class MainActivity : ComponentActivity() {
                             val posterSubtitle = listOf(vehicle.color, yearLabel)
                                 .filterNotNull().filter { it.isNotBlank() }
                                 .joinToString(" · ").ifBlank { "车型配置" }
-                            val posterChannel = when {
-                                state.imported != null -> "车型库"
-                                state.model.isSymYunmo -> "Yunmo"
-                                else -> "EasyConn"
-                            }
                             PosterHome(
                                 title = vehicle.model.ifBlank { "车型" },
                                 subtitle = posterSubtitle,
@@ -1550,7 +1545,7 @@ class MainActivity : ComponentActivity() {
                                 displayed = state.carLifeRunning,
                                 castStartedAt = castStartedAt,
                                 specPrimary = "${state.width}×${state.height}",
-                                specRest = "${state.displayFps} FPS · $posterChannel",
+                                specRest = posterSpecText(state),
                                 hero = heroBitmap,
                                 launchBusy = posterBusy,
                                 mapBusy = posterMapBusy,
@@ -1736,11 +1731,6 @@ class MainActivity : ComponentActivity() {
             val themeSubtitle = listOf(themeVehicle.color, themeYear)
                 .filterNotNull().filter { it.isNotBlank() }
                 .joinToString(" · ").ifBlank { "车型配置" }
-            val themeChannel = when {
-                state.imported != null -> "车型库"
-                state.model.isSymYunmo -> "Yunmo"
-                else -> "EasyConn"
-            }
             PosterThemePickerDialog(
                 current = homeTheme,
                 onDismiss = { showThemePicker = false },
@@ -1783,7 +1773,7 @@ class MainActivity : ComponentActivity() {
                                     displayed = state.carLifeRunning && !posterLiveHidden,
                                     castStartedAt = castStartedAt,
                                     specPrimary = "${state.width}×${state.height}",
-                                    specRest = "${state.displayFps} FPS · $themeChannel",
+                                    specRest = posterSpecText(state),
                                     hero = heroBitmap,
                                     launchBusy = false,
                                     mapBusy = false,
@@ -2009,7 +1999,12 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun DashboardLivePreview(service: ProjectionService, state: ProjectionState, fullScreen: () -> Unit) {
+    private fun DashboardLivePreview(
+        service: ProjectionService,
+        state: ProjectionState,
+        fullScreen: () -> Unit,
+        showFpsTag: Boolean = false,
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
                 Modifier.fillMaxWidth().aspectRatio(state.width.toFloat() / state.height.coerceAtLeast(1))
@@ -2018,6 +2013,16 @@ class MainActivity : ComponentActivity() {
                 AndroidView(modifier = Modifier.fillMaxSize(), factory = { previewView(it, service) })
                 val card by service.batteryCard.frame.collectAsState()
                 BatteryOverlay(card, Modifier.fillMaxSize())
+                if (showFpsTag) {
+                    Text(
+                        posterSpecText(state),
+                        color = UiColor(0xFF9FB0D0), fontSize = 8.5.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 12.dp)
+                            .clip(RoundedCornerShape(12.dp)).background(UiColor(0xB80A1020))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 PrimaryPillButton("全屏显示", modifier = Modifier.weight(1f), icon = Icons.Outlined.PlayArrow, onClick = fullScreen)
@@ -2290,6 +2295,134 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 首页规格副行与投屏页仪表连接模块共用的实时帧率文案（待机 / 未出画显示占位符）。 */
+    private fun posterSpecText(state: ProjectionState): String {
+        val active = state.carLifeRunning && state.pictureReady &&
+            (state.liveReceiveFps > 0f || state.livePreviewFps > 0f)
+        return if (active) {
+            String.format(
+                java.util.Locale.ROOT, "接收 %.1f / 预览 %.1f FPS",
+                state.liveReceiveFps, state.livePreviewFps,
+            )
+        } else "接收 — / 预览 — FPS"
+    }
+
+    private fun posterInstrumentChannel(state: ProjectionState): String = when {
+        state.imported != null -> "车型库"
+        state.model.isSymYunmo -> "三阳 Yunmo · 8200"
+        else -> "EasyConn · 10930"
+    }
+
+    /** 投屏页「摩托车仪表连接」模块：沿用经典首页 DashboardInstrumentCard 的内容并补齐实时输出信息。 */
+    @Composable
+    private fun PosterLiveInstrumentCard(state: ProjectionState, onShowOutput: () -> Unit) {
+        if (!state.model.isInstrument) return
+        val connected = state.connected && state.pictureReady
+        val connecting = state.connecting || state.carLifeRunning
+        val statusColor = when {
+            connected -> UiColor(0xFF1AAD66)
+            connecting -> UiColor(0xFFE5A024)
+            else -> UiColor(0xFF9AA1AC)
+        }
+        val statusText = when {
+            connected -> "已连接"
+            connecting -> "连接中"
+            else -> "未连接"
+        }
+        val statusBg = when {
+            connected -> UiColor(0x1F1AAD66)
+            connecting -> UiColor(0x1FE5A024)
+            else -> UiColor(0x1F9AA1AC)
+        }
+        val statusTextColor = when {
+            connected -> UiColor(0xFF15824E)
+            connecting -> UiColor(0xFFB8750B)
+            else -> UiColor(0xFF7A8392)
+        }
+        val cardShape = RoundedCornerShape(24.dp)
+        val rowShape = RoundedCornerShape(14.dp)
+        Column(
+            Modifier.fillMaxWidth()
+                .clip(cardShape)
+                .background(Brush.verticalGradient(listOf(UiColor(0xF2FFFFFF), UiColor(0xD1FFFFFF))), cardShape)
+                .border(1.dp, UiColor(0xF5FFFFFF), cardShape)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    state.vehicleLabel.ifBlank { "摩托车仪表连接" },
+                    color = UiColor(0xFF667799), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                Row(
+                    Modifier.clip(RoundedCornerShape(11.dp))
+                        .background(statusBg)
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(statusColor))
+                    Text(statusText, color = statusTextColor, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+            Text(
+                when {
+                    state.connecting -> "连接期间请保持仪表在投屏页面。"
+                    state.connected -> state.output
+                    state.model.is500rr -> "退出原厂投屏，手机加入仪表 Wi-Fi，再到连接设置核对网关。"
+                    state.model == InstrumentModel.ZONGSHEN_RC401 -> "让仪表加入手机热点，再到连接设置填写仪表 IP。"
+                    else -> "让仪表进入投屏模式，再到连接设置扫描并选择仪表。"
+                },
+                color = UiColor(0xFF1D1F22), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            Column(
+                Modifier.fillMaxWidth().clip(rowShape)
+                    .background(UiColor(0xC7ECF0F7), rowShape)
+                    .border(1.dp, UiColor(0x0F2F3E6E), rowShape)
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+            ) {
+                val rows = listOf(
+                    "连接通道" to posterInstrumentChannel(state),
+                    "实时输出" to "${state.width}×${state.height} · ${posterSpecText(state)}",
+                    "连接状态" to if (connected) "已连接 · 投屏中" else dashboardInstrumentValue(state),
+                )
+                rows.forEachIndexed { index, (key, value) ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 27.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            key, color = UiColor(0xFF7A8392), fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            value,
+                            color = if (index == 2 && connected) UiColor(0xFF15824E) else UiColor(0xFF1D1F22),
+                            fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (index < rows.lastIndex) {
+                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(UiColor(0x0F2F3E6E)))
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(20.dp))
+                    .background(UiColor(0x1A4B7BF5))
+                    .border(1.dp, UiColor(0x384B7BF5), RoundedCornerShape(20.dp))
+                    .clickable(onClick = onShowOutput),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("连接设置  ›", color = UiColor(0xFF2652E0), fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+    }
+
     @Composable
     private fun PosterLiveHome(
         service: ProjectionService,
@@ -2313,11 +2446,12 @@ class MainActivity : ComponentActivity() {
             Column(
                 Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                     .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (state.carLifeRunning && state.pictureReady) {
-                    DashboardLivePreview(service, state, fullScreen)
+                    DashboardLivePreview(service, state, fullScreen, showFpsTag = true)
                 }
+                PosterLiveInstrumentCard(state, onShowOutput)
                 DashboardDisplaySettingsCard(state, profile, onShowOutput) { }
                 DashboardAutomationCard(state, service, autoPip, onToggleAutoPip, onOpenPiP, onOpenBatterySettings)
             }

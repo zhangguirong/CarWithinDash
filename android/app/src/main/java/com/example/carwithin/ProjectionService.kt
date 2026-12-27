@@ -131,6 +131,9 @@ internal data class ProjectionState(
     val outputRunning: Boolean = false,
     val testPattern: Boolean = false,
     val fps: Int = DEFAULT_CARLIFE_FPS,
+    /** 每秒刷新的实时接收 / 预览帧率（首页规格副行与投屏页仪表连接模块共用）。 */
+    val liveReceiveFps: Float = 0f,
+    val livePreviewFps: Float = 0f,
     val resolutionMode: CarLifeResolutionMode = DEFAULT_CARLIFE_RESOLUTION_MODE,
     val resolvedCanvasWidth: Int = InstrumentOutput.WIDTH,
     val resolvedCanvasHeight: Int = InstrumentOutput.HEIGHT,
@@ -1275,6 +1278,7 @@ class ProjectionService : Service() {
         mutableState.update {
             it.copy(
                 carLifeRunning = false, pictureReady = false, fullAmapPending = false, source = message,
+                liveReceiveFps = 0f, livePreviewFps = 0f,
                 width = restoreSize?.first ?: it.width,
                 height = restoreSize?.second ?: it.height,
             )
@@ -2050,18 +2054,25 @@ class ProjectionService : Service() {
             val rendered = surfaceDecoder.framesRendered
             val actualWidth = surfaceDecoder.width.takeIf { it > 0 } ?: width
             val actualHeight = surfaceDecoder.height.takeIf { it > 0 } ?: height
+            val receiveFps = (received - lastReceived) * 1000.0 / duration
+            val previewFps = (rendered - lastRendered) * 1000.0 / duration
             val description = String.format(
                 java.util.Locale.ROOT,
                 "CarLife %d×%d · 接收 %.1f / 预览 %.1f FPS",
-                actualWidth, actualHeight,
-                (received - lastReceived) * 1000.0 / duration,
-                (rendered - lastRendered) * 1000.0 / duration,
+                actualWidth, actualHeight, receiveFps, previewFps,
             )
             lastReport = now
             lastReceived = received
             lastRendered = rendered
             android.util.Log.i("CarWithinPreview", description + " · 解码输入丢帧 " + surfaceDecoder.dropped)
-            dispatch { mutableState.update { it.copy(source = description, width = actualWidth, height = actualHeight) } }
+            dispatch {
+                mutableState.update {
+                    it.copy(
+                        source = description, width = actualWidth, height = actualHeight,
+                        liveReceiveFps = receiveFps.toFloat(), livePreviewFps = previewFps.toFloat(),
+                    )
+                }
+            }
             if (surfaceDecoder.needsKeyFrame && now - lastRequested >= 3000) {
                 lastRequested = now
                 receiver.execute { requestFrame() }
