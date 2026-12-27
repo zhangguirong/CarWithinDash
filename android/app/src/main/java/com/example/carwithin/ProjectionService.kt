@@ -323,6 +323,11 @@ class ProjectionService : Service() {
     private var selectedAp: Hotspot? = null
     private var inspection = 0
     private var source: CarLifeSession? = null
+    /** 本次会话是否按「纯地图模式」启动（首页快捷启动使用，不修改「高德完整地图」开关的持久化值）。 */
+    private var sessionFullAmap = false
+    /** 纯地图会话开始前的画布尺寸，结束后恢复首页读数，避免残留车机侧地图分辨率。 */
+    private var preMapWidth = 0
+    private var preMapHeight = 0
     private var output: InstrumentOutput? = null
     private var browser: LanPreviewServer? = null
     @Volatile private var browserAvc: BrowserAvcFeed? = null
@@ -988,9 +993,18 @@ class ProjectionService : Service() {
         withInstrument: Boolean = false,
         canReconnect: Boolean = false,
         host: LocalCarLifeHost? = null,
+        sessionFullMap: Boolean = false,
     ): Boolean {
         if (source != null) return false
         if (state.value.testPattern) stopOutput()
+        sessionFullAmap = sessionFullMap
+        if (sessionFullMap) {
+            preMapWidth = state.value.width
+            preMapHeight = state.value.height
+        } else {
+            preMapWidth = 0
+            preMapHeight = 0
+        }
         keepRunning()
         rejectedCanvas = null
         mutableState.update { it.copy(pendingCarLifeStart = false) }
@@ -1029,11 +1043,15 @@ class ProjectionService : Service() {
         } else prepareInstrument(canReconnect)
     }
 
+    private val fullAmapActive: Boolean
+        get() = Build.VERSION.SDK_INT >= 29 &&
+            (sessionFullAmap || getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false))
+
     private fun canvasKey(host: LocalCarLifeHost?): String? {
         val model = state.value.model
         if (model == InstrumentModel.IMPORTED || host != LocalCarLifeHost.BAIDU_CARLIFE || !model.isInstrument ||
             model.isSymYunmo || model == InstrumentModel.CFMOTO_800MTX || model == InstrumentModel.KAIWEI_T502X ||
-            getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false)) return null
+            fullAmapActive) return null
         return "instrument_canvas_" + model.name + "_" + displayArea(model).encode()
     }
 
@@ -1049,8 +1067,7 @@ class ProjectionService : Service() {
                 browserCanvasSize(width, height)
             }
         } else null
-        val fullAmap = Build.VERSION.SDK_INT >= 29 &&
-            getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false)
+        val fullAmap = fullAmapActive
         val usesPortraitDefault = state.value.model == InstrumentModel.CFMOTO_800MTX ||
             state.value.model == InstrumentModel.KAIWEI_T502X || state.value.model.isSymHusky
         val (preferredWidth, preferredHeight) = if (state.value.model.isSymYunmo) {
@@ -1251,7 +1268,17 @@ class ProjectionService : Service() {
             mutableState.update { it.copy(output = "投屏已停止", outputFailure = null) }
         }
         session.close()
-        mutableState.update { it.copy(carLifeRunning = false, pictureReady = false, fullAmapPending = false, source = message) }
+        val restoreSize = if (sessionFullAmap && preMapWidth > 0 && preMapHeight > 0) preMapWidth to preMapHeight else null
+        sessionFullAmap = false
+        preMapWidth = 0
+        preMapHeight = 0
+        mutableState.update {
+            it.copy(
+                carLifeRunning = false, pictureReady = false, fullAmapPending = false, source = message,
+                width = restoreSize?.first ?: it.width,
+                height = restoreSize?.second ?: it.height,
+            )
+        }
         record(message)
         releaseForegroundIfIdle()
     }
@@ -1316,7 +1343,7 @@ class ProjectionService : Service() {
                     canvasH = height
                     if (output === session && !testPattern && !model.isSymYunmo &&
                         model != InstrumentModel.CFMOTO_800MTX && model != InstrumentModel.KAIWEI_T502X &&
-                        !getSharedPreferences("android_navigation", MODE_PRIVATE).getBoolean("full_amap", false) &&
+                        !fullAmapActive &&
                         (width != profile.width() || height != profile.height())) {
                         scheduleCanvas(instrumentCanvas(profile, displayArea(model), width, height))
                     }

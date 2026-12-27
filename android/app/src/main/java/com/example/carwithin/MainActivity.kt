@@ -84,6 +84,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -155,6 +156,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -227,6 +229,8 @@ class MainActivity : ComponentActivity() {
     private var honorAdapterNeedsHost by mutableStateOf(false)
     private val navigationPreferences by lazy { getSharedPreferences("android_navigation", MODE_PRIVATE) }
     private var fullAmapEnabled by mutableStateOf(false)
+    /** 本次会话按「纯地图模式」启动（首页快捷按钮，不改「高德完整地图」开关）；会话结束后清除。 */
+    private var mapSessionFullAmap by mutableStateOf(false)
     private var unrestricted by mutableStateOf(true)
     /** onResume 递增，触发首页「后台保持」下宿主/自身省电策略状态重新查询。 */
     private var immersiveFullscreen by mutableStateOf(false)
@@ -517,19 +521,27 @@ class MainActivity : ComponentActivity() {
         runCatching { window?.decorView?.postDelayed({ if (resumed) armEnterPipFlag() }, delayMs) }
     }
 
-    private fun startLocalCarLife(service: ProjectionService) {
+    private fun startLocalCarLife(service: ProjectionService, mapMode: Boolean = false) {
         val live = service.state.value
         if (live.model == InstrumentModel.LIKEMOTO && !live.connected && !live.connecting && hasWifiPermission() &&
-            service.connectRememberedPeer(launchWhenReady = true)) return
-        launchLocalCarLife(service)
+            service.connectRememberedPeer(launchWhenReady = true)) {
+            if (mapMode) mapSessionFullAmap = true
+            return
+        }
+        launchLocalCarLife(service, mapMode)
     }
 
-    private fun launchLocalCarLife(service: ProjectionService) {
+    private fun launchLocalCarLife(service: ProjectionService, mapMode: Boolean = false) {
+        mapSessionFullAmap = mapMode
         val host = selectedHost
-        if (!service.startCarLife(withInstrument = true, canReconnect = hasWifiPermission(), host = host)) return
-        service.setFullAmapPending(fullAmapEnabled)
-        if (fullAmapEnabled && !unrestricted) service.record("省电策略未设为无限制，锁屏后 CarLife 会断流")
-        if (host == LocalCarLifeHost.XIAOMI && fullAmapEnabled) warmUpAmapForXiaomi()
+        if (!service.startCarLife(withInstrument = true, canReconnect = hasWifiPermission(), host = host, sessionFullMap = mapMode)) {
+            mapSessionFullAmap = false
+            return
+        }
+        val wantFullMap = fullAmapEnabled || mapMode
+        service.setFullAmapPending(wantFullMap)
+        if (wantFullMap && !unrestricted) service.record("省电策略未设为无限制，锁屏后 CarLife 会断流")
+        if (host == LocalCarLifeHost.XIAOMI && wantFullMap) warmUpAmapForXiaomi()
         if (host == null) service.record("请手动打开系统车联组件或独立百度 CarLife+")
         else {
             // 启动车联组件会把本 App 切到后台，这次离开不应自动进入画中画悬浮窗。
@@ -678,6 +690,7 @@ class MainActivity : ComponentActivity() {
         var showThemePicker by remember { mutableStateOf(false) }
         var posterDiagVisible by remember { mutableStateOf(false) }
         var posterBusy by remember { mutableStateOf(false) }
+        var posterMapBusy by remember { mutableStateOf(false) }
         var posterToast by remember { mutableStateOf<String?>(null) }
         var posterShareBitmap by remember { mutableStateOf<Bitmap?>(null) }
         var posterLiveHidden by remember { mutableStateOf(false) }
@@ -746,7 +759,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(state.carLifeRunning) {
-            if (!state.carLifeRunning) posterLiveHidden = false
+            if (!state.carLifeRunning) {
+                posterLiveHidden = false
+                mapSessionFullAmap = false
+            }
             if (state.carLifeRunning) {
                 if (castStartedAt == 0L) castStartedAt = System.currentTimeMillis()
             } else {
@@ -757,6 +773,19 @@ class MainActivity : ComponentActivity() {
             val message = posterToast ?: return@LaunchedEffect
             delay(2600)
             if (posterToast == message) posterToast = null
+        }
+        fun posterTryLaunch(target: ProjectionService?, mapMode: Boolean) {
+            if (posterBusy || posterMapBusy) return
+            if (mapMode) posterMapBusy = true else posterBusy = true
+            uiScope.launch {
+                val failure = withContext(Dispatchers.IO) { posterLaunchFailure(this@MainActivity) }
+                if (mapMode) posterMapBusy = false else posterBusy = false
+                val live = target?.state?.value
+                if (failure != null) posterToast = failure
+                else if (target != null && live != null && !live.carLifeRunning && !live.connecting && !live.pendingCarLifeStart) {
+                    startLocalCarLife(target, mapMode)
+                }
+            }
         }
         // 观测宿主在后台时链路状态（切回 CarWithin 后宿主进入后台，看 carLifeRunning/pictureReady 是否保持）。
         LaunchedEffect(state.carLifeRunning, state.pictureReady) {
@@ -1491,8 +1520,8 @@ class MainActivity : ComponentActivity() {
             }
                 } else {
                     if (tab == Tab.HOME) {
-                        val posterIdle = homeTheme == HomeTheme.POSTER && (!state.carLifeRunning || posterLiveHidden)
-                        val posterLive = homeTheme == HomeTheme.POSTER && state.carLifeRunning && service != null && !posterLiveHidden
+                        val posterIdle = homeTheme != HomeTheme.CLASSIC && (!state.carLifeRunning || posterLiveHidden)
+                        val posterLive = homeTheme != HomeTheme.CLASSIC && state.carLifeRunning && service != null && !posterLiveHidden
                         if (posterIdle) {
                             val vehicle = resolveDashboardVehicle(vehicleProfile, state)
                             val yearLabel = vehicle.year.takeIf { it.isNotBlank() }?.let {
@@ -1510,6 +1539,7 @@ class MainActivity : ComponentActivity() {
                                 title = vehicle.model.ifBlank { "车型" },
                                 subtitle = posterSubtitle,
                                 subtitleDot = posterVehicleColorDot(vehicle.color),
+                                dark = homeTheme == HomeTheme.DARK,
                                 wifiOn = posterIp != null,
                                 wifiConnecting = state.connecting,
                                 wifiSsid = state.hotspot?.ssid ?: posterSsid,
@@ -1523,10 +1553,11 @@ class MainActivity : ComponentActivity() {
                                 specRest = "${state.displayFps} FPS · $posterChannel",
                                 hero = heroBitmap,
                                 launchBusy = posterBusy,
+                                mapBusy = posterMapBusy,
                                 launchTitle = when {
                                     state.connecting || state.pendingCarLifeStart -> "取消连接"
-                                    state.carLifeRunning -> "停止 CarLife"
-                                    else -> "启动 CarLife"
+                                    state.carLifeRunning -> "停止投屏"
+                                    else -> "启动投屏"
                                 },
                                 onCastClick = {
                                     if (state.carLifeRunning) {
@@ -1550,18 +1581,18 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onLaunch = {
-                                    if (state.connecting || state.pendingCarLifeStart || state.carLifeRunning) {
-                                        service?.stopCarLife()
-                                    } else if (!posterBusy) {
-                                        posterBusy = true
-                                        uiScope.launch {
-                                            val failure = withContext(Dispatchers.IO) {
-                                                posterLaunchFailure(this@MainActivity)
-                                            }
-                                            posterBusy = false
-                                            if (failure != null) posterToast = failure
-                                            else if (service != null && !state.carLifeRunning) startLocalCarLife(service)
+                                    val live = service?.state?.value ?: state
+                                    if (live.connecting || live.pendingCarLifeStart || live.carLifeRunning) service?.stopCarLife()
+                                    else posterTryLaunch(service, mapMode = false)
+                                },
+                                onMapLaunch = {
+                                    val live = service?.state?.value ?: state
+                                    when {
+                                        live.carLifeRunning -> if (live.pictureReady && service != null) {
+                                            uiScope.launch { openFullAmap(service, live.width, live.height, resumeExisting = true) }
                                         }
+                                        live.connecting || live.pendingCarLifeStart -> Unit
+                                        else -> posterTryLaunch(service, mapMode = true)
                                     }
                                 },
                             )
@@ -1612,7 +1643,7 @@ class MainActivity : ComponentActivity() {
                         DashboardWifi(service, state)
                     }
                 }
-                val hidePosterTabBar = homeTheme == HomeTheme.POSTER && tab == Tab.HOME && state.carLifeRunning && !posterLiveHidden
+                val hidePosterTabBar = homeTheme != HomeTheme.CLASSIC && tab == Tab.HOME && state.carLifeRunning && !posterLiveHidden
                 if (!hidePosterTabBar) {
                     val selectTabIndex: (Int) -> Unit = { index ->
                         val target = Tab.entries[index]
@@ -1621,10 +1652,11 @@ class MainActivity : ComponentActivity() {
                             page = if (target == Tab.SETTINGS) Page.SETTINGS else Page.HOME
                         }
                     }
-                    if (homeTheme == HomeTheme.POSTER) {
+                    if (homeTheme != HomeTheme.CLASSIC) {
                         PosterTabBar(
                             selectedIndex = tab.ordinal,
                             onSelect = selectTabIndex,
+                            dark = homeTheme == HomeTheme.DARK,
                             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                                 .padding(horizontal = 18.dp).padding(bottom = 8.dp),
                         )
@@ -1698,18 +1730,19 @@ class MainActivity : ComponentActivity() {
         }
         if (showThemePicker) {
             val themeVehicle = resolveDashboardVehicle(vehicleProfile, state)
-            val themeTitle = listOf(themeVehicle.brand, themeVehicle.model)
-                .filter { it.isNotBlank() }.joinToString(" ").ifBlank { "车辆" }
+            val themeYear = themeVehicle.year.takeIf { it.isNotBlank() }?.let {
+                if (it.endsWith("款")) it else "${it}款"
+            }
+            val themeSubtitle = listOf(themeVehicle.color, themeYear)
+                .filterNotNull().filter { it.isNotBlank() }
+                .joinToString(" · ").ifBlank { "车型配置" }
+            val themeChannel = when {
+                state.imported != null -> "车型库"
+                state.model.isSymYunmo -> "Yunmo"
+                else -> "EasyConn"
+            }
             PosterThemePickerDialog(
                 current = homeTheme,
-                data = PosterPreviewData(
-                    title = themeTitle,
-                    greeting = "欢迎回来",
-                    vehicleName = themeTitle,
-                    wifiText = if (posterIp != null) "Wi-Fi 已连接" else "Wi-Fi 未连接",
-                    playbackText = if (state.carLifeRunning) "投屏运行中" else "投屏未开始",
-                    hasImage = heroBitmap != null,
-                ),
                 onDismiss = { showThemePicker = false },
                 onConfirm = { theme ->
                     HomeThemeStore.save(this@MainActivity, theme)
@@ -1719,7 +1752,51 @@ class MainActivity : ComponentActivity() {
                     page = Page.HOME
                 },
                 onPreviewTheme = { },
-            )
+            ) { theme, modifier ->
+                // 真实首页按 360×640 等比缩小渲染（降低密度），含当前选中的车辆图片与实时状态
+                BoxWithConstraints(modifier.background(UiColor(if (theme == HomeTheme.DARK) 0xFF05060B else 0xFFEEF2F7))) {
+                    val baseDensity = LocalDensity.current
+                    val previewScale = maxWidth / 360.dp
+                    val previewDensity = Density(density = baseDensity.density * previewScale, fontScale = 1f)
+                    CompositionLocalProvider(LocalDensity provides previewDensity) {
+                        Box(Modifier.fillMaxSize()) {
+                            when (theme) {
+                                HomeTheme.CLASSIC -> DashboardHome(
+                                    service = service, state = state,
+                                    showOutput = {}, fullScreen = {}, showLiveSurface = false,
+                                    vehicleProfile = vehicleProfile, vehicleHero = heroBitmap,
+                                    editVehicle = {}, autoPip = autoPip,
+                                    onToggleAutoPip = {}, onOpenPiP = {}, onOpenBatterySettings = {},
+                                )
+                                else -> PosterHome(
+                                    title = themeVehicle.model.ifBlank { "车型" },
+                                    subtitle = themeSubtitle,
+                                    subtitleDot = posterVehicleColorDot(themeVehicle.color),
+                                    dark = theme == HomeTheme.DARK,
+                                    wifiOn = posterIp != null,
+                                    wifiConnecting = false,
+                                    wifiSsid = state.hotspot?.ssid ?: posterSsid,
+                                    wifiIp = posterIp,
+                                    instrumentOn = state.carLifeRunning && state.connected && state.pictureReady,
+                                    instrumentConnecting = state.carLifeRunning && !state.pictureReady,
+                                    instrumentDetail = if (state.model.isSymYunmo) "三阳 Yunmo · 8200" else "EasyConn · 10930",
+                                    displayed = state.carLifeRunning && !posterLiveHidden,
+                                    castStartedAt = castStartedAt,
+                                    specPrimary = "${state.width}×${state.height}",
+                                    specRest = "${state.displayFps} FPS · $themeChannel",
+                                    hero = heroBitmap,
+                                    launchBusy = false,
+                                    mapBusy = false,
+                                    launchTitle = if (state.carLifeRunning) "停止投屏" else "启动投屏",
+                                    onCastClick = {}, onOpenWifiSettings = {}, onCarStatus = {},
+                                    onChangeVehicle = {}, onDiagnostics = {}, onShare = {},
+                                    onLaunch = {}, onMapLaunch = {},
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
         if (posterDiagVisible) {
             Dialog(
@@ -3439,7 +3516,7 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun previewView(context: Context, service: ProjectionService) = PreviewView(context, service, { fullAmapEnabled }) {
+    private fun previewView(context: Context, service: ProjectionService) = PreviewView(context, service, { fullAmapEnabled || mapSessionFullAmap }) {
         if (!service.state.value.fullAmapPending) {
             val state = service.state.value
             lifecycleScope.launch { openFullAmap(service, state.width, state.height, resumeExisting = true) }
@@ -3458,7 +3535,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private suspend fun openFullAmap(service: ProjectionService, width: Int, height: Int, resumeExisting: Boolean = false) {
-        if (Build.VERSION.SDK_INT < 29 || !fullAmapEnabled) return
+        if (Build.VERSION.SDK_INT < 29 || !(fullAmapEnabled || mapSessionFullAmap)) return
         val amap = if (resumeExisting || selectedHost == LocalCarLifeHost.XIAOMI) {
             // The regular launcher brings the map task forward without ending current guidance.
             packageManager.getLaunchIntentForPackage("com.autonavi.minimap")
@@ -3472,7 +3549,7 @@ class MainActivity : ComponentActivity() {
         val tasks = getSystemService(ActivityManager::class.java)
         var reason = ""
         repeat(8) {
-            if (!fullAmapEnabled || !service.state.value.pictureReady) return
+            if (!(fullAmapEnabled || mapSessionFullAmap) || !service.state.value.pictureReady) return
             val screens = displays.displays.mapNotNull { display ->
                 runCatching {
                     val mode = display.mode
