@@ -681,6 +681,8 @@ class MainActivity : ComponentActivity() {
         var posterToast by remember { mutableStateOf<String?>(null) }
         var posterShareBitmap by remember { mutableStateOf<Bitmap?>(null) }
         var posterLiveHidden by remember { mutableStateOf(false) }
+        var posterCarStatusVisible by remember { mutableStateOf(false) }
+        var castStartedAt by remember { mutableStateOf(0L) }
         val uiScope = rememberCoroutineScope()
         val heroBitmap by produceState<ImageBitmap?>(initialValue = null, catalogSelection?.imagePath) {
             val selection = catalogSelection
@@ -738,8 +740,18 @@ class MainActivity : ComponentActivity() {
         val posterIp by produceState<String?>(initialValue = null, state.connected, state.hotspot, resumed, homeTheme) {
             value = withContext(Dispatchers.IO) { posterLocalIPv4(this@MainActivity) }
         }
+        val posterSsid by produceState<String?>(initialValue = null, state.hotspot?.ssid, state.connected, posterIp, resumed, homeTheme) {
+            value = withContext(Dispatchers.IO) {
+                state.hotspot?.ssid ?: this@MainActivity.wifiSnapshot(service).first
+            }
+        }
         LaunchedEffect(state.carLifeRunning) {
             if (!state.carLifeRunning) posterLiveHidden = false
+            if (state.carLifeRunning) {
+                if (castStartedAt == 0L) castStartedAt = System.currentTimeMillis()
+            } else {
+                castStartedAt = 0L
+            }
         }
         LaunchedEffect(posterToast) {
             val message = posterToast ?: return@LaunchedEffect
@@ -1483,13 +1495,32 @@ class MainActivity : ComponentActivity() {
                         val posterLive = homeTheme == HomeTheme.POSTER && state.carLifeRunning && service != null && !posterLiveHidden
                         if (posterIdle) {
                             val vehicle = resolveDashboardVehicle(vehicleProfile, state)
+                            val yearLabel = vehicle.year.takeIf { it.isNotBlank() }?.let {
+                                if (it.endsWith("款")) it else "${it}款"
+                            }
+                            val posterSubtitle = listOf(vehicle.color, yearLabel)
+                                .filterNotNull().filter { it.isNotBlank() }
+                                .joinToString(" · ").ifBlank { "车型配置" }
+                            val posterChannel = when {
+                                state.imported != null -> "车型库"
+                                state.model.isSymYunmo -> "Yunmo"
+                                else -> "EasyConn"
+                            }
                             PosterHome(
                                 title = vehicle.model.ifBlank { "车型" },
+                                subtitle = posterSubtitle,
+                                subtitleDot = posterVehicleColorDot(vehicle.color),
                                 wifiOn = posterIp != null,
                                 wifiConnecting = state.connecting,
+                                wifiSsid = state.hotspot?.ssid ?: posterSsid,
+                                wifiIp = posterIp,
                                 instrumentOn = state.carLifeRunning && state.connected && state.pictureReady,
                                 instrumentConnecting = state.connecting || (state.carLifeRunning && !state.pictureReady),
+                                instrumentDetail = if (state.model.isSymYunmo) "三阳 Yunmo · 8200" else "EasyConn · 10930",
                                 displayed = state.carLifeRunning,
+                                castStartedAt = castStartedAt,
+                                specPrimary = "${state.width}×${state.height}",
+                                specRest = "${state.displayFps} FPS · $posterChannel",
                                 hero = heroBitmap,
                                 launchBusy = posterBusy,
                                 launchTitle = when {
@@ -1504,6 +1535,11 @@ class MainActivity : ComponentActivity() {
                                         posterLiveHidden = false
                                     }
                                 },
+                                onOpenWifiSettings = {
+                                    tab = Tab.WIFI
+                                    page = Page.HOME
+                                },
+                                onCarStatus = { posterCarStatusVisible = true },
                                 onChangeVehicle = { showCatalogPicker = true },
                                 onDiagnostics = { posterDiagVisible = true },
                                 onShare = {
@@ -1527,10 +1563,6 @@ class MainActivity : ComponentActivity() {
                                             else if (service != null && !state.carLifeRunning) startLocalCarLife(service)
                                         }
                                     }
-                                },
-                                onWifiClick = {
-                                    tab = Tab.WIFI
-                                    page = Page.HOME
                                 },
                             )
                         } else if (posterLive) {
@@ -1695,6 +1727,19 @@ class MainActivity : ComponentActivity() {
                 properties = DialogProperties(usePlatformDefaultWidth = false),
             ) {
                 PosterDiagnosticsOverlay(state) { posterDiagVisible = false }
+            }
+        }
+        if (posterCarStatusVisible) {
+            val statusVehicle = resolveDashboardVehicle(vehicleProfile, state)
+            Dialog(
+                onDismissRequest = { posterCarStatusVisible = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                PosterCarStatusPage(
+                    vehicleName = statusVehicle.model.ifBlank { "车型" },
+                    colorName = statusVehicle.color,
+                    onBack = { posterCarStatusVisible = false },
+                )
             }
         }
         posterShareBitmap?.let { shot ->

@@ -55,10 +55,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -110,6 +112,7 @@ import java.io.InputStream
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -137,7 +140,7 @@ object HomeThemeStore {
     }
 }
 
-private object PosterColors {
+internal object PosterColors {
     val statusBar = Color(0xFFEEF0F3)
     val topBar = Color(0xFFF4F5F7)
     val heroTop = Color(0xFFF5F6F8)
@@ -167,7 +170,7 @@ private object PosterColors {
  * 无方形水波纹的按压反馈：去除默认 ripple 底色，改为轻微缩放，避免按钮按下时出现方形灰底。
  */
 @Composable
-private fun Modifier.posterPressable(enabled: Boolean = true, onClick: () -> Unit): Modifier {
+internal fun Modifier.posterPressable(enabled: Boolean = true, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -182,27 +185,60 @@ private fun Modifier.posterPressable(enabled: Boolean = true, onClick: () -> Uni
         .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
 }
 
+private fun formatPosterDuration(seconds: Long): String {
+    val total = seconds.coerceAtLeast(0L)
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s) else String.format(Locale.US, "%02d:%02d", m, s)
+}
+
+/** 车型配色 → 标题副行小圆点颜色。 */
+internal fun posterVehicleColorDot(color: String): Color = when {
+    color.contains("紫") -> Color(0xFF6E5A9C)
+    color.contains("蓝") -> Color(0xFF2F63E8)
+    color.contains("红") -> Color(0xFFDE3E52)
+    color.contains("绿") -> Color(0xFF1AAD66)
+    color.contains("黑") -> Color(0xFF2F3138)
+    color.contains("白") -> Color(0xFFCFD5DE)
+    color.contains("灰") -> Color(0xFF8B93A2)
+    color.contains("黄") || color.contains("金") -> Color(0xFFE5A024)
+    else -> Color(0xFF6B768E)
+}
+
 /**
- * 全幅拉通海报首页：灰阶渐变 + 红蓝光晕铺满整屏，顶部仅居中车型名，
- * 左上 Wi‑Fi / 仪表玻璃状态芯片，右上投屏状态块，右侧竖栏，底部居中玻璃启动按钮；3 Tab 由宿主悬浮覆盖。
+ * 全幅拉通海报首页（参考图风格）：
+ * 顶部左对齐车型名 + 配色/年份副行，右上投屏状态圆按钮；
+ * 左上读数区（待机「准备就绪」/ 投屏中「本次投屏时长」+ 细进度条 + 规格副行）与其正下方的
+ * Wi‑Fi / 仪表两枚状态胶囊；居中车图；右侧「车况」竖签 + 悬浮分享小圆按钮；
+ * 底部启动/停止主卡 + 换车型 / 连接诊断两枚 bento 卡；底部 3 Tab 由宿主悬浮覆盖。
  */
 @Composable
 internal fun PosterHome(
     title: String,
+    subtitle: String,
+    subtitleDot: Color,
     wifiOn: Boolean,
     wifiConnecting: Boolean,
+    wifiSsid: String?,
+    wifiIp: String?,
     instrumentOn: Boolean,
     instrumentConnecting: Boolean,
+    instrumentDetail: String,
     displayed: Boolean,
+    castStartedAt: Long,
+    specPrimary: String,
+    specRest: String,
     hero: ImageBitmap?,
     launchBusy: Boolean,
     launchTitle: String,
     onCastClick: () -> Unit,
+    onOpenWifiSettings: () -> Unit,
+    onCarStatus: () -> Unit,
     onChangeVehicle: () -> Unit,
     onDiagnostics: () -> Unit,
     onShare: () -> Unit,
     onLaunch: () -> Unit,
-    onWifiClick: () -> Unit,
 ) {
     val context = LocalContext.current
     val animator = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }
@@ -211,18 +247,41 @@ internal fun PosterHome(
     val transition = rememberInfiniteTransition(label = "posterMotion")
     val sweep by transition.animateFloat(
         initialValue = -26f, targetValue = 26f,
-        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Reverse), label = "sweep",
+        animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Reverse), label = "sweep",
     )
     val flow by transition.animateFloat(
         initialValue = 0f, targetValue = 64f,
-        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "flow",
+        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "flow",
     )
     val floatY by transition.animateFloat(
-        initialValue = 0f, targetValue = -5f,
-        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Reverse), label = "float",
+        initialValue = 0f, targetValue = -4f,
+        animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing), RepeatMode.Reverse), label = "float",
     )
 
-    // 仪表状态小面板：出现在仪表芯片右侧（同 46dp 大小），2.4s 后自动收起
+    // 本次投屏时长（投屏中返回首页时计时）
+    var elapsedSec by remember { mutableStateOf(0L) }
+    LaunchedEffect(displayed, castStartedAt) {
+        if (displayed && castStartedAt > 0L) {
+            while (true) {
+                elapsedSec = ((System.currentTimeMillis() - castStartedAt) / 1000L).coerceAtLeast(0L)
+                delay(1000)
+            }
+        } else {
+            elapsedSec = 0L
+        }
+    }
+
+    // Wi‑Fi 提示胶囊：点击左侧 Wi‑Fi 状态胶囊弹出 SSID + IP，2.8s 自动收起；点击提示进入 WiFi 设置
+    var wifiToastVisible by remember { mutableStateOf(false) }
+    var wifiToastTick by remember { mutableStateOf(0) }
+    LaunchedEffect(wifiToastTick) {
+        if (wifiToastVisible) {
+            delay(2800)
+            wifiToastVisible = false
+        }
+    }
+
+    // 仪表状态小面板：点仪表胶囊后从右侧滑入，2.4s 后自动收起
     var showInstrumentPanel by remember { mutableStateOf(false) }
     var panelTick by remember { mutableStateOf(0) }
     LaunchedEffect(panelTick) {
@@ -231,226 +290,400 @@ internal fun PosterHome(
             showInstrumentPanel = false
         }
     }
+
+    val wifiText = when {
+        wifiOn -> "Wi‑Fi 已连接"
+        wifiConnecting -> "正在连接 Wi‑Fi"
+        else -> "Wi‑Fi 未连接"
+    }
+    val instrumentText = when {
+        instrumentOn -> "仪表已连接"
+        instrumentConnecting -> "仪表连接中"
+        else -> "仪表未连接"
+    }
     val instrumentTone = when {
         instrumentOn -> Color(0xFF1AAD66)
         instrumentConnecting -> Color(0xFFE5A024)
         else -> Color(0xFF9AA1AC)
-    }
-    val instrumentLabel = when {
-        instrumentOn -> "已连接"
-        instrumentConnecting -> "连接中"
-        else -> "未连接"
     }
 
     Box(
         Modifier.fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFFF8F9FB), Color(0xFFEFF1F5), Color(0xFFE3E7EE), Color(0xFFD8DDE6))
+                    listOf(Color(0xFFF7F9FC), Color(0xFFEEF2F7), Color(0xFFE3E9F1), Color(0xFFD8DEE8))
                 )
             )
             .drawBehind {
                 // 红/蓝光晕
                 drawRect(
                     Brush.radialGradient(
-                        listOf(Color(0x42DE3E52), Color.Transparent),
-                        center = Offset(size.width * 0.12f, size.height * 0.80f), radius = size.width * 0.72f,
+                        listOf(Color(0x33DE3E52), Color.Transparent),
+                        center = Offset(size.width * 0.25f, size.height * 0.48f), radius = size.width * 0.62f,
                     )
                 )
                 drawRect(
                     Brush.radialGradient(
-                        listOf(Color(0x382A74EC), Color.Transparent),
-                        center = Offset(size.width * 0.94f, size.height * 0.72f), radius = size.width * 0.62f,
+                        listOf(Color(0x332A74EC), Color.Transparent),
+                        center = Offset(size.width * 0.92f, size.height * 0.47f), radius = size.width * 0.58f,
                     )
                 )
                 // 斜向光带
-                val beamCenterY = size.height * 0.44f
+                val beamCenterY = size.height * 0.36f
                 rotate(-8f, pivot = Offset(size.width * 0.5f, beamCenterY)) {
                     val shift = if (motion) sweep.dp.toPx() else 0f
-                    val bandWidth = size.width * 1.5f
+                    val bandWidth = size.width * 1.6f
                     drawRect(
                         brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, Color(0x38E84848), Color(0xD9FFFFFF), Color(0x382D7DEB), Color.Transparent),
-                            startX = -size.width * 0.25f + shift, endX = -size.width * 0.25f + shift + bandWidth,
+                            colors = listOf(Color.Transparent, Color(0x29E84848), Color(0xB8FFFFFF), Color(0x292D7DEB), Color.Transparent),
+                            startX = -size.width * 0.3f + shift, endX = -size.width * 0.3f + shift + bandWidth,
                         ),
-                        topLeft = Offset(-size.width * 0.25f + shift, beamCenterY - 40.dp.toPx()),
-                        size = Size(bandWidth, 80.dp.toPx()),
+                        topLeft = Offset(-size.width * 0.3f + shift, beamCenterY - 50.dp.toPx()),
+                        size = Size(bandWidth, 100.dp.toPx()),
                     )
                 }
                 // 地面速度线
-                val groundY = size.height * 0.705f
+                val groundY = size.height * 0.545f
                 val lineShift = if (motion) flow.dp.toPx() else 0f
                 var x = -64.dp.toPx() + lineShift
                 while (x < size.width + 64.dp.toPx()) {
-                    drawLine(Color(0x262A3448), Offset(x, groundY), Offset(x, groundY + size.height * 0.085f), strokeWidth = 2.dp.toPx())
+                    drawLine(Color(0x242A3448), Offset(x, groundY), Offset(x, groundY + 30.dp.toPx()), strokeWidth = 2.dp.toPx())
                     x += 64.dp.toPx()
                 }
             },
     ) {
-        // 车辆图：保持原有显示尺寸（宽 屏宽-68dp、高 238dp）不变，改为左右对称留白实现严格居中；
-        // 居中后与右侧竖栏仍留有间隙，不重叠
-        if (hero != null) {
-            Image(
-                bitmap = hero, contentDescription = "当前车型", contentScale = ContentScale.Fit,
-                modifier = Modifier.align(Alignment.Center)
-                    .padding(start = 34.dp, end = 34.dp, top = 44.dp, bottom = 128.dp)
-                    .fillMaxWidth().height(238.dp)
-                    .graphicsLayer { translationY = if (motion) floatY.dp.toPx() else 0f },
-            )
-        } else {
-            Image(
-                painter = painterResource(R.drawable.brand_sym), contentDescription = "SYM",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.align(Alignment.Center).padding(bottom = 30.dp).width(132.dp).height(50.dp),
-            )
-        }
-
-        // 顶部：仅居中车型名（去掉左上角操作按钮）
-        Row(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                title, color = PosterColors.ink, fontSize = 17.5.sp, fontWeight = FontWeight.ExtraBold,
-                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        // 右上投屏状态块（回到原位置：海报区右上角，带状态点；投屏中点击回到投屏页）
-        Box(
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 16.dp)
-                .size(46.dp)
-                .posterPressable(enabled = displayed, onClick = onCastClick)
-                .shadow(
-                    10.dp, RoundedCornerShape(16.dp),
-                    ambientColor = if (displayed) Color(0x551AAD66) else Color(0x22203050),
-                    spotColor = if (displayed) Color(0x551AAD66) else Color(0x22203050),
+        Box(Modifier.fillMaxSize().statusBarsPadding()) {
+            // 车辆图：放大到 328×266 显示区（宽 = 屏宽 - 32dp），水平居中；略上移避开底部主卡
+            if (hero != null) {
+                Image(
+                    bitmap = hero, contentDescription = "当前车型", contentScale = ContentScale.Fit,
+                    modifier = Modifier.align(Alignment.Center).offset(y = (-40).dp)
+                        .fillMaxWidth().padding(horizontal = 16.dp).height(266.dp)
+                        .graphicsLayer { translationY = if (motion) floatY.dp.toPx() else 0f },
                 )
-                .clip(RoundedCornerShape(16.dp))
-                .background(Brush.linearGradient(listOf(Color(0xE0FFFFFF), Color(0x94FFFFFF))))
-                .border(1.dp, Color(0xF2FFFFFF), RoundedCornerShape(16.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_poster_cast),
-                contentDescription = if (displayed) "正在投屏" else "投屏未启动",
-                tint = if (displayed) Color(0xFF15824E) else PosterColors.ink, modifier = Modifier.size(23.dp),
-            )
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp).size(15.dp)
-                    .clip(CircleShape).background(Color.White).border(1.dp, Color(0xFFF4F6FA), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier.size(9.dp).clip(CircleShape)
-                        .background(if (displayed) Color(0xFF1AAD66) else Color(0xFFA2A9B4)),
+            } else {
+                Image(
+                    painter = painterResource(R.drawable.brand_sym), contentDescription = "SYM",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.align(Alignment.Center).offset(y = (-24).dp).width(140.dp).height(54.dp),
                 )
             }
-        }
 
-        // 左上状态芯片：Wi‑Fi（点击跳 WiFi 设置）/ 仪表（点击在右侧展开同尺寸连接状态）
-        Column(
-            Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 64.dp, start = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            PosterStatusChip(iconRes = R.drawable.ic_poster_wifi, label = "Wi-Fi", on = wifiOn, connecting = wifiConnecting, onClick = onWifiClick)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PosterStatusChip(
-                    iconRes = R.drawable.ic_poster_gauge, label = "仪表", on = instrumentOn, connecting = instrumentConnecting,
+            // 顶部：左对齐车型名 + 配色/年份副行（右侧为投屏状态圆按钮留 74dp）
+            Column(
+                Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 4.dp, end = 74.dp),
+            ) {
+                Text(
+                    title, color = PosterColors.ink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.1.sp, lineHeight = 23.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        Modifier.size(7.dp).clip(CircleShape).background(subtitleDot)
+                            .border(1.dp, Color(0x24FFFFFF), CircleShape),
+                    )
+                    Text(
+                        subtitle, color = Color(0xFF687181), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            // 右上：投屏状态圆按钮（与标题同一行；投屏中变绿，点击进入已投屏页）
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 16.dp).size(42.dp)
+                    .posterPressable(enabled = displayed, onClick = onCastClick)
+                    .shadow(
+                        8.dp, CircleShape,
+                        ambientColor = if (displayed) Color(0x331AAD66) else Color(0x1F1E2C50),
+                        spotColor = if (displayed) Color(0x331AAD66) else Color(0x1F1E2C50),
+                    )
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(Color(0xE6FFFFFF), Color(0x99FFFFFF))))
+                    .border(1.dp, Color(0xF5FFFFFF), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_poster_cast),
+                    contentDescription = if (displayed) "正在投屏，点击进入投屏页" else "投屏未启动",
+                    tint = if (displayed) Color(0xFF15824E) else PosterColors.ink, modifier = Modifier.size(21.dp),
+                )
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp).size(14.dp)
+                        .clip(CircleShape).background(Color.White).border(1.dp, Color(0xFFF4F6FA), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(8.dp).clip(CircleShape)
+                            .background(if (displayed) Color(0xFF1AAD66) else Color(0xFFA2A9B4)),
+                    )
+                }
+            }
+
+            // 左上读数区：待机「准备就绪」/ 投屏中「本次投屏时长」+ 细进度条 + 规格副行
+            Column(Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 52.dp)) {
+                if (displayed) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(
+                            formatPosterDuration(elapsedSec), color = PosterColors.ink, fontSize = 30.sp,
+                            fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp, lineHeight = 32.sp, maxLines = 1,
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Column {
+                            Text("本次投屏", color = Color(0xFF667080), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, lineHeight = 12.sp)
+                            Text("运行中", color = Color(0xFF15824E), fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 13.sp)
+                        }
+                    }
+                } else {
+                    Text(
+                        "准备就绪", color = PosterColors.ink, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.2.sp, lineHeight = 30.sp, maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Box(
+                    Modifier.width(104.dp).height(3.5.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x1C283C64)),
+                ) {
+                    Box(
+                        Modifier.fillMaxHeight().fillMaxWidth(if (displayed) 0.64f else 0.72f)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    if (displayed) listOf(Color(0xFF1AAD66), Color(0xFF37D3FF))
+                                    else listOf(Color(0xFF4B7BF5), Color(0xFF37D3FF))
+                                )
+                            ),
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(specPrimary, color = Color(0xFF4E5666), fontSize = 9.2.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(" · $specRest", color = Color(0xFF7A8392), fontSize = 9.2.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+
+            // 状态胶囊：Wi‑Fi 在上、仪表在下（读数区正下方）
+            Column(
+                Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 114.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                PosterStatusPill(
+                    text = wifiText, on = wifiOn, connecting = wifiConnecting,
                     onClick = {
-                        showInstrumentPanel = true
-                        panelTick++
+                        wifiToastVisible = true
+                        wifiToastTick++
                     },
                 )
-                AnimatedVisibility(
-                    visible = showInstrumentPanel,
-                    enter = slideInHorizontally(animationSpec = tween(260, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(160)),
-                    exit = slideOutHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140)),
-                ) {
-                    Column(
-                        Modifier.size(46.dp)
-                            .shadow(
-                                10.dp, RoundedCornerShape(16.dp),
-                                ambientColor = if (instrumentOn) Color(0x551AAD66) else Color(0x22203050),
-                                spotColor = if (instrumentOn) Color(0x551AAD66) else Color(0x22203050),
-                            )
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Brush.linearGradient(listOf(Color(0xF2FFFFFF), Color(0xE6FFFFFF))))
-                            .border(1.dp, Color(0xF2FFFFFF), RoundedCornerShape(16.dp)),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PosterStatusPill(
+                        text = instrumentText, on = instrumentOn, connecting = instrumentConnecting,
+                        onClick = {
+                            showInstrumentPanel = true
+                            panelTick++
+                        },
+                    )
+                    AnimatedVisibility(
+                        visible = showInstrumentPanel,
+                        enter = slideInHorizontally(animationSpec = tween(260, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(160)),
+                        exit = slideOutHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140)),
                     ) {
-                        Box(Modifier.size(9.dp).clip(CircleShape).background(instrumentTone))
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            instrumentLabel, color = instrumentTone, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
-                        )
+                        Row(
+                            Modifier.shadow(8.dp, RoundedCornerShape(12.dp), ambientColor = Color(0x1F203050), spotColor = Color(0x1F203050))
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Brush.linearGradient(listOf(Color(0xF2FFFFFF), Color(0xE6FFFFFF))))
+                                .border(1.dp, Color(0xF2FFFFFF), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(instrumentTone))
+                            Column {
+                                Text(
+                                    instrumentText, color = if (instrumentOn) Color(0xFF15824E) else Color(0xFF525B6B),
+                                    fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                                )
+                                Text(
+                                    instrumentDetail, color = Color(0xFF8B93A2), fontSize = 8.sp,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        // 右侧竖栏：换车型 / 诊断 / 分享（贴右 8dp，为居中车图让出更多间隙）
-        Column(
-            Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 216.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            PosterRailButton(label = "换车型", iconRes = R.drawable.ic_poster_swap, onClick = onChangeVehicle)
-            PosterRailButton(label = "诊断", iconRes = R.drawable.ic_poster_pulse, onClick = onDiagnostics)
-            PosterRailButton(label = "分享", iconRes = R.drawable.ic_poster_share, onClick = onShare)
-        }
+            // 右侧「车况」竖向签：贴右边缘 24×72dp，左圆角 12，玻璃底 + 蓝点 + 竖排文字 + ›
+            Column(
+                Modifier.align(Alignment.TopEnd).padding(top = 184.dp).width(24.dp).height(72.dp)
+                    .posterPressable(onClick = onCarStatus)
+                    .shadow(
+                        8.dp, RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp),
+                        ambientColor = Color(0x1A1E2C50), spotColor = Color(0x1A1E2C50),
+                    )
+                    .clip(RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xD6FFFFFF), Color(0x8CFFFFFF))))
+                    .border(1.dp, Color(0xF5FFFFFF), RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF4B7BF5)))
+                Spacer(Modifier.height(4.dp))
+                Text("车", color = Color(0xFF4E5666), fontSize = 9.sp, fontWeight = FontWeight.Bold, lineHeight = 11.sp)
+                Text("况", color = Color(0xFF4E5666), fontSize = 9.sp, fontWeight = FontWeight.Bold, lineHeight = 11.sp)
+                Spacer(Modifier.height(2.dp))
+                Text("›", color = Color(0xFF8B93A2), fontSize = 11.sp, fontWeight = FontWeight.Bold, lineHeight = 11.sp)
+            }
 
-        // 启动 / 停止 CarLife：居中的轻量玻璃胶囊（自适应宽度 + 蓝色渐变图标 + 细渐变描边），融入浅色页面不突兀
-        val stopping = launchTitle.startsWith("停止") || launchTitle.startsWith("取消")
-        val accentStart = if (stopping) Color(0xFFF06A6A) else Color(0xFF4B7BF5)
-        val accentEnd = if (stopping) Color(0xFFD53B3B) else Color(0xFF2652E0)
-        val rimColors = if (stopping) listOf(Color(0xFFFFB0A0), Color(0xFFE84848), Color(0xFFFF8A7A))
-            else listOf(Color(0xFF6EA8FF), Color(0xFF8A6BFF), Color(0xFF37D3FF))
-        Box(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                .padding(bottom = 104.dp)
-                .height(56.dp)
-                .posterPressable(enabled = !launchBusy, onClick = onLaunch)
-                .shadow(
-                    14.dp, RoundedCornerShape(28.dp),
-                    ambientColor = if (stopping) Color(0x33D53B3B) else Color(0x3D2652E0),
-                    spotColor = if (stopping) Color(0x33D53B3B) else Color(0x3D2652E0),
-                )
-                .clip(RoundedCornerShape(28.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFAFFFFFF), Color(0xEDF2F6FD))))
-                .border(1.5.dp, Brush.linearGradient(rimColors), RoundedCornerShape(28.dp))
-                .padding(start = 10.dp, end = 16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // 右侧悬浮分享小圆按钮（30dp，位于车况竖签下方）
+            Column(
+                Modifier.align(Alignment.TopEnd).padding(top = 276.dp, end = 8.dp).posterPressable(onClick = onShare),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Box(
-                    Modifier.size(38.dp)
-                        .shadow(
-                            6.dp, RoundedCornerShape(19.dp),
-                            ambientColor = if (stopping) Color(0x55D53B3B) else Color(0x552652E0),
-                            spotColor = if (stopping) Color(0x55D53B3B) else Color(0x552652E0),
+                    Modifier.size(30.dp)
+                        .shadow(4.dp, CircleShape, ambientColor = Color(0x17203C50), spotColor = Color(0x17203C50))
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(Color(0xD6FFFFFF), Color(0x85FFFFFF))))
+                        .border(1.dp, Color(0xEBFFFFFF), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_poster_share), contentDescription = "分享",
+                        tint = Color(0xFF252932), modifier = Modifier.size(14.dp),
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "分享", color = Color(0xFF4A5262), fontSize = 7.5.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0x99FFFFFF)).padding(horizontal = 3.dp),
+                )
+            }
+
+            // 点击 Wi‑Fi 胶囊弹出的提示：SSID（过长省略）| IP；未连接时提示去设置；点击提示进入 WiFi 设置
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 320.dp)) {
+                AnimatedVisibility(visible = wifiToastVisible, enter = fadeIn(tween(180)), exit = fadeOut(tween(160))) {
+                    Row(
+                        Modifier.height(34.dp).widthIn(max = 276.dp)
+                            .posterPressable {
+                                wifiToastVisible = false
+                                onOpenWifiSettings()
+                            }
+                            .shadow(12.dp, RoundedCornerShape(17.dp), ambientColor = Color(0x52101E30), spotColor = Color(0x52101E30))
+                            .clip(RoundedCornerShape(17.dp))
+                            .background(Color(0xF21E2024))
+                            .border(1.4.dp, Color(0x8C33C47C), RoundedCornerShape(17.dp))
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_poster_wifi), contentDescription = null,
+                            tint = if (wifiOn) Color(0xFF33C47C) else Color(0xFF9AA1AC), modifier = Modifier.size(14.dp),
                         )
-                        .clip(RoundedCornerShape(19.dp))
+                        if (wifiOn) {
+                            Text(
+                                wifiSsid?.takeIf { it.isNotBlank() } ?: "已连接 Wi‑Fi",
+                                color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 118.dp),
+                            )
+                            Box(Modifier.width(1.dp).height(10.dp).background(Color(0x38FFFFFF)))
+                            Text(
+                                wifiIp?.takeIf { it.isNotBlank() } ?: "—",
+                                color = Color(0xFFC6CDDB), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            )
+                        } else {
+                            Text(
+                                "未连接 Wi‑Fi · 点击去设置", color = Color(0xFFE7EAF0),
+                                fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 启动 / 停止主卡（52dp 玻璃卡，左蓝/红渐变圆标 + 标题/副标题 + 右箭头）
+            val stopping = launchTitle.startsWith("停止") || launchTitle.startsWith("取消")
+            val accentStart = if (stopping) Color(0xFFF06A6A) else Color(0xFF4B7BF5)
+            val accentEnd = if (stopping) Color(0xFFD53B3B) else Color(0xFF2652E0)
+            val launchSubtitle = when {
+                launchBusy -> "正在检查 Wi‑Fi 连接…"
+                stopping -> "结束本次投屏并释放仪表连接"
+                else -> "点击开始把手机画面同步到车机"
+            }
+            Row(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                    .padding(start = 18.dp, end = 18.dp, bottom = 178.dp)
+                    .fillMaxWidth().height(52.dp)
+                    .posterPressable(enabled = !launchBusy, onClick = onLaunch)
+                    .shadow(
+                        10.dp, RoundedCornerShape(20.dp),
+                        ambientColor = if (stopping) Color(0x24E84848) else Color(0x1A1E2C50),
+                        spotColor = if (stopping) Color(0x24E84848) else Color(0x1A1E2C50),
+                    )
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.linearGradient(
+                            if (stopping) listOf(Color(0xF2FFFCFC), Color(0xC7FFF0F0))
+                            else listOf(Color(0xF0FFFFFF), Color(0xB8FFFFFF))
+                        )
+                    )
+                    .border(1.dp, if (stopping) Color(0xFAFFEBE9) else Color(0xFAFFFFFF), RoundedCornerShape(20.dp))
+                    .padding(start = 7.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(36.dp)
+                        .shadow(
+                            6.dp, RoundedCornerShape(18.dp),
+                            ambientColor = if (stopping) Color(0x66D53B3B) else Color(0x6B2652E0),
+                            spotColor = if (stopping) Color(0x66D53B3B) else Color(0x6B2652E0),
+                        )
+                        .clip(RoundedCornerShape(18.dp))
                         .background(Brush.linearGradient(listOf(accentStart, accentEnd))),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (launchBusy) {
-                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(17.dp))
-                    } else {
-                        Icon(painter = painterResource(R.drawable.ic_poster_bolt), contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
+                    when {
+                        launchBusy -> CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        stopping -> Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(Color.White))
+                        else -> Icon(
+                            painter = painterResource(R.drawable.ic_poster_bolt), contentDescription = null,
+                            tint = Color.White, modifier = Modifier.size(19.dp),
+                        )
                     }
                 }
                 Spacer(Modifier.width(10.dp))
-                Text(
-                    if (launchBusy) "正在校验…" else launchTitle,
-                    color = Color(0xFF1D1F22), fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.4.sp, maxLines = 1,
-                )
-                Spacer(Modifier.width(6.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (launchBusy) "正在校验…" else launchTitle, color = PosterColors.ink,
+                        fontSize = 14.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.2.sp,
+                        lineHeight = 17.sp, maxLines = 1,
+                    )
+                    Text(
+                        launchSubtitle, color = Color(0xFF7A8392), fontSize = 9.3.sp, fontWeight = FontWeight.SemiBold,
+                        lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Icon(
                     Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null,
-                    tint = Color(0xFF7A8496), modifier = Modifier.size(18.dp),
+                    tint = if (stopping) Color(0xFFC26767) else Color(0xFF7A8496), modifier = Modifier.size(18.dp),
+                )
+            }
+
+            // 两枚 bento 卡：换车型 / 连接诊断（位于主卡下方、Tab 栏上方）
+            Row(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                    .padding(start = 18.dp, end = 18.dp, bottom = 106.dp)
+                    .fillMaxWidth().height(64.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                PosterBentoTile(
+                    title = "换车型", subtitle = "从车型库重新选择", iconRes = R.drawable.ic_poster_swap,
+                    tint = Color(0xFF2F63E8), tintBg = Color(0x1C4B7BF5), modifier = Modifier.weight(1f), onClick = onChangeVehicle,
+                )
+                PosterBentoTile(
+                    title = "连接诊断", subtitle = "Wi‑Fi · 仪表逐项检测", iconRes = R.drawable.ic_poster_pulse,
+                    tint = Color(0xFF138A52), tintBg = Color(0x1C1AAD66), modifier = Modifier.weight(1f), onClick = onDiagnostics,
                 )
             }
         }
@@ -458,88 +691,73 @@ internal fun PosterHome(
 }
 
 @Composable
-private fun PosterGlassCircle(onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
-    Box(
-        Modifier.size(44.dp)
-            .posterPressable(onClick = onClick)
-            .shadow(6.dp, CircleShape, ambientColor = Color(0x2220304A), spotColor = Color(0x2220304A))
-            .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(Color(0xA6FFFFFF), Color(0x94FFFFFF))))
-            .border(1.dp, Color(0xF2FFFFFF), CircleShape),
-        contentAlignment = Alignment.Center,
-        content = content,
-    )
-}
-
-@Composable
-private fun PosterStatusChip(
-    iconRes: Int, label: String, on: Boolean, connecting: Boolean, onClick: () -> Unit,
-) {
-    val pulse by rememberInfiniteTransition(label = "chipPulse").animateFloat(
+private fun PosterStatusPill(text: String, on: Boolean, connecting: Boolean, onClick: () -> Unit) {
+    val pulse by rememberInfiniteTransition(label = "pillPulse").animateFloat(
         initialValue = 1f, targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dotPulse",
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pillDot",
     )
     val dotColor = when {
         on -> PosterColors.onDot
         connecting -> Color(0xFFE5A024)
         else -> PosterColors.offDot
     }
-    val iconTint = when {
-        on -> Color(0xFF15824E)
-        connecting -> Color(0xFFB7791F)
-        else -> PosterColors.ink
-    }
-    val pulseGlow = if (on) 0x9933C47C else if (connecting) 0x88E5A024 else 0x00000000
-    Box(modifier = Modifier.size(46.dp).posterPressable(onClick = onClick)) {
+    Row(
+        Modifier.height(22.dp)
+            .posterPressable(onClick = onClick)
+            .shadow(5.dp, RoundedCornerShape(11.dp), ambientColor = Color(0x17203C64), spotColor = Color(0x17203C64))
+            .clip(RoundedCornerShape(11.dp))
+            .background(Brush.linearGradient(listOf(Color(0xE0FFFFFF), Color(0x99FFFFFF))))
+            .border(1.dp, Color(0xF5FFFFFF), RoundedCornerShape(11.dp))
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Box(
-            Modifier.fillMaxSize()
-                .shadow(
-                    10.dp, RoundedCornerShape(16.dp),
-                    ambientColor = if (on) Color(pulseGlow) else Color(0x22203050),
-                    spotColor = if (on) Color(pulseGlow) else Color(0x22203050),
-                )
-                .clip(RoundedCornerShape(16.dp))
-                .background(Brush.linearGradient(listOf(Color(0xE0FFFFFF), Color(0x94FFFFFF))))
-                .border(1.dp, Color(0xF2FFFFFF), RoundedCornerShape(16.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painter = painterResource(iconRes), contentDescription = label, tint = iconTint, modifier = Modifier.size(24.dp))
-        }
-        Box(
-            Modifier.align(Alignment.TopEnd).padding(top = 1.dp, end = 1.dp).size(15.dp)
-                .clip(CircleShape).background(Color.White)
-                .border(1.dp, Color(0xFFF4F6FA), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                Modifier.size(9.dp).clip(CircleShape).background(dotColor)
-                    .graphicsLayer { alpha = if (connecting && !on) pulse else 1f }
-            )
-        }
+            Modifier.size(6.dp).clip(CircleShape).background(dotColor)
+                .graphicsLayer { alpha = if (connecting && !on) pulse else 1f },
+        )
+        Text(
+            text, color = if (on) Color(0xFF15824E) else Color(0xFF525B6B),
+            fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        )
     }
 }
 
 @Composable
-private fun PosterRailButton(label: String, iconRes: Int, onClick: () -> Unit) {
-    Column(
-        Modifier.width(48.dp).posterPressable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
+private fun PosterBentoTile(
+    title: String,
+    subtitle: String,
+    iconRes: Int,
+    tint: Color,
+    tintBg: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier
+            .fillMaxHeight()
+            .posterPressable(onClick = onClick)
+            .shadow(8.dp, RoundedCornerShape(20.dp), ambientColor = Color(0x17203C64), spotColor = Color(0x17203C64))
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.linearGradient(listOf(Color(0xEBFFFFFF), Color(0xADFFFFFF))))
+            .border(1.dp, Color(0xFAFFFFFF), RoundedCornerShape(20.dp))
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Box(
-            Modifier.size(42.dp)
-                .shadow(8.dp, CircleShape, ambientColor = Color(0x22203050), spotColor = Color(0x22203050))
-                .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Color(0xDBFFFFFF), Color(0x8CFFFFFF))))
-                .border(1.dp, Color(0xF2FFFFFF), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painter = painterResource(iconRes), contentDescription = label, tint = Color(0xFF252932), modifier = Modifier.size(20.dp))
+        Box(Modifier.size(32.dp).clip(RoundedCornerShape(11.dp)).background(tintBg), contentAlignment = Alignment.Center) {
+            Icon(painter = painterResource(iconRes), contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
         }
-        Text(
-            label, color = Color(0xFF3E4656), fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xA6FFFFFF))
-                .padding(horizontal = 5.dp, vertical = 1.dp),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                title, color = Color(0xFF2B303A), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.1.sp, lineHeight = 14.sp, maxLines = 1,
+            )
+            Text(
+                subtitle, color = Color(0xFF7D8695), fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold,
+                lineHeight = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
