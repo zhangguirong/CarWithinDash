@@ -223,7 +223,6 @@ internal class PosterSurface(val dark: Boolean) {
     } else {
         listOf(Color.Transparent, Color(0x29E84848), Color(0xB8FFFFFF), Color(0x292D7DEB), Color.Transparent)
     }
-    val speedLine: Color = if (dark) Color(0x389DB2D6) else Color(0x242A3448)
     val ink: Color = if (dark) Color(0xFFF2F5FA) else Color(0xFF1D1F22)
     val subtitle: Color = if (dark) Color(0xFF9AA6BC) else Color(0xFF687181)
     val subtitleDotBorder: Color = if (dark) Color(0x33FFFFFF) else Color(0x24FFFFFF)
@@ -318,10 +317,6 @@ internal fun PosterHome(
         initialValue = -26f, targetValue = 26f,
         animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Reverse), label = "sweep",
     )
-    val flow by transition.animateFloat(
-        initialValue = 0f, targetValue = 64f,
-        animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "flow",
-    )
     val floatY by transition.animateFloat(
         initialValue = 0f, targetValue = -4f,
         animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing), RepeatMode.Reverse), label = "float",
@@ -399,14 +394,6 @@ internal fun PosterHome(
                         size = Size(bandWidth, 100.dp.toPx()),
                     )
                 }
-                // 地面速度线
-                val groundY = size.height * 0.545f
-                val lineShift = if (motion) flow.dp.toPx() else 0f
-                var x = -64.dp.toPx() + lineShift
-                while (x < size.width + 64.dp.toPx()) {
-                    drawLine(surface.speedLine, Offset(x, groundY), Offset(x, groundY + 30.dp.toPx()), strokeWidth = 2.dp.toPx())
-                    x += 64.dp.toPx()
-                }
             },
     ) {
         Box(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -426,22 +413,22 @@ internal fun PosterHome(
                 )
             }
 
-            // 顶部：左对齐车型名 + 配色/年份副行（右侧为投屏状态圆按钮留 74dp）
+            // 顶部：左对齐车型名 + 配色/年份副行（右侧为投屏状态圆按钮留 68dp）
             Column(
-                Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 4.dp, end = 74.dp),
+                Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 4.dp, end = 68.dp),
             ) {
                 Text(
-                    title, color = surface.ink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.1.sp, lineHeight = 23.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    title, color = surface.ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.1.sp, lineHeight = 28.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Box(
                         Modifier.size(7.dp).clip(CircleShape).background(subtitleDot)
                             .border(1.dp, surface.subtitleDotBorder, CircleShape),
                     )
                     Text(
-                        subtitle, color = surface.subtitle, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+                        subtitle, color = surface.subtitle, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -478,8 +465,8 @@ internal fun PosterHome(
                 }
             }
 
-            // 左上读数区：待机「准备就绪」/ 投屏中「本次投屏时长」+ 细进度条 + 规格副行
-            Column(Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 52.dp)) {
+            // 左上读数区：待机「准备就绪」/ 投屏中「本次投屏时长」+ 细进度条（规格副行仅投屏中显示）
+            Column(Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 58.dp)) {
                 if (displayed) {
                     Row(verticalAlignment = Alignment.Top) {
                         Text(
@@ -513,16 +500,18 @@ internal fun PosterHome(
                             ),
                     )
                 }
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(specPrimary, color = surface.specPrimary, fontSize = 9.2.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text(" · $specRest", color = surface.specRest, fontSize = 9.2.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                if (displayed) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(specPrimary, color = surface.specPrimary, fontSize = 9.2.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(" · $specRest", color = surface.specRest, fontSize = 9.2.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
                 }
             }
 
             // 状态胶囊：Wi‑Fi 在上、仪表在下（读数区正下方）；点击均弹出同款深色消息提示
             Column(
-                Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 114.dp),
+                Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 116.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 PosterStatusPill(
