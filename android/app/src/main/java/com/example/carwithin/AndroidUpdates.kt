@@ -227,7 +227,7 @@ internal object AndroidUpdates {
         connection.readTimeout = 7000
         connection.setRequestProperty("User-Agent", "CarWithin-Android/" + BuildConfig.VERSION_NAME)
         try {
-            check(connection.responseCode == 200) { "GitHub 返回 HTTP " + connection.responseCode }
+            if (connection.responseCode != 200) throw java.io.IOException("GitHub 返回 HTTP " + connection.responseCode)
             val bytes = connection.inputStream.use { stream ->
                 val result = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
