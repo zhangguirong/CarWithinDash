@@ -810,7 +810,7 @@ class MainActivity : ComponentActivity() {
             if (posterBusy || posterMapBusy) return
             if (mapMode) posterMapBusy = true else posterBusy = true
             uiScope.launch {
-                val failure = withContext(Dispatchers.IO) { posterLaunchFailure(this@MainActivity) }
+                val failure = withContext(Dispatchers.IO) { posterLaunchFailure(this@MainActivity, selectedHost != null) }
                 if (mapMode) posterMapBusy = false else posterBusy = false
                 val live = target?.state?.value
                 if (failure != null) posterToast = failure
@@ -1578,6 +1578,8 @@ class MainActivity : ComponentActivity() {
                                 castStartedAt = castStartedAt,
                                 specPrimary = "${state.width}×${state.height}",
                                 specRest = posterSpecText(state),
+                                hostLabel = selectedHost?.title.orEmpty(),
+                                hostAvailable = selectedHost != null,
                                 hero = heroBitmap,
                                 launchBusy = posterBusy,
                                 mapBusy = posterMapBusy,
@@ -1811,6 +1813,8 @@ class MainActivity : ComponentActivity() {
                                     castStartedAt = castStartedAt,
                                     specPrimary = "${state.width}×${state.height}",
                                     specRest = posterSpecText(state),
+                                    hostLabel = selectedHost?.title.orEmpty(),
+                                    hostAvailable = selectedHost != null,
                                     hero = heroBitmap,
                                     launchBusy = false,
                                     mapBusy = false,
@@ -1830,7 +1834,11 @@ class MainActivity : ComponentActivity() {
                 onDismissRequest = { posterDiagVisible = false },
                 properties = DialogProperties(usePlatformDefaultWidth = false),
             ) {
-                PosterDiagnosticsOverlay(state) { posterDiagVisible = false }
+                PosterDiagnosticsOverlay(
+                    state = state,
+                    hosts = installedHosts,
+                    selectedHost = selectedHost,
+                ) { posterDiagVisible = false }
             }
         }
         if (posterCarStatusVisible) {
