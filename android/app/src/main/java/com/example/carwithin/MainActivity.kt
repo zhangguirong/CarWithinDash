@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlin.math.roundToInt
 import com.example.carwithin.ui.theme.CarWithinTheme
+import com.example.carwithin.ui.theme.isAppDarkTheme
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -137,6 +138,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -232,6 +234,8 @@ class MainActivity : ComponentActivity() {
     /** 本次会话按「纯地图模式」启动（首页快捷按钮，不改「高德完整地图」开关）；会话结束后清除。 */
     private var mapSessionFullAmap by mutableStateOf(false)
     private var unrestricted by mutableStateOf(true)
+    /** 全局首页主题；暗黑风格时整个 App（含系统状态栏/导航栏与原生弹窗）均为深色。 */
+    private var homeTheme by mutableStateOf(HomeTheme.CLASSIC)
     /** onResume 递增，触发首页「后台保持」下宿主/自身省电策略状态重新查询。 */
     private var immersiveFullscreen by mutableStateOf(false)
     private var cutoutModeBeforeImmersive: Int? = null
@@ -481,7 +485,16 @@ class MainActivity : ComponentActivity() {
     private val selectedHost: LocalCarLifeHost?
         get() = LocalCarLifeHost.resolve(preferredHost, installedHosts)
 
+    /** 经典卡片随系统深浅切换；暗黑风格强制全 App 深色；车辆海报保持浅色。 */
+    private fun systemDarkMode(): Boolean =
+        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    private fun effectiveAppDark(theme: HomeTheme, systemDark: Boolean): Boolean =
+        theme == HomeTheme.DARK || (theme == HomeTheme.CLASSIC && systemDark)
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        homeTheme = HomeThemeStore.current(this)
+        setTheme(if (effectiveAppDark(homeTheme, systemDarkMode())) R.style.Theme_CarWithin_Dark else R.style.Theme_CarWithin)
         super.onCreate(savedInstanceState)
         Telemetry.install(this)
         Telemetry.flushAsync(this)
@@ -491,10 +504,30 @@ class MainActivity : ComponentActivity() {
         fullAmapEnabled = Build.VERSION.SDK_INT >= 29 && navigationPreferences.getBoolean("full_amap", false)
         autoPipEnabled = dashboardPrefs().getBoolean("auto_pip", true)
         enableEdgeToEdge()
+        applySystemBarsAppearance(effectiveAppDark(homeTheme, systemDarkMode()))
         val savedHost = hostPreferences.getString("carlife_host", null)
         preferredHost = LocalCarLifeHost.entries.firstOrNull { it.name == savedHost }
         bound = bindService(Intent(this, ProjectionService::class.java), connection, Context.BIND_AUTO_CREATE)
-        setContent { CarWithinTheme { Interface() } }
+        setContent {
+            val dark = effectiveAppDark(homeTheme, isSystemInDarkTheme())
+            DisposableEffect(dark) {
+                applySystemBarsAppearance(dark)
+                onDispose { }
+            }
+            CarWithinTheme(darkTheme = dark) { Interface() }
+        }
+    }
+
+    /** 暗黑风格下把系统状态栏/导航栏图标改为浅色，避免在深色背景上看不清。 */
+    private fun applySystemBarsAppearance(dark: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
     }
 
     override fun onResume() {
@@ -686,7 +719,6 @@ class MainActivity : ComponentActivity() {
         var editingDashboardVehicle by remember { mutableStateOf(false) }
         var catalogSelection by remember { mutableStateOf(VehicleCatalogSelectionStore.selection(this@MainActivity)) }
         var showCatalogPicker by remember { mutableStateOf(false) }
-        var homeTheme by remember { mutableStateOf(HomeThemeStore.current(this@MainActivity)) }
         var showThemePicker by remember { mutableStateOf(false) }
         var posterDiagVisible by remember { mutableStateOf(false) }
         var posterBusy by remember { mutableStateOf(false) }
@@ -1744,7 +1776,12 @@ class MainActivity : ComponentActivity() {
                 onPreviewTheme = { },
             ) { theme, modifier ->
                 // 真实首页按 360×640 等比缩小渲染（降低密度），含当前选中的车辆图片与实时状态
-                BoxWithConstraints(modifier.background(UiColor(if (theme == HomeTheme.DARK) 0xFF05060B else 0xFFEEF2F7))) {
+                val previewBg = when (theme) {
+                    HomeTheme.DARK -> 0xFF05060B
+                    HomeTheme.CLASSIC -> if (isAppDarkTheme()) 0xFF0E1320 else 0xFFEEF2F7
+                    HomeTheme.POSTER -> 0xFFEEF2F7
+                }
+                BoxWithConstraints(modifier.background(UiColor(previewBg))) {
                     val baseDensity = LocalDensity.current
                     val previewScale = maxWidth / 360.dp
                     val previewDensity = Density(density = baseDensity.density * previewScale, fontScale = 1f)
@@ -2439,8 +2476,9 @@ class MainActivity : ComponentActivity() {
     ) {
         val profile = resolveDashboardVehicle(vehicleProfile, state)
         val title = profile.model.ifBlank { state.model.title }
+        val dark = isAppDarkTheme()
         Column(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxWidth().background(UiColor(0xFFF4F5F7)).statusBarsPadding()) {
+            Column(Modifier.fillMaxWidth().background(PosterColors.topBar).statusBarsPadding()) {
                 PosterLiveTopBar(title = title, onHome = onBackHome)
             }
             Column(
@@ -2456,19 +2494,20 @@ class MainActivity : ComponentActivity() {
                 DashboardAutomationCard(state, service, autoPip, onToggleAutoPip, onOpenPiP, onOpenBatterySettings)
             }
             Row(
-                Modifier.fillMaxWidth().background(UiColor(0xFFF7F8FA)).navigationBarsPadding()
+                Modifier.fillMaxWidth().background(PosterColors.topBar).navigationBarsPadding()
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
                     Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp))
-                        .background(UiColor.White).border(1.dp, UiColor(0xFFE1E6EF), RoundedCornerShape(16.dp))
+                        .background(if (dark) UiColor(0xFF252C3B) else UiColor.White)
+                        .border(1.dp, if (dark) UiColor(0x26FFFFFF) else UiColor(0xFFE1E6EF), RoundedCornerShape(16.dp))
                         .clickable(onClick = onBackHome),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Outlined.Home, contentDescription = null, tint = UiColor(0xFF1D1F22), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Home, contentDescription = null, tint = PosterColors.ink, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(7.dp))
-                    Text("返回首页", color = UiColor(0xFF1D1F22), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("返回首页", color = PosterColors.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
                 Row(
                     Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp))

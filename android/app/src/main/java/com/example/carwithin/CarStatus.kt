@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.carwithin.ui.theme.isAppDarkTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -154,11 +155,41 @@ private fun carStatusUpdatedLabel(updatedAt: Long): String {
     return "更新于 " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(updatedAt))
 }
 
+/** 车况页明暗配色：暗黑风格下整体深色玻璃 + 高亮文字。 */
+private object CarStatusTone {
+    val dark: Boolean @Composable get() = isAppDarkTheme()
+    val cardTop: Color @Composable get() = if (dark) Color(0xEE1C2330) else Color(0xEBFFFFFF)
+    val cardBottom: Color @Composable get() = if (dark) Color(0xCC111725) else Color(0xADFFFFFF)
+    val cardBorder: Color @Composable get() = if (dark) Color(0x33FFFFFF) else Color(0xFAFFFFFF)
+    val circleTop: Color @Composable get() = if (dark) Color(0xEE2B3446) else Color(0xE6FFFFFF)
+    val circleBottom: Color @Composable get() = if (dark) Color(0xCC1C2330) else Color(0x99FFFFFF)
+    val innerCircleTop: Color @Composable get() = if (dark) Color(0xFF2A3242) else Color(0xFFFFFFFF)
+    val innerCircleBottom: Color @Composable get() = if (dark) Color(0xFF1C2330) else Color(0xFFF2F6FC)
+    val pageTop: Color @Composable get() = if (dark) Color(0xFF121826) else Color(0xFFF7F9FC)
+    val pageMid: Color @Composable get() = if (dark) Color(0xFF0B0F19) else Color(0xFFEEF2F7)
+    val pageBottom: Color @Composable get() = if (dark) Color(0xFF05060B) else Color(0xFFE3E9F1)
+    val dialogBg: Color @Composable get() = if (dark) Color(0xFF1C2330) else Color(0xFFF7F9FC)
+    val ink: Color @Composable get() = if (dark) Color(0xFFF0F4FB) else Color(0xFF2B303A)
+    val inkSecondary: Color @Composable get() = if (dark) Color(0xFFB2BDD2) else Color(0xFF7A8392)
+    val inkMuted: Color @Composable get() = if (dark) Color(0xFF98A4BA) else Color(0xFF8B93A2)
+    val accent: Color @Composable get() = if (dark) Color(0xFF8AB2FF) else Color(0xFF2652E0)
+    val accentIcon: Color @Composable get() = if (dark) Color(0xFF7EA6FF) else Color(0xFF2F63E8)
+    val green: Color @Composable get() = if (dark) Color(0xFF5BDD9A) else Color(0xFF138A52)
+    val barIdleTop: Color @Composable get() = if (dark) Color(0xFF2C3548) else Color(0xFFB9CDFB)
+    val barIdleBottom: Color @Composable get() = if (dark) Color(0xFF222A3A) else Color(0xFFDCE6FB)
+    val divider: Color @Composable get() = if (dark) Color(0x26FFFFFF) else Color(0x14283C64)
+    val track: Color @Composable get() = if (dark) Color(0x33FFFFFF) else Color(0x1A283C64)
+    val iconBgBlue: Color @Composable get() = if (dark) Color(0x334B7BF5) else Color(0x1C4B7BF5)
+    val iconBgGreen: Color @Composable get() = if (dark) Color(0x331AAD66) else Color(0x1C1AAD66)
+    val fuelTagBg: Color @Composable get() = if (dark) Color(0x334B7BF5) else Color(0x1A4B7BF5)
+}
+
+@Composable
 private fun Modifier.posterGlassCard(shape: Shape, elevation: Dp = 10.dp): Modifier =
     this.shadow(elevation, shape, ambientColor = Color(0x1A1E2C50), spotColor = Color(0x1A1E2C50))
         .clip(shape)
-        .background(Brush.linearGradient(listOf(Color(0xEBFFFFFF), Color(0xADFFFFFF))))
-        .border(1.dp, Color(0xFAFFFFFF), shape)
+        .background(Brush.linearGradient(listOf(CarStatusTone.cardTop, CarStatusTone.cardBottom)))
+        .border(1.dp, CarStatusTone.cardBorder, shape)
 
 // MARK: - 车况页
 
@@ -179,7 +210,7 @@ internal fun PosterCarStatusPage(
 
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFFF7F9FC), Color(0xFFEEF2F7), Color(0xFFE3E9F1))))
+            .background(Brush.verticalGradient(listOf(CarStatusTone.pageTop, CarStatusTone.pageMid, CarStatusTone.pageBottom)))
             .drawBehind {
                 drawRect(
                     Brush.radialGradient(
@@ -229,12 +260,12 @@ internal fun PosterCarStatusPage(
             ) {
                 Text(
                     listOf(vehicleName, colorName).filter { it.isNotBlank() }.joinToString(" · "),
-                    color = Color(0xFF3B4352), fontSize = 9.5.sp, fontWeight = FontWeight.Bold,
+                    color = CarStatusTone.ink, fontSize = 9.5.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    carStatusUpdatedLabel(data.updatedAt), color = Color(0xFF7A8392),
+                    carStatusUpdatedLabel(data.updatedAt), color = CarStatusTone.inkSecondary,
                     fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                 )
             }
@@ -249,7 +280,7 @@ internal fun PosterCarStatusPage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("剩余油量", color = Color(0xFF6E7788), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp)
+                    Text("剩余油量", color = CarStatusTone.inkSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp)
                     Row(Modifier.padding(top = 2.dp)) {
                         Text(
                             trimNumber(data.fuelLiters), color = PosterColors.ink, fontSize = 34.sp,
@@ -258,39 +289,40 @@ internal fun PosterCarStatusPage(
                         )
                         Spacer(Modifier.width(3.dp))
                         Text(
-                            "L", color = Color(0xFF3B4352), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                            "L", color = CarStatusTone.ink, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.alignByBaseline(),
                         )
                     }
                     Text(
                         "${data.fuelPercent}% · 油箱容量 ${trimNumber(data.tankLiters)} L",
-                        color = Color(0xFF7A8392), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold,
+                        color = CarStatusTone.inkSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 1.dp),
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(
-                        Modifier.height(24.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x1A4B7BF5)).padding(horizontal = 9.dp),
+                        Modifier.height(24.dp).clip(RoundedCornerShape(12.dp)).background(CarStatusTone.fuelTagBg).padding(horizontal = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_poster_gauge), contentDescription = null,
-                            tint = Color(0xFF2652E0), modifier = Modifier.size(12.dp),
+                            tint = CarStatusTone.accent, modifier = Modifier.size(12.dp),
                         )
                         Text(
-                            "预估续航 ≈ ${data.estimatedRangeKm} km", color = Color(0xFF2652E0),
+                            "预估续航 ≈ ${data.estimatedRangeKm} km", color = CarStatusTone.accent,
                             fontSize = 9.8.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                         )
                     }
                 }
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+                    val trackColor = CarStatusTone.track
                     Canvas(Modifier.fillMaxSize()) {
                         val stroke = 9.dp.toPx()
                         val inset = stroke / 2f
                         val arcSize = Size(size.width - stroke, size.height - stroke)
                         drawArc(
-                            color = Color(0x1A283C64), startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                            color = trackColor, startAngle = 0f, sweepAngle = 360f, useCenter = false,
                             topLeft = Offset(inset, inset), size = arcSize, style = Stroke(stroke),
                         )
                         val sweep = 360f * (data.fuelPercent / 100f).coerceIn(0f, 1f)
@@ -305,7 +337,7 @@ internal fun PosterCarStatusPage(
                     }
                     Box(
                         Modifier.size(78.dp).clip(CircleShape)
-                            .background(Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF2F6FC)))),
+                            .background(Brush.verticalGradient(listOf(CarStatusTone.innerCircleTop, CarStatusTone.innerCircleBottom))),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -313,7 +345,7 @@ internal fun PosterCarStatusPage(
                                 "${data.fuelPercent}%", color = PosterColors.ink, fontSize = 19.sp,
                                 fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp, lineHeight = 21.sp,
                             )
-                            Text("油量", color = Color(0xFF7A8392), fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                            Text("油量", color = CarStatusTone.inkSecondary, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -344,8 +376,8 @@ internal fun PosterCarStatusPage(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("近 7 天油耗", color = Color(0xFF2B303A), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.1.sp)
-                    Text("L/100km", color = Color(0xFF7A8392), fontSize = 8.8.sp, fontWeight = FontWeight.Bold)
+                    Text("近 7 天油耗", color = CarStatusTone.ink, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.1.sp)
+                    Text("L/100km", color = CarStatusTone.inkSecondary, fontSize = 8.8.sp, fontWeight = FontWeight.Bold)
                 }
                 val days = if (data.daily.size == 7) data.daily else CarStatusData().daily
                 val maxValue = (days.maxOrNull() ?: 1f).coerceAtLeast(0.1f)
@@ -362,7 +394,7 @@ internal fun PosterCarStatusPage(
                         ) {
                             Text(
                                 formatOneDecimal(value),
-                                color = if (today) Color(0xFF2652E0) else Color(0xFF8B93A2),
+                                color = if (today) CarStatusTone.accent else CarStatusTone.inkMuted,
                                 fontSize = 7.6.sp, fontWeight = FontWeight.Bold, lineHeight = 9.sp,
                             )
                             Spacer(Modifier.height(3.dp))
@@ -372,15 +404,15 @@ internal fun PosterCarStatusPage(
                                         .height((56f * (value / maxValue).coerceIn(0.2f, 1f)).dp)
                                         .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
                                         .background(
-                                            if (today) Brush.verticalGradient(listOf(Color(0xFF4B7BF5), Color(0xFF2652E0)))
-                                            else Brush.verticalGradient(listOf(Color(0xFFB9CDFB), Color(0xFFDCE6FB)))
+                                            if (today) Brush.verticalGradient(listOf(Color(0xFF4B7BF5), CarStatusTone.accent))
+                                            else Brush.verticalGradient(listOf(CarStatusTone.barIdleTop, CarStatusTone.barIdleBottom))
                                         ),
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 labels.getOrElse(index) { "" },
-                                color = if (today) Color(0xFF2652E0) else Color(0xFF8B93A2),
+                                color = if (today) CarStatusTone.accent else CarStatusTone.inkMuted,
                                 fontSize = 8.2.sp,
                                 fontWeight = if (today) FontWeight.ExtraBold else FontWeight.SemiBold,
                                 lineHeight = 9.sp,
@@ -400,13 +432,13 @@ internal fun PosterCarStatusPage(
                 verticalArrangement = Arrangement.Center,
             ) {
                 PosterCarRecordRow(
-                    iconRes = R.drawable.ic_poster_fuel, iconTint = Color(0xFF2F63E8), iconBg = Color(0x1C4B7BF5),
+                    iconRes = R.drawable.ic_poster_fuel, iconTint = CarStatusTone.accentIcon, iconBg = CarStatusTone.iconBgBlue,
                     title = "上次加油",
                     value = "${data.lastRefuelDate.ifBlank { "—" }} · ${data.lastRefuelGrade.ifBlank { "—" }} · ${trimNumber(data.lastRefuelLiters)} L",
                 )
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x14283C64)))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(CarStatusTone.divider))
                 PosterCarRecordRow(
-                    iconRes = R.drawable.ic_poster_shield, iconTint = Color(0xFF138A52), iconBg = Color(0x1C1AAD66),
+                    iconRes = R.drawable.ic_poster_shield, iconTint = CarStatusTone.green, iconBg = CarStatusTone.iconBgGreen,
                     title = "保养提醒",
                     value = "还差 ${formatKm(data.maintenanceRemainKm)} km（${formatKm(data.maintenanceNextKm)} km）",
                 )
@@ -415,7 +447,7 @@ internal fun PosterCarStatusPage(
 
         Text(
             "车况数据为本机记录 · 点击右上角可更新",
-            color = Color(0xFF8B93A2), fontSize = 8.8.sp, fontWeight = FontWeight.SemiBold,
+            color = CarStatusTone.inkMuted, fontSize = 8.8.sp, fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 10.dp),
         )
@@ -441,8 +473,8 @@ private fun PosterRoundGlassButton(onClick: () -> Unit, content: @Composable () 
             .posterPressable(onClick = onClick)
             .shadow(8.dp, CircleShape, ambientColor = Color(0x1F1E2C50), spotColor = Color(0x1F1E2C50))
             .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(Color(0xE6FFFFFF), Color(0x99FFFFFF))))
-            .border(1.dp, Color(0xF5FFFFFF), CircleShape),
+            .background(Brush.linearGradient(listOf(CarStatusTone.circleTop, CarStatusTone.circleBottom)))
+            .border(1.dp, CarStatusTone.cardBorder, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         content()
@@ -456,7 +488,7 @@ private fun PosterCarStat(label: String, value: String, unit: String, sub: Strin
             .padding(start = 11.dp, end = 10.dp, top = 11.dp),
     ) {
         Text(
-            label, color = Color(0xFF7A8392), fontSize = 8.8.sp, fontWeight = FontWeight.Bold,
+            label, color = CarStatusTone.inkSecondary, fontSize = 8.8.sp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.Bottom) {
@@ -466,12 +498,12 @@ private fun PosterCarStat(label: String, value: String, unit: String, sub: Strin
             )
             Spacer(Modifier.width(2.dp))
             Text(
-                unit, color = Color(0xFF5B6475), fontSize = 8.5.sp, fontWeight = FontWeight.Bold,
+                unit, color = CarStatusTone.ink, fontSize = 8.5.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, modifier = Modifier.padding(bottom = 3.dp),
             )
         }
         Text(
-            sub, color = Color(0xFF8B93A2), fontSize = 8.2.sp, fontWeight = FontWeight.SemiBold,
+            sub, color = CarStatusTone.inkMuted, fontSize = 8.2.sp, fontWeight = FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
         )
     }
@@ -487,8 +519,8 @@ private fun PosterCarRecordRow(iconRes: Int, iconTint: Color, iconBg: Color, tit
         Box(Modifier.size(24.dp).clip(RoundedCornerShape(9.dp)).background(iconBg), contentAlignment = Alignment.Center) {
             Icon(painter = painterResource(iconRes), contentDescription = null, tint = iconTint, modifier = Modifier.size(13.dp))
         }
-        Text(title, color = Color(0xFF3B4352), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
-        Text(value, color = Color(0xFF4E5666), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(title, color = CarStatusTone.ink, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
+        Text(value, color = CarStatusTone.ink, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -560,7 +592,7 @@ private fun PosterCarStatusEditDialog(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp).heightIn(max = 580.dp)
                     .shadow(26.dp, RoundedCornerShape(26.dp), ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
                     .clip(RoundedCornerShape(26.dp))
-                    .background(Color(0xFFF7F9FC))
+                    .background(CarStatusTone.dialogBg)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -574,13 +606,13 @@ private fun PosterCarStatusEditDialog(
                         fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f),
                     )
                     Text(
-                        "取消", color = Color(0xFF6B768E), fontSize = 12.5.sp, fontWeight = FontWeight.Bold,
+                        "取消", color = CarStatusTone.inkSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onDismiss)
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
                 Text(
-                    "本机手动记录，保存后「车况」页立即更新", color = Color(0xFF7A8392),
+                    "本机手动记录，保存后「车况」页立即更新", color = CarStatusTone.inkSecondary,
                     fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
                 )
                 Column(
@@ -621,7 +653,7 @@ private fun PosterCarStatusEditDialog(
                 Spacer(Modifier.height(10.dp))
                 Box(
                     Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp))
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF4B7BF5), Color(0xFF2652E0))))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF4B7BF5), CarStatusTone.accent)))
                         .posterPressable { submit() },
                     contentAlignment = Alignment.Center,
                 ) {

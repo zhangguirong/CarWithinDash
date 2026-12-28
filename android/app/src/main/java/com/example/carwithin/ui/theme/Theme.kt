@@ -1,11 +1,20 @@
 package com.example.carwithin.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+
+/** 应用级明暗：由首页主题（暗黑风格）驱动；未显式指定时沿用系统深色模式。 */
+val LocalAppDark = staticCompositionLocalOf<Boolean?> { null }
+
+@Composable
+fun isAppDarkTheme(): Boolean = LocalAppDark.current ?: isSystemInDarkTheme()
 
 // 深色沿用深海军蓝 + 浅蓝强调色；浅色对应柔和浅蓝白（与 iOS 端 Dashboard 配色一致）。
 private val Light = lightColorScheme(
@@ -47,10 +56,16 @@ private val Dark = darkColorScheme(
 )
 
 @Composable
-fun CarWithinTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) Dark else Light,
-        typography = Typography,
-        content = content,
-    )
+fun CarWithinTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalAppDark provides darkTheme) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) Dark else Light,
+            typography = Typography,
+        ) {
+            // 让未显式指定颜色的 Text / Icon 继承明暗对应的内容色，避免暗底出现黑字。
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                content()
+            }
+        }
+    }
 }

@@ -18,7 +18,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import com.example.carwithin.ui.theme.isAppDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -215,7 +215,7 @@ internal fun SupportContent(
                         loading -> Text("正在读取名单…")
                         current == null || current.people.isEmpty() -> Text("暂无可显示的名单")
                         else -> {
-                            val dark = isSystemInDarkTheme()
+                            val dark = isAppDarkTheme()
                             val groups = remember(current) { current.people.groupBy { it.color } }
                             SupportColor.entries.asReversed().forEach { color ->
                                 groups[color]?.let { people ->
@@ -338,7 +338,7 @@ private fun PaymentCode(
 ) {
     val colors = MaterialTheme.colorScheme
     val wechat = image == R.drawable.support_wechat
-    val dark = isSystemInDarkTheme()
+    val dark = isAppDarkTheme()
     Surface(modifier, shape = RoundedCornerShape(25.dp), color = colors.surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {

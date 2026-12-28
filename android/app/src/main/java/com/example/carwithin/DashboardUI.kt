@@ -3,7 +3,7 @@ package com.example.carwithin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import com.example.carwithin.ui.theme.isAppDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -51,44 +51,44 @@ import androidx.compose.ui.unit.sp
  */
 object DashboardPalette {
     val backgroundTop: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF0E1320) else Color(0xFFE8F0FF)
+        @Composable get() = if (isAppDarkTheme()) Color(0xFF0E1320) else Color(0xFFE8F0FF)
     val backgroundBottom: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF05060B) else Color(0xFFF7FAFF)
+        @Composable get() = if (isAppDarkTheme()) Color(0xFF05060B) else Color(0xFFF7FAFF)
     val glow: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF3861D9) else Color(0xFF739EFF)
+        @Composable get() = if (isAppDarkTheme()) Color(0xFF3861D9) else Color(0xFF739EFF)
     val cardTop: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(37f / 255f, 42f / 255f, 52f / 255f, 0.94f)
+        @Composable get() = if (isAppDarkTheme()) Color(37f / 255f, 42f / 255f, 52f / 255f, 0.94f)
         else Color(1f, 1f, 1f, 0.96f)
     val cardBottom: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(19f / 255f, 22f / 255f, 28f / 255f, 0.96f)
+        @Composable get() = if (isAppDarkTheme()) Color(19f / 255f, 22f / 255f, 28f / 255f, 0.96f)
         else Color(242f / 255f, 247f / 255f, 1f, 0.96f)
     val cardBorder: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(1f, 1f, 1f, 0.10f)
+        @Composable get() = if (isAppDarkTheme()) Color(1f, 1f, 1f, 0.10f)
         else Color(51f / 255f, 82f / 255f, 158f / 255f, 0.12f)
     val primaryText: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(0.98f, 0.98f, 0.98f) else Color(0xFF141C33)
+        @Composable get() = if (isAppDarkTheme()) Color(0.98f, 0.98f, 0.98f) else Color(0xFF141C33)
     val secondaryText: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(0.74f, 0.74f, 0.74f) else Color(0xFF57668A)
+        @Composable get() = if (isAppDarkTheme()) Color(0.74f, 0.74f, 0.74f) else Color(0xFF57668A)
     val tertiaryText: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(0.55f, 0.55f, 0.55f) else Color(0xFF7A8AA8)
+        @Composable get() = if (isAppDarkTheme()) Color(0.55f, 0.55f, 0.55f) else Color(0xFF7A8AA8)
     val accent: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF9EBFFF) else Color(0xFF3866F2)
+        @Composable get() = if (isAppDarkTheme()) Color(0xFF9EBFFF) else Color(0xFF3866F2)
     val accentStrong: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF739EFF) else Color(0xFF2652E0)
+        @Composable get() = if (isAppDarkTheme()) Color(0xFF739EFF) else Color(0xFF2652E0)
     val greeting: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(0xFFD4E3FF) else Color(0xFF294294)
+        @Composable get() = if (isAppDarkTheme()) Color(0xFFD4E3FF) else Color(0xFF294294)
     val pillBackground: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(1f, 1f, 1f, 0.08f)
+        @Composable get() = if (isAppDarkTheme()) Color(1f, 1f, 1f, 0.08f)
         else Color(56f / 255f, 92f / 255f, 184f / 255f, 0.08f)
     val statusGreen: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF70F0AD) else Color(0xFF1AAD66)
+        @Composable get() = if (isAppDarkTheme()) Color(0xFF70F0AD) else Color(0xFF1AAD66)
     val statusOrange: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(0xFFFFB866) else Color(0xFFD16B14)
+        @Composable get() = if (isAppDarkTheme()) Color(0xFFFFB866) else Color(0xFFD16B14)
     val tabSelectedBackground: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(82f / 255f, 107f / 255f, 184f / 255f, 0.72f)
+        @Composable get() = if (isAppDarkTheme()) Color(82f / 255f, 107f / 255f, 184f / 255f, 0.72f)
         else Color(51f / 255f, 92f / 255f, 219f / 255f, 0.14f)
     val tabSelectedBorder: Color
-        @Composable get() = if (isSystemInDarkTheme()) Color(148f / 255f, 179f / 255f, 1f, 0.45f)
+        @Composable get() = if (isAppDarkTheme()) Color(148f / 255f, 179f / 255f, 1f, 0.45f)
         else Color(51f / 255f, 92f / 255f, 219f / 255f, 0.28f)
 }
 
@@ -97,7 +97,7 @@ fun DashboardBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = isAppDarkTheme()
     val top = DashboardPalette.backgroundTop
     val bottom = DashboardPalette.backgroundBottom
     val glow = DashboardPalette.glow
@@ -176,7 +176,7 @@ fun PrimaryPillButton(
     icon: ImageVector? = null,
     onClick: () -> Unit,
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = isAppDarkTheme()
     val shape = RoundedCornerShape(30.dp)
     val brush = if (dark) {
         Brush.horizontalGradient(listOf(Color(0xFFF0F7FF), Color(0xFFA8C4FF)))

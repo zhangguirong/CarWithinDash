@@ -109,6 +109,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.carwithin.ui.theme.isAppDarkTheme
 import java.io.DataInputStream
 import java.io.InputStream
 import java.net.Inet4Address
@@ -144,27 +145,27 @@ object HomeThemeStore {
 }
 
 internal object PosterColors {
-    val statusBar = Color(0xFFEEF0F3)
-    val topBar = Color(0xFFF4F5F7)
-    val heroTop = Color(0xFFF5F6F8)
-    val heroBottom = Color(0xFFE4E7EC)
-    val ink = Color(0xFF1D1F22)
+    val statusBar: Color @Composable get() = if (isAppDarkTheme()) Color(0xFF0E1320) else Color(0xFFEEF0F3)
+    val topBar: Color @Composable get() = if (isAppDarkTheme()) Color(0xFF111725) else Color(0xFFF4F5F7)
+    val heroTop: Color @Composable get() = if (isAppDarkTheme()) Color(0xFF161D2C) else Color(0xFFF5F6F8)
+    val heroBottom: Color @Composable get() = if (isAppDarkTheme()) Color(0xFF0B101B) else Color(0xFFE4E7EC)
+    val ink: Color @Composable get() = if (isAppDarkTheme()) Color(0xFFF2F5FA) else Color(0xFF1D1F22)
     val offDot = Color(0xFF9AA1AC)
     val onDot = Color(0xFF1AAD66)
     val captionBackground = Color(0xFF2B2C2F)
     val captionSecondary = Color(0xFFD2D3D6)
     val captionLink = Color(0xFFA8B9DC)
     val captionTag = Color(0xFF4B4D52)
-    val actionBackground = Color(0xFFE5E6E8)
+    val actionBackground: Color @Composable get() = if (isAppDarkTheme()) Color(0xFF252D3E) else Color(0xFFE5E6E8)
     val actionIcon = Color(0xFF239B56)
-    val railInk = Color(0xFF3B3E45)
-    val railCircle = Color(0xE6E8EC)
+    val railInk: Color @Composable get() = if (isAppDarkTheme()) Color(0xFFE6ECF8) else Color(0xFF3B3E45)
+    val railCircle: Color @Composable get() = if (isAppDarkTheme()) Color(0x33FFFFFF) else Color(0xE6E8EC)
     val warnBorder = Color(0xFFE84848)
     val warnCircle = Color(0xFFF03E3E)
     val tabSpace = Color(0xFF1B1C1F)
-    val linkBlue = Color(0xFF2652E0)
-    val pageTop = Color(0xFFF5F6F8)
-    val pageBottom = Color(0xFFE9ECF1)
+    val linkBlue: Color @Composable get() = if (isAppDarkTheme()) Color(0xFF8AB2FF) else Color(0xFF2652E0)
+    val pageTop: Color @Composable get() = if (isAppDarkTheme()) Color(0xFF121826) else Color(0xFFF5F6F8)
+    val pageBottom: Color @Composable get() = if (isAppDarkTheme()) Color(0xFF080B13) else Color(0xFFE9ECF1)
 }
 
 // MARK: - 海报首页（待机 / 已投屏返回首页）
@@ -890,8 +891,9 @@ internal fun PosterThemePickerDialog(
     preview: @Composable (HomeTheme, Modifier) -> Unit,
 ) {
     var selected by remember { mutableStateOf(current) }
+    val dark = isAppDarkTheme()
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Color(0xFFF2F4F8))) {
+        Column(Modifier.fillMaxSize().background(PosterColors.pageTop)) {
             Column(Modifier.fillMaxWidth().background(PosterColors.topBar).statusBarsPadding()) {
                 Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
@@ -904,7 +906,8 @@ internal fun PosterThemePickerDialog(
             }
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp)) {
                 Text(
-                    "选择一个首页外观 · 预览为真实页面渲染 · 确认后立即切换", color = Color(0xFF667799), fontSize = 11.5.sp,
+                    "选择一个首页外观 · 预览为真实页面渲染 · 确认后立即切换",
+                    color = if (dark) Color(0xFFB2BDD2) else Color(0xFF667799), fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(14.dp))
@@ -915,8 +918,8 @@ internal fun PosterThemePickerDialog(
                     Row(
                         Modifier.fillMaxWidth().padding(bottom = 12.dp)
                             .clip(cardShape)
-                            .background(if (isSelected) Color(0xFFEAF0FF) else Color.White)
-                            .border(if (isSelected) 2.dp else 1.dp, if (isSelected) PosterColors.linkBlue else Color(0x1A2F3E6E), cardShape)
+                            .background(if (dark) (if (isSelected) Color(0xFF1E2B45) else Color(0xFF1C2330)) else (if (isSelected) Color(0xFFEAF0FF) else Color.White))
+                            .border(if (isSelected) 2.dp else 1.dp, if (isSelected) PosterColors.linkBlue else (if (dark) Color(0x26FFFFFF) else Color(0x1A2F3E6E)), cardShape)
                             .clickable {
                                 selected = theme
                                 onPreviewTheme(theme)
@@ -943,29 +946,29 @@ internal fun PosterThemePickerDialog(
                                 }
                             }
                             Spacer(Modifier.height(5.dp))
-                            Text(themeDescription(theme), color = Color(0xFF667799), fontSize = 11.sp, lineHeight = 15.sp)
+                            Text(themeDescription(theme), color = if (dark) Color(0xFFAAB6CB) else Color(0xFF667799), fontSize = 11.sp, lineHeight = 15.sp)
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 if (isSelected) "● 已选择" else "○ 点击预览",
-                                color = if (isSelected) PosterColors.linkBlue else Color(0xFF98A3B8),
+                                color = if (isSelected) PosterColors.linkBlue else (if (dark) Color(0xFF8C98AE) else Color(0xFF98A3B8)),
                                 fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
                             )
                         }
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 18.dp, vertical = 12.dp).navigationBarsPadding()) {
+            Column(Modifier.fillMaxWidth().background(PosterColors.topBar).padding(horizontal = 18.dp, vertical = 12.dp).navigationBarsPadding()) {
                 val unchanged = selected == current
                 Text(
                     if (unchanged) "当前已使用「${current.title}」" else "已选择「${selected.title}」· 确认后返回首页加载",
-                    color = Color(0xFF6B768E), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (dark) Color(0xFFAAB6CB) else Color(0xFF6B768E), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
                 Box(
                     Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp))
                         .background(
-                            if (unchanged) Brush.horizontalGradient(listOf(Color(0xFFD8DEE9), Color(0xFFD8DEE9)))
+                            if (unchanged) Brush.horizontalGradient(listOf(if (dark) Color(0xFF2C3445) else Color(0xFFD8DEE9), if (dark) Color(0xFF2C3445) else Color(0xFFD8DEE9)))
                             else Brush.horizontalGradient(listOf(Color(0xFF4B7BF5), Color(0xFF2652E0)))
                         )
                         .clickable(enabled = !unchanged) {
@@ -1241,11 +1244,12 @@ private fun diagTextColor(level: Int): Color = when (level) {
 @Composable
 private fun PosterDiagStepCard(index: Int, title: String, row: PosterDiagRow?, active: Boolean) {
     val level = row?.level ?: 0
+    val dark = isAppDarkTheme()
     val shape = RoundedCornerShape(18.dp)
     val borderColor = when {
         active -> Color(0x733866F2)
         level == 4 -> Color(0x66E84848)
-        else -> Color(0xF2FFFFFF)
+        else -> if (dark) Color(0x26FFFFFF) else Color(0xF2FFFFFF)
     }
     Column(
         Modifier.fillMaxWidth()
@@ -1255,7 +1259,7 @@ private fun PosterDiagStepCard(index: Int, title: String, row: PosterDiagRow?, a
                 spotColor = if (active) Color(0x2E3866F2) else Color(0x14203050),
             )
             .clip(shape)
-            .background(if (active) Color(0xEBFFFFFF) else Color(0xD1FFFFFF))
+            .background(if (dark) (if (active) Color(0xFF1F2A40) else Color(0xEE1C2330)) else (if (active) Color(0xEBFFFFFF) else Color(0xD1FFFFFF)))
             .border(if (active) 1.5.dp else 1.dp, borderColor, shape)
             .padding(horizontal = 14.dp, vertical = 13.dp),
     ) {
@@ -1267,10 +1271,10 @@ private fun PosterDiagStepCard(index: Int, title: String, row: PosterDiagRow?, a
                             active -> Brush.linearGradient(listOf(Color(0xFF4B7BF5), Color(0xFF2652E0)))
                             level == 2 -> Brush.linearGradient(listOf(Color(0xFF33C47C), Color(0xFF158A52)))
                             level == 4 -> Brush.linearGradient(listOf(Color(0xFFF06A6A), Color(0xFFD53B3B)))
-                            else -> Brush.linearGradient(listOf(Color(0xFFEEF1F6), Color(0xFFEEF1F6)))
+                            else -> Brush.linearGradient(listOf(if (dark) Color(0xFF2A3242) else Color(0xFFEEF1F6), if (dark) Color(0xFF2A3242) else Color(0xFFEEF1F6)))
                         }
                     )
-                    .then(if (level == 0) Modifier.border(1.dp, Color(0xFFE2E7F0), CircleShape) else Modifier),
+                    .then(if (level == 0) Modifier.border(1.dp, if (dark) Color(0x33FFFFFF) else Color(0xFFE2E7F0), CircleShape) else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
@@ -1295,7 +1299,8 @@ private fun PosterDiagStepCard(index: Int, title: String, row: PosterDiagRow?, a
                 animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bar",
             )
             Box(
-                Modifier.padding(start = 36.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFE9EDF5)),
+                Modifier.padding(start = 36.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
+                    .background(if (dark) Color(0xFF2C3445) else Color(0xFFE9EDF5)),
             ) {
                 Box(
                     Modifier.fillMaxHeight().fillMaxWidth(bar).clip(RoundedCornerShape(2.dp))
@@ -1308,9 +1313,9 @@ private fun PosterDiagStepCard(index: Int, title: String, row: PosterDiagRow?, a
             Text(
                 row.detail,
                 color = when {
-                    level == 4 -> Color(0xFFB92B2B)
-                    active -> Color(0xFF4C6DD8)
-                    else -> Color(0xFF6B7280)
+                    level == 4 -> if (dark) Color(0xFFFF8A8A) else Color(0xFFB92B2B)
+                    active -> if (dark) Color(0xFF9EBFFF) else Color(0xFF4C6DD8)
+                    else -> if (dark) Color(0xFF9AA6BC) else Color(0xFF6B7280)
                 },
                 fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(start = 36.dp),
             )
@@ -1428,15 +1433,21 @@ internal fun PosterDiagnosticsOverlay(state: ProjectionState, onClose: () -> Uni
         else -> "点击开始检测"
     }
     val failedColor = overallColor
+    val dark = isAppDarkTheme()
     val hintColor = if (complete) {
         when {
-            passed == 3 -> Color(0xFF138A52)
-            passed == 0 -> Color(0xFFD53B3B)
-            else -> Color(0xFFB7791F)
+            passed == 3 -> if (dark) Color(0xFF5BDD9A) else Color(0xFF138A52)
+            passed == 0 -> if (dark) Color(0xFFFF7A7A) else Color(0xFFD53B3B)
+            else -> if (dark) Color(0xFFE5A024) else Color(0xFFB7791F)
         }
-    } else Color(0xFF7A8291)
+    } else if (dark) Color(0xFF8C98AE) else Color(0xFF7A8291)
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFF7F8FA), Color(0xFFEEF0F4), Color(0xFFE4E8EF))))) {
+    Box(
+        Modifier.fillMaxSize().background(
+            if (dark) Brush.verticalGradient(listOf(Color(0xFF111725), Color(0xFF0B0F19), Color(0xFF05060B)))
+            else Brush.verticalGradient(listOf(Color(0xFFF7F8FA), Color(0xFFEEF0F4), Color(0xFFE4E8EF)))
+        )
+    ) {
         // 顶部环境光
         Box(
             Modifier.fillMaxWidth().height(360.dp).drawBehind {
@@ -1455,8 +1466,8 @@ internal fun PosterDiagnosticsOverlay(state: ProjectionState, onClose: () -> Uni
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(Color(0xB3FFFFFF))
-                        .border(1.dp, Color.White, CircleShape).clickable(onClick = onClose),
+                    Modifier.size(44.dp).clip(CircleShape).background(if (dark) Color(0xCC1C2330) else Color(0xB3FFFFFF))
+                        .border(1.dp, if (dark) Color(0x33FFFFFF) else Color.White, CircleShape).clickable(onClick = onClose),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = PosterColors.ink, modifier = Modifier.size(20.dp))
@@ -1518,12 +1529,13 @@ internal fun PosterDiagnosticsOverlay(state: ProjectionState, onClose: () -> Uni
                             .background(
                                 with(density) {
                                     Brush.radialGradient(
-                                        listOf(Color.White, Color(0xFFF4F6FA), Color(0xFFE2E7F0)),
+                                        if (dark) listOf(Color(0xFF2B3446), Color(0xFF1C2330), Color(0xFF111725))
+                                        else listOf(Color.White, Color(0xFFF4F6FA), Color(0xFFE2E7F0)),
                                         center = Offset(154.dp.toPx() * 0.34f, 154.dp.toPx() * 0.28f), radius = 154.dp.toPx() * 0.92f,
                                     )
                                 }
                             )
-                            .border(2.dp, if (complete) overallColor.copy(alpha = 0.55f) else Color.White, CircleShape)
+                            .border(2.dp, if (complete) overallColor.copy(alpha = 0.55f) else (if (dark) Color(0x33FFFFFF) else Color.White), CircleShape)
                             .clickable(enabled = !running) { start() },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1602,13 +1614,14 @@ internal fun PosterDiagnosticsOverlay(state: ProjectionState, onClose: () -> Uni
                 lines.joinToString("\n")
             }
             Row(
-                Modifier.fillMaxWidth().background(Color(0xF2F6F7FA))
+                Modifier.fillMaxWidth().background(if (dark) Color(0xEE111725) else Color(0xF2F6F7FA))
                     .navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(
                     Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xE6FFFFFF)).border(1.dp, Color(0xFFE1E6EF), RoundedCornerShape(16.dp))
+                        .background(if (dark) Color(0xFF252C3B) else Color(0xE6FFFFFF))
+                        .border(1.dp, if (dark) Color(0x26FFFFFF) else Color(0xFFE1E6EF), RoundedCornerShape(16.dp))
                         .clickable {
                             clipboard.setText(AnnotatedString(copyText()))
                             hint = "诊断信息已复制到剪贴板"
