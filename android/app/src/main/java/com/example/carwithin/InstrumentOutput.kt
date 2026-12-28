@@ -120,15 +120,14 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     // 哈士奇 26 款（Yunmo 车机）：与巡弋 250/400 · 飞度 5 共用同一套 Yunmo 实现；哈士奇 150 仅标准版，青春版不适用。
     SYM_HUSKY_300_26("Husky ADV 300（26款）", StreamProfile.symYunmo()),
     SYM_HUSKY_150_26("Husky 150（26款）", StreamProfile.symYunmo()),
+    SYM_DRG_250_26("DRG 2.5（26款）", StreamProfile.symYunmo()),
     KYMCO_H150("光阳 H150（25 款，实验）",
         StreamProfile.easyConn(1600, 700, 30, 4000000, StreamProfile.Transport.NS150GX_TCP)),
-    SYM_CRUISYM_250_2026("三阳 巡弋 250 26 款 7 寸（实验）", StreamProfile.symCruisym250()),
-    SYM_HUSKY150_2026("三阳 哈士奇 150 26 款（实验）", StreamProfile.symHusky150()),
     NIU_NX_PRO("小牛 NX 风速 Pro（实验）", StreamProfile.niuNx());
 
     val isInstrument get() = profile != null
     val isShouqu get() = this == SHOUQU_43 || this == SHOUQU_FIVE || this == SHOUQU_FIVE_JPEG || this == SHOUQU_62
-    val usesNamedAp get() = apOnly || this == LIKEMOTO || this == KYMCO_H150 || this == NIU_NX_PRO || profile?.isZeeho() == true || isShouqu || this == ZXMOTO_820R || (name.startsWith("CFMOTO_") && !preferGateway) || name.startsWith("HONDA_") || this == ZONGSHEN_RT150E || this == ZONGSHEN_RT250
+    val usesNamedAp get() = this == LIKEMOTO || this == KYMCO_H150 || this == NIU_NX_PRO || profile?.isZeeho() == true || isShouqu || this == ZXMOTO_820R || (name.startsWith("CFMOTO_") && !preferGateway) || name.startsWith("HONDA_") || this == ZONGSHEN_RT150E || this == ZONGSHEN_RT250
     val usesThinkerRide get() = profile?.transport() == StreamProfile.Transport.THINKERRIDE_TCP
     val usesEasyConnBle get() = profile?.easyConnBle() == true
     val is500rr get() = profile?.zxmoto500rr() == true
@@ -138,9 +137,8 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     val preferGateway get() = this == VOGE_250RR || profile?.legacyPxc() == true || is500rr || this == GAOKIN_STORR500 || this == VOGE_DS625X_2026
     val usesManualGateway get() = preferGateway || this == HAOJUE_UFR150_VVL ||
         this == QJ_SAI_600_RS || this == KOVE_800X_TRAVEL_2023
-    val supportsAp get() = (supportsPeer || apOnly) && !p2pOnly
+    val supportsAp get() = supportsPeer && !p2pOnly
     val apGateway get() = when (this) {
-        SYM_CRUISYM_250_2026, SYM_HUSKY150_2026 -> null
         KAIWEI_T502X -> "192.168.13.1"
         HONDA_NWF150 -> "192.168.0.1"
         VOGE_DS625X_2026 -> "192.168.13.1"
@@ -162,7 +160,6 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     fun matches(name: String?) = when (this) {
         LIKEMOTO -> name?.matches(Regex("(?i)EASYCONN_5G-[A-Za-z0-9]+")) == true
         KYMCO_H150 -> name?.matches(Regex("(?i)EASYCONN_5G-[A-Za-z0-9]+")) == true
-        SYM_CRUISYM_250_2026, SYM_HUSKY150_2026 -> name?.matches(Regex("(?i)SmartWF-[A-Za-z0-9_-]+")) == true
         NIU_NX_PRO -> name?.matches(Regex("(?i)(?:DIRECT-[a-z0-9]{2}-)?NIU[-_][a-z0-9][a-z0-9_-]{0,24}")) == true
 
         NINEBOT_FIVE -> DeviceCatalog.ninebotFiveCandidate(name)
@@ -174,7 +171,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
         SHOUQU_FIVE -> DeviceCatalog.shouquCandidate(name) ||
             name?.matches(Regex("(?i)(?:DIRECT-)?SQ_[0-9A-F]{4,16}")) == true
         SHOUQU_43, SHOUQU_FIVE_JPEG, SHOUQU_62 -> DeviceCatalog.shouquCandidate(name)
-        KOVE_625X, KOVE_450R, KOVE_450_RALLY, KOVE_800X, KOVE_450RR_MAN_ISLAND_2, KOVE_800X_HARD, MORINI_XCAPE_1200, SYM_CRUISYM_400, SYM_CRUISYM_250, SYM_FIDDLE_5, SYM_HUSKY_300_26, SYM_HUSKY_150_26 -> !name.isNullOrBlank()
+        KOVE_625X, KOVE_450R, KOVE_450_RALLY, KOVE_800X, KOVE_450RR_MAN_ISLAND_2, KOVE_800X_HARD, MORINI_XCAPE_1200, SYM_CRUISYM_400, SYM_CRUISYM_250, SYM_FIDDLE_5, SYM_HUSKY_300_26, SYM_HUSKY_150_26, SYM_DRG_250_26 -> !name.isNullOrBlank()
         HONDA_NWF150 -> name?.matches(Regex("(?i)NWF150-[A-Za-z0-9]{6}")) == true
         HONDA_NS150LA, HONDA_NS150GX -> name?.startsWith("DIRECT-go-SDH-", ignoreCase = true) == true
         HONDA_NS125LA -> name?.startsWith("DIRECT-LA-", ignoreCase = true) == true
@@ -424,6 +421,7 @@ internal class InstrumentOutput(
     displayArea: OutputDisplayArea,
     thinkerRideBle: ThinkerRideBle? = null,
     onGeometry: (Int, Int) -> Unit,
+    onProgress: ((ProjectionDiagnostics) -> ProjectionDiagnostics) -> Unit,
     onStatus: (String) -> Unit,
     onLog: (String) -> Unit,
     onFinished: (String?) -> Unit,
@@ -441,6 +439,9 @@ internal class InstrumentOutput(
                 !message.startsWith("KCP待确认")) onLog(message)
         }
         override fun geometry(width: Int, height: Int) = onGeometry(width, height)
+        override fun negotiated() = onProgress { it.copy(negotiated = true) }
+        override fun peerRequestedFrame() = onProgress { it.copy(replied = true) }
+        override fun firstSubmission() = onProgress { it.copy(submitted = true) }
         override fun stats(message: String) = onStatus(message)
         override fun finished() = onFinished(null)
         override fun finished(reason: String?) = onFinished(reason)

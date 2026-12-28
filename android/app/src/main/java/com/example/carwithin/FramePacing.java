@@ -4,7 +4,7 @@ package com.example.carwithin;
 public final class FramePacing {
     private FramePacing() {}
     public static long intervalMs(int fps) {
-        if(fps<5 || fps>30)throw new IllegalArgumentException("FPS须为5–30");
+        if(fps<5 || fps>60)throw new IllegalArgumentException("FPS须为5–60");
         return Math.round(1000.0/fps);
     }
     public static long delayMs(long start,long end,int fps) {

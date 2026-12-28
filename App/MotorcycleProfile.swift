@@ -13,11 +13,12 @@ enum MotorcycleProfile: String, CaseIterable {
     case zontes150D
     case cfmoto450MT, cfmoto450NK, cfmoto675NK, cfmoto800NKAdvanced
 
-    case wuyangNWF150, storr500, vogeDS625X, wuyangNWZ150
-    case symHusky150, symHusky300, symCruisym400, symCruisym250, symFiddle5, symHusky300_26, symHusky150_26, symJiumei
-    case kaiweiT502X
+    case wuyangNWF150, storr500, vogeDS625X, wuyangNWZ150, cfmoto800NK
+    case symHusky150, symHusky300, symCruisym400, symCruisym250, symFiddle5, symHusky300_26, symHusky150_26, symJiumei, symDrg250_26
+    case zontes175V, kymcoH150, likemoto250, niuNX
+    case cycloneRT250, qjXiao600, vogeSR250GT, cycloneRC401, kaiweiT502X
 
-    enum Transport { case easyConn, yunmo, symYunmo, thinkerRide, shouqu, erya, kove24, kove450RRH264, kove800XEY }
+    enum Transport { case niu, easyConn, yunmo, symYunmo, thinkerRide, shouqu, erya, kove24, kove450RRH264, kove800XEY }
     var transport: Transport {
         switch self {
         case .koveInstrument, .kove650, .kove450RR: return .erya
@@ -26,50 +27,97 @@ enum MotorcycleProfile: String, CaseIterable {
         case .kove450RRManIsland2: return .kove450RRH264
         case .shouqu, .shouqu5, .shouqu62, .shouqu5JPEG: return .shouqu
         case .kove625X, .moriniXCape1200: return .yunmo
-        case .symCruisym400, .symCruisym250, .symFiddle5, .symHusky300_26, .symHusky150_26: return .symYunmo
+        case .symCruisym400, .symCruisym250, .symFiddle5, .symHusky300_26, .symHusky150_26, .symDrg250_26: return .symYunmo
+        case .niuNX: return .niu
         case .kove450Rally, .kove800X, .kove450R: return .thinkerRide
         default: return .easyConn
         }
     }
     /// 三阳 Yunmo 车机 26 款家族（巡弋 250/400 · 飞度 5 · Husky 26 款）：独立 .symYunmo 传输 + SymYunmo* 协议栈，
     /// 与通用 .yunmo（凯越 625X / 摩托莫里尼 X-Cape 1200）互不影响。仪表上报 800×352、不回显示模式确认，
-    /// CarPlay 按 2 倍 1600×704 超采样渲染，发送帧率固定 30 FPS。
+    /// CarPlay 按 2 倍 1600×704 超采样渲染，发送目标帧率可在画面设置中调整，默认 30 FPS。
     var isSymYunmo: Bool { transport == .symYunmo }
     /// 通用 Yunmo 仪表是否允许在未收到「显示模式确认」(A0/06) 时仅凭上报尺寸继续出画。
     /// 凯越 625X 实车只上报 0x32 尺寸帧、不回 A0/06（摩托莫里尼需确认）；三阳走独立 SymYunmoConnection。
     var yunmoAllowsUnconfirmedMode: Bool { transport == .yunmo && self != .moriniXCape1200 }
-    /// 三阳 Yunmo 车机的 JPEG 发送帧率固定 30（渲染端本来就恒 30，发送侧对齐，避免 45/60 设置放大带宽与软渲染压力）；nil = 按车型预设。
+    /// 三阳 Yunmo 发送目标帧率取画面设置，默认 30；nil 表示按车型预设。
     var symYunmoSendFPS: Int? {
         guard isSymYunmo else { return nil }
-        return 30
+        let saved = UserDefaults.standard.object(forKey: "carPlayMaxFPS") as? Int ?? 30
+        return [30, 45, 60].contains(saved) ? saved : 30
     }
     var title: String {
         let names: [Self: String] = [
-            .benelli552X2024: "24款552x", .benelli552X2024Test2: "24款552x 测试2",
-            .benelli552X2025: "25款552x", .benelli552X2026: "26款552x",
-            .cfmoto700MT: "春风 700MT-ADV", .cfmoto800MT: "春风 800MT", .cfmoto800MTX: "春风 800MT-X", .cfmoto675SRR: "春风 675SRR",
-            .benelliTRK: "贝纳利 TRK 502/702/702X", .vogeDS800X: "无极 DS800X", .voge250RR: "无极 250RR", .zontes150D: "升仕 150D", .zontes368E: "升仕 368E",
-            .zontes368G: "升仕 368G", .zontes703RR: "升仕 703RR", .qjSRT550: "钱江 SRT550",
-            .kove625X: "凯越 625X", .moriniXCape1200: "摩托莫里尼 X-Cape 1200",
-            .kove450Rally: "凯越 450 Rally", .kove800X: "凯越 800X", .shouqu: "首驱4.3寸", .shouqu5: "首驱5寸 H.264", .shouqu5JPEG: "首驱5寸 JPEG", .shouqu62: "首驱6.2寸", .koveInstrument: "凯越仪表",
-            .ns150la: "新大洲本田 NS150LA",
-            .sundiroNS125LA: "本田 NS125LA 5 寸",
+            .benelli552X2024: "24款552x",
+            .benelli552X2024Test2: "24款552x 测试2",
+            .benelli552X2025: "25款552x",
+            .benelli552X2026: "26款552x",
+            .benelliTRK: "贝纳利 TRK 502/702/702X",
+            .cfmoto450MT: "春风 450MT",
+            .cfmoto450NK: "春风 450NK",
+            .cfmoto500SR: "春风 500SR",
+            .cfmoto675NK: "春风 675NK",
+            .cfmoto675SRR: "春风 675SRR",
+            .cfmoto700MT: "春风 700MT-ADV",
+            .cfmoto800MT: "春风 800MT",
+            .cfmoto800MTX: "春风 800MT-X",
+            .cfmoto800NK: "春风 800NK 标准版 5 寸",
+            .cfmoto800NKAdvanced: "春风 800NK Advanced",
+            .cycloneRC401: "赛科龙 RC401 6.75 寸",
+            .cycloneRT250: "赛科龙 RT250 6.75 寸",
+            .kaiweiT502X: "凯威 T502X",
+            .kove450R: "凯越 450R（曼岛一代）",
+            .kove450RR: "凯越 450RR（曼岛二代）",
+            .kove450RRHighPerf: "凯越 450RR 高性能版",
+            .kove450RRManIsland2: "凯越 450RR 曼岛Ⅱ",
+            .kove450Rally: "凯越 450 Rally",
+            .kove625X: "凯越 625X",
+            .kove650: "凯越 650",
+            .kove800X: "凯越 800X",
+            .kove800XEasyConn: "凯越 800X（23 款旅行版）",
+            .kove800XHard: "凯越 800X 硬汉",
+            .kove800XTravel24: "凯越 800X（24 款旅行版）",
+            .koveInstrument: "凯越仪表",
+            .kymcoH150: "光阳 H150（25 款）",
+            .likemoto250: "力刻 戈壁 250（5G 手机互联）",
+            .moriniXCape1200: "摩托莫里尼 X-Cape 1200",
+            .niuNX: "小牛 NX 风速 Pro",
             .ns150gx25: "NS150GX（25 款）",
+            .ns150la: "新大洲本田 NS150LA",
+            .nwt150Pro2025: "五羊本田 NWT150 Pro（2025 款）",
+            .qjSRT550: "钱江 SRT550",
+            .qjSaisai600RS: "钱江 26 款赛 600RS 竞技版",
+            .qjXiao600: "钱江 骁 600（24 款）",
+            .shouqu: "首驱4.3寸",
+            .shouqu5: "首驱5寸 H.264",
+            .shouqu5JPEG: "首驱5寸 JPEG",
+            .shouqu62: "首驱6.2寸",
+            .storr500: "高金 STORR500 铁甲蛹",
+            .sundiroNS125LA: "本田 NS125LA 5 寸",
+            .symDrg250_26: "DRG 2.5（26款）",
+            .symCruisym250: "巡弋 250（26款）",
+            .symCruisym400: "巡弋 400（26款）",
+            .symFiddle5: "飞度5 小提琴（26款）",
+            .symHusky150: "Husky 150",
+            .symHusky150_26: "Husky 150（26款）",
+            .symHusky300: "Husky ADV 300（23 款）",
+            .symHusky300_26: "Husky ADV 300（26款）",
+            .symJiumei: "九妹（JOYMAX Z Plus）",
+            .ufr150vvl: "豪爵 UFR150 VVL",
+            .voge250RR: "无极 250RR",
+            .vogeDS625X: "无极 DS625X（2026 款）",
+            .vogeDS800X: "无极 DS800X",
+            .vogeSR150C: "无极 SR150C",
+            .vogeSR250GT: "无极 SR250GT 二代 Pro 7 寸",
+            .wuyangNWF150: "五羊本田 NWF150 智能扶手版",
             .wuyangNWG150: "五羊本田 NWG150",
             .wuyangNWZ150: "五羊本田 NWZ150",
-            .wuyangNWF150: "五羊本田 NWF150 智能扶手版",
-            .storr500: "高金 STORR500 铁甲蛹", .vogeDS625X: "无极 DS625X（2026 款）",
-            .nwt150Pro2025: "五羊本田 NWT150 Pro（2025 款）",
             .zongshenRT150E: "赛科龙 RT150E 5 寸",
-            .kove650: "凯越 650", .qjSaisai600RS: "钱江 26 款赛 600RS 竞技版",
-            .cfmoto450MT: "春风 450MT", .cfmoto450NK: "春风 450NK",
-            .cfmoto675NK: "春风 675NK", .cfmoto800NKAdvanced: "春风 800NK Advanced",
-            .cfmoto500SR: "春风 500SR", .vogeSR150C: "无极 SR150C",
-            .kove800XHard: "凯越 800X 硬汉", .kove800XEasyConn: "凯越 800X（23 款旅行版）", .kove800XTravel24: "凯越 800X（24 款旅行版）",
-            .kove450R: "凯越 450R（曼岛一代）", .kove450RR: "凯越 450RR（曼岛二代）",
-            .kove450RRHighPerf: "凯越 450RR 高性能版", .kove450RRManIsland2: "凯越 450RR 曼岛Ⅱ", .ufr150vvl: "豪爵 UFR150 VVL",
-            .symHusky150: "Husky 150", .symHusky300: "Husky ADV 300（23 款）", .symJiumei: "九妹（JOYMAX Z Plus）", .symCruisym400: "巡弋 400（26款）", .symCruisym250: "巡弋 250（26款）", .symFiddle5: "飞度5 小提琴（26款）", .symHusky300_26: "Husky ADV 300（26款）", .symHusky150_26: "Husky 150（26款）",
-            .kaiweiT502X: "凯威 T502X"]
+            .zontes150D: "升仕 150D",
+            .zontes175V: "升仕 175V（26 款）",
+            .zontes368E: "升仕 368E",
+            .zontes368G: "升仕 368G",
+            .zontes703RR: "升仕 703RR"]
         return CWL(names[self]!)
     }
     var isExperimental: Bool {
@@ -78,12 +126,14 @@ enum MotorcycleProfile: String, CaseIterable {
         case .kove625X, .kove800XHard, .kove450RRManIsland2, .qjSaisai600RS,
              .ns150la, .sundiroNS125LA, .ns150gx25, .zongshenRT150E,
              .symHusky150, .symHusky300, .symJiumei,
-             .symCruisym400, .symCruisym250, .symFiddle5, .symHusky300_26, .symHusky150_26:
+             .symCruisym400, .symCruisym250, .symFiddle5, .symHusky300_26, .symHusky150_26, .symDrg250_26, .cfmoto800NK:
             return false
         default:
             return true
         }
     }
+
+    var usesCfmotoCRCP: Bool { self == .kaiweiT502X || self == .cfmoto800MTX || self == .cfmoto800NK || self == .vogeSR250GT }
 
     var menuTitle: String { isExperimental ? title + CWL("（实验）") : title }
     /// Initial CarPlay canvas. The dashboard negotiates the wire dimensions separately.
@@ -92,6 +142,7 @@ enum MotorcycleProfile: String, CaseIterable {
         case .cfmoto450MT: return (800, 384)
         case .cfmoto450NK, .cfmoto675NK: return (800, 400)
         case .cfmoto800NKAdvanced: return (720, 712)
+        case .cfmoto800NK: return (800, 480)
         default: return nil
         }
     }
@@ -104,7 +155,7 @@ enum MotorcycleProfile: String, CaseIterable {
     func motoplaySourceCanvas(ssid: String, defaults: UserDefaults = .standard) -> (width: Int, height: Int)? {
         guard let initial = motoplayInitialCanvas, let key = motoplaySettingsKey(ssid: ssid),
               !ssid.isEmpty, let size = defaults.array(forKey: "motoplayCanvas." + key) as? [Int],
-              size.count == 2, Self.isValidMotoplayCanvas(width: size[0], height: size[1]) else {
+              size.count == 2, isValidMotoplayCanvas(width: size[0], height: size[1]) else {
             return motoplayInitialCanvas
         }
         // Avoid replacing a safe fallback with a nearly identical macroblock-aligned size.
@@ -114,15 +165,25 @@ enum MotorcycleProfile: String, CaseIterable {
 
     func rememberMotoplayCanvas(width: Int, height: Int, ssid: String, defaults: UserDefaults = .standard) {
         guard !ssid.isEmpty, let key = motoplaySettingsKey(ssid: ssid),
-              Self.isValidMotoplayCanvas(width: width, height: height) else { return }
+              isValidMotoplayCanvas(width: width, height: height) else { return }
         defaults.set([width, height], forKey: "motoplayCanvas." + key)
     }
 
-    private static func isValidMotoplayCanvas(width: Int, height: Int) -> Bool {
-        (320...1920).contains(width) && (320...1920).contains(height) && width.isMultiple(of: 2) && height.isMultiple(of: 2)
+    private func isValidMotoplayCanvas(width: Int, height: Int) -> Bool {
+        if self == .cfmoto800NK {
+            return (240...1920).contains(width) && (240...1920).contains(height) &&
+                width * height <= 1920 * 1080 && width.isMultiple(of: 16) && height.isMultiple(of: 16)
+        }
+        return (320...1920).contains(width) && (320...1920).contains(height) && width.isMultiple(of: 2) && height.isMultiple(of: 2)
     }
 
     var width: Int {
+        if self == .cycloneRC401 { return 784 }
+        if self == .kaiweiT502X { return 624 }
+        if self == .cycloneRT250 || self == .vogeSR250GT { return 1024 }
+        if self == .qjXiao600 { return 800 }
+        if self == .kymcoH150 { return 1600 }
+        if [.symHusky150, .zontes175V, .likemoto250, .niuNX].contains(self) { return 800 }
         if let canvas = motoplayInitialCanvas { return canvas.width }
         if self == .wuyangNWF150 { return 600 }
         if self == .storr500 { return 480 }
@@ -145,6 +206,15 @@ enum MotorcycleProfile: String, CaseIterable {
         case .kove450Rally: return 1280; case .kove800X: return 600; case .ns150la: return 896; case .ns150gx25: return 1600; default: return 1280 }
     }
     var height: Int {
+        if self == .cycloneRC401 { return 512 }
+        if self == .kaiweiT502X { return 1296 }
+        if self == .cycloneRT250 { return 528 }
+        if self == .vogeSR250GT { return 608 }
+        if self == .qjXiao600 { return 480 }
+        if self == .kymcoH150 { return 700 }
+        if self == .zontes175V { return 368 }
+        if self == .symHusky150 { return 352 }
+        if self == .likemoto250 || self == .niuNX { return 480 }
         if let canvas = motoplayInitialCanvas { return canvas.height }
         if self == .wuyangNWF150 { return 726 }
         if self == .storr500 { return 624 }
@@ -174,6 +244,11 @@ enum MotorcycleProfile: String, CaseIterable {
         }
     }
     var fps: Int {
+        if self == .cycloneRT250 || self == .cycloneRC401 { return 24 }
+        if self == .qjXiao600 { return 25 }
+        if self == .niuNX { return 13 }
+        if self == .symHusky150 { return 20 }
+        if self == .likemoto250 { return 25 }
         if transport == .shouqu { return shouquVideoSize == nil ? 5 : 20 }
         return transport == .yunmo || transport == .symYunmo || transport == .erya ? 10 : 30
     }
@@ -193,7 +268,7 @@ enum MotorcycleProfile: String, CaseIterable {
         if shouquVideoSize != nil { return CWL("H.264 · 跟随仪表尺寸") }
         if self == .symHusky150 { return CWL("EasyConn · H.264 · 800×352 · 20 FPS · 1.5Mbps") }
         if self == .symHusky300 || self == .symJiumei { return CWL("EasyConn · H.264 · 1600×704 超采样 → 800×352 · 30 FPS · 4Mbps") }
-        if isSymYunmo { return CWL("Yunmo · JPEG · 1600×704 超采样 → 800×352 · 帧率固定 30 FPS") }
+        if isSymYunmo { return CWL("Yunmo · JPEG · 1600×704 超采样 → 800×352 · 目标帧率可在画面设置中调整，默认 30 FPS") }
         if self == .kaiweiT502X { return CWL("EasyConn · H.264 · 624×1296（1.5×）→ 416×864 · 30 FPS · 3.5Mbps") }
         if self == .kove650 { return "ITY · H.264 · 1280×640 · 25 FPS" }
         switch transport {
@@ -202,16 +277,33 @@ enum MotorcycleProfile: String, CaseIterable {
         case .erya: return CWL("Erya · JPEG · 目标 10 FPS · 尺寸由仪表协商")
         case .shouqu: return CWL("480×208 · JPEG · 目标 5 FPS · 仪表逐帧拉取")
         case .easyConn: return CWL("EasyConn / PXC · H.264 · 尺寸由仪表协商")
+        case .niu: return "800×480 · 13 FPS · H.264 · TCP 11119"
         case .yunmo: return CWL("Yunmo · JPEG · 目标 10 FPS · 尺寸由仪表协商")
-        case .symYunmo: return CWL("Yunmo · JPEG · 1600×704 超采样 → 800×352 · 帧率固定 30 FPS")
+        case .symYunmo: return CWL("Yunmo · JPEG · 1600×704 超采样 → 800×352 · 目标帧率可在画面设置中调整，默认 30 FPS")
         case .kove24: return "ThinkerRide · H.264 · 600×1024"
         case .thinkerRide: return "ThinkerRide · H.264 · \(width)×\(height) · 30 FPS"
         }
     }
     var instructions: String {
+        switch self {
+        case .cycloneRC401:
+            return CWL("在仪表打开手机互联，用 iPhone 连接仪表热点。若仪表只能加入手机热点，本档暂不支持该连接方式。")
+        case .kaiweiT502X:
+            return CWL("打开仪表投屏，用 iPhone 连接仪表 Wi-Fi，按仪表上报的竖屏尺寸输出。")
+        case .cycloneRT250, .qjXiao600, .vogeSR250GT:
+            return CWL("请先连接仪表 Wi-Fi。若车辆只开放 Android Wi-Fi Direct，iPhone 可能无法加入。")
+        case .niuNX: return CWL("先用原厂方式开启仪表投屏网络，在系统设置中连接自己的小牛热点。本档只发送视频，不负责唤醒仪表。")
+        case .symCruisym250: return CWL("在仪表打开手机互联，连接 SmartWF 热点。默认地址 192.168.4.1，使用 Yunmo JPEG 投屏。")
+        case .kymcoH150, .likemoto250: return CWL("打开仪表手机互联，连接对应的 EASYCONN_5G 热点。请按车型选择预设，停止原厂投屏后重试。")
+        case .zontes175V: return CWL("打开仪表手机互联，连接仪表 Wi-Fi 并停止升仕智能投屏。默认底部留出 32 像素避开转速栏，可在显示区域调整。")
+        default: break
+        }
         if self == .wuyangNWF150 { return CWL("打开智能扶手版仪表互联页面，加入仪表 Wi-Fi，结束原厂 App 投屏，再启动 CarPlay。此档使用 600×726 竖屏画布。") }
         if self == .storr500 { return CWL("加入仪表 Wi-Fi，打开仪表投屏页面后启动 CarPlay。480×638 面板按 480×624 竖屏输出。") }
         if self == .vogeDS625X { return CWL("退出咕咕行投屏，打开仪表的手机互联页面，连接仪表 Wi-Fi 后启动 CarPlay。支持仪表对时，输出尺寸由仪表协商。") }
+        if self == .cfmoto800NK {
+            return CWL("适用于标准版 5 寸非触摸仪表。停车后打开仪表的「手机互联」，让 iPhone 加入仪表 Wi-Fi，退出官方春风 App，再启动 CarPlay。用 iPhone 操作，声音走手机或头盔蓝牙。")
+        }
         if motoplayInitialCanvas != nil {
             return CWL("停车后打开仪表的 MotoPlay 手机互联页面，让 iPhone 加入仪表提供的 Wi-Fi，结束官方 App 的投屏，再启动 CarPlay。使用 iPhone 操作，声音走 iPhone 或蓝牙。仅测试仪表热点版本，仪表触控和车把键仍待验证。")
         }
@@ -246,10 +338,10 @@ enum MotorcycleProfile: String, CaseIterable {
             return CWL("在仪表的手机互联页面选择苹果模式。在 iPhone「设置 → 无线局域网」加入仪表显示的 Wi-Fi，然后发送测试图案，或启动本机 CarPlay。仪表 IP 可留空自动查找。声音走 iPhone 或蓝牙。")
         }
         if self == .symHusky150_26 {
-            return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，CarPlay 按 2 倍 1600×704 宽屏渲染后缩回 800×352，画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送帧率固定 30 FPS。注意：仅支持标准版哈士奇 150，青春版车机不适用此档。")
+            return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，CarPlay 按 2 倍 1600×704 宽屏渲染后缩回 800×352，画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送目标帧率可在画面设置中调整，默认 30 FPS。注意：仅支持标准版哈士奇 150，青春版车机不适用此档。")
         }
         if isSymYunmo {
-            return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，CarPlay 按 2 倍 1600×704 宽屏渲染后缩回 800×352，画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送帧率固定 30 FPS。")
+            return CWL("停车后打开仪表互联页面，让 iPhone 加入仪表 Wi-Fi（默认网关 192.168.4.1），再启动 CarPlay。此档走 Yunmo 协议：仪表上报 800×352 画布，CarPlay 按 2 倍 1600×704 宽屏渲染后缩回 800×352，画面铺满投屏区；仪表不发送显示模式确认，连接约 8 秒后开始出画。发送目标帧率可在画面设置中调整，默认 30 FPS。")
         }
         if self == .symHusky150 || self == .symHusky300 || self == .symJiumei {
             return CWL("加入车机热点 EASYCONN_5G-xxxx（默认密码 12345678），在『当前输出』选择本档位并点『使用当前 Wi-Fi 热点（AP）』，退出原厂 App 后启动 CarPlay。媒体/视频端口 10921/10920（150、300 实车均由此回连）；300 以 1600×704 超采样缩到车机协商的 800×352。")
@@ -289,6 +381,26 @@ enum MotorcycleProfile: String, CaseIterable {
         return profile.pxcVariant == .easyConnLegacy ? nil : profile
     }
     var pxcProfile: CfmotoProfile {
+        if self == .cycloneRC401 {
+            return .init(width: width, height: height, fps: fps, bitrate: 6_000_000, label: title,
+                         discoversEasyConn: true, pxcVariant: .rc401, packageOverride: "net.easyconn.carman.neutral")
+        }
+        if self == .cycloneRT250 {
+            return .init(width: width, height: height, fps: fps, bitrate: 4_194_304, label: title,
+                         discoversEasyConn: true, pxcVariant: .ns125la, packageOverride: "net.easyconn.carman.easyride")
+        }
+        if self == .vogeSR250GT {
+            return .init(width: width, height: height, fps: fps, bitrate: 3_500_000, label: title,
+                         discoversEasyConn: true, pxcVariant: .cfmoto800NK)
+        }
+        if self == .likemoto250 {
+            return .init(width: width, height: height, fps: fps, bitrate: 4_000_000, label: title,
+                         discoversEasyConn: true, pxcVariant: .ns125la, packageOverride: "net.easyconn.carman.motofun")
+        }
+        if self == .cfmoto800NK {
+            return .init(width: width, height: height, fps: 30, bitrate: 3_500_000,
+                         label: title, discoversEasyConn: true, pxcVariant: .cfmoto800NK)
+        }
         if motoplayInitialCanvas != nil {
             return .init(width: width, height: height, fps: 30, bitrate: 6_000_000,
                          label: title, discoversEasyConn: true, pxcVariant: .easyConnLegacy,
@@ -370,7 +482,7 @@ enum MotorcycleProfile: String, CaseIterable {
         case .storr500:
             return .init(width: width, height: height, fps: 30, bitrate: 4_500_000,
                          label: title, discoversEasyConn: true, pxcVariant: .storr500)
-        case .qjSaisai600RS, .vogeDS625X:
+        case .qjSaisai600RS, .vogeDS625X, .qjXiao600:
             return .init(width: width, height: height, fps: 25, bitrate: 3_500_000,
                          label: title, discoversEasyConn: true, pxcVariant: .qj600RS)
         case .cfmoto500SR:
@@ -385,10 +497,10 @@ enum MotorcycleProfile: String, CaseIterable {
         case .ns150la:
             variant = .ns150la; bitrate = 4_000_000
             acknowledgesChannelAuth = false
-        case .zontes368G:
+        case .zontes368G, .zontes175V:
             variant = .standardHeartbeat; bitrate = 3_500_000
             acknowledgesChannelAuth = false
-        case .ns150gx25, .wuyangNWF150:
+        case .ns150gx25, .wuyangNWF150, .kymcoH150:
             variant = .ns150gx25; bitrate = 4_000_000
             acknowledgesChannelAuth = true
         case .nwt150Pro2025:
@@ -398,8 +510,10 @@ enum MotorcycleProfile: String, CaseIterable {
             variant = .standard; bitrate = 3_500_000
             acknowledgesChannelAuth = false
         }
-        return .init(width: width, height: height, fps: 30, bitrate: bitrate,
-                     label: title, discoversEasyConn: true, pxcVariant: variant,
-                     acknowledgesChannelAuth: acknowledgesChannelAuth)
+        var profile = CfmotoProfile(width: width, height: height, fps: 30, bitrate: bitrate,
+                                    label: title, discoversEasyConn: true, pxcVariant: variant,
+                                    acknowledgesChannelAuth: acknowledgesChannelAuth)
+        profile.overridesPhoneSourceSize = self == .ns150gx25
+        return profile
     }
 }

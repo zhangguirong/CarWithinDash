@@ -53,6 +53,9 @@ public final class SymYunmoAdaptiveLoad: @unchecked Sendable {
     public func level() -> Int { lock.withLock { currentLevel } }
     public func quality() -> Double { lock.withLock { Self.qualityFor(currentLevel) } }
     public func fps() -> Int { lock.withLock { Self.fpsFor(currentLevel) } }
+    public func fps(maximum: Int) -> Int {
+        lock.withLock { max(1, Int((Double(maximum) * Double(Self.fpsFor(currentLevel)) / 30).rounded())) }
+    }
     public func stableWindowMs() -> Double { lock.withLock { stableWindow } }
     /// 无样本时返回 -1，不参与升降判定。
     public func averageRttMs() -> Double {

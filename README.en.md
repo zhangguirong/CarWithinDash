@@ -8,6 +8,8 @@
 
 ## Download and install
 
+> **If you use on-device CarPlay, hold off on upgrading to iOS 27.4.** On-device CarPlay support is pending. On iOS 27.4, browser and supported Wi-Fi dashboard outputs switch to Compatibility mode with the GPS speedometer by default.
+
 | Platform | Package | Release notes | Source |
 | --- | --- | --- | --- |
 | iOS / iPadOS 16+ | [IPA](https://github.com/zhangguirong/CarWithinDash/releases/download/v1.3.0/CarWithin-HUSKY-unsigned.ipa) | [1.3.0 (34)](https://github.com/zhangguirong/CarWithinDash/releases/tag/v1.3.0) | [tar.gz](https://github.com/zhangguirong/CarWithinDash/archive/refs/tags/v1.3.0.tar.gz) |
@@ -41,11 +43,13 @@
 - Added 8 built-in SYM presets; Yunmo 2026 models include adaptive load and reconnect protection (see [What this fork adds](#what-this-fork-adds)).
 - [Version history](CHANGELOG.en.md)
 
-**iOS 1.3.0 (31)**
+**iOS 1.4.0 (32)**
 
-- Improved recovery when a dashboard freezes after returning to the Home Screen or locking the phone. If Wi-Fi returns without new CarPlay frames, the app attempts to restore the video source.
-- Improved reconnection for the CFMOTO 500SR, Ninebot 4.3-inch and ZEEHO AE2. The ZXMOTO 820R now renegotiates the video format and starts with a keyframe.
-- Fixed a stall at the buffer edge in the browser compatibility player. Added Traditional Chinese, Japanese and Italian interfaces.
+- Browser projection can start immediately when Wi-Fi already has an address at launch. The app still waits for the address to settle after network changes.
+- Open http://c.local/ in a browser. The alias is on by default and can be renamed. The old default port 9888 migrates to 80. Custom ports are retained.
+- Choose Compatibility mode for a GPS speedometer or animated test pattern. Experimental split view pairs the CarPlay home screen or secondary map with the speedometer.
+- Improved handling of calls and audio interruptions. Export logs or draft an email from Feedback. Logs include the app version, device model and OS version.
+- Adjusted the Shouqu 4.3-inch display area and added presets including the CFMOTO 800NK Standard 5-inch, SYM Husky 150 and SYM Cruisym 250.
 - [Version history](CHANGELOG.en.md)
 
 </details>
@@ -179,8 +183,10 @@ Connect the iPhone and receiver to the same Wi-Fi. Select Browser, enable the LA
 
 | Mode | When to use it | Default port |
 | --- | --- | --- |
-| HTTP | First connection, network troubleshooting, or MSE compatibility playback | `9888` |
+| HTTP | First connection, network troubleshooting, or MSE compatibility playback | `80` |
 | HTTPS | Lower-latency playback in browsers supporting WebCodecs | `9889` |
+
+- Browser output enables the local alias by default. On the same Wi-Fi, open `http://c.local/` or customize the name (e.g. `ride.local`). The old default port 9888 migrates once to 80 with the alias enabled. Custom ports are preserved. Include nonstandard ports, e.g. `http://c.local:9888/`. Use the displayed IP address if mDNS is unavailable.
 
 - **Set up HTTPS:** Open the HTTP receiver page on the **receiving device** first, tap HTTPS setup, verify the certificate fingerprint against the iPhone log, and install/trust the local root CA (on iOS, enable full trust under Certificate Trust Settings; on Android, install as a CA certificate). For `sslip.io` or `DuckDNS` with imported P12 certificates, see [HTTPS-SETUP.md](HTTPS-SETUP.md).
 - **Audio routing:** **iPhone output** (default) uses the active speaker or paired Bluetooth audio route; **Wi-Fi audio** sends sound to the browser after restarting CarPlay (tap Enable Audio on the page if autoplay is blocked; phone calls and Siri stay on the iPhone).
@@ -273,6 +279,8 @@ Development and testing contributions: [yiquchangge1](https://github.com/yiqucha
 Leon (adaptation source code for 10 experimental dashboard presets), [XiAn-JackMa](https://github.com/XiAn-JackMa) (volume-button mapping, automatic volume restore, and CFMOTO 150SCF vehicle testing), [JerryFake](https://github.com/JerryFake) (ZXMOTO 820R dashboard adaptation and vehicle testing), [nfx3636245877-dotcom](https://github.com/nfx3636245877-dotcom) (background BMS overlay rendering and vehicle feedback, ANT reconnect on foreground).
 
 [kanen321](https://github.com/kanen321) (CFMOTO 800MT-X instrument support, dual-channel keepalive and portrait layout), [silas-zones](https://github.com/silas-zones) (Voge 250RR instrument support and on-bike test-pattern verification), [FANpingan](https://github.com/FANpingan) (Android Honor CarLife adapter connection fix).
+
+Thanks to 阿荣 for SYM protocol and test notes for the 2026 Husky 150 Standard and Cruisym 250, and to 8乘9等于六十几 for the KOVE 800X Cross Android test build and reference material on sharing the Amap window.
 
 [Yont502](https://github.com/Yont502) (ZEEHO AE3/AE3i five-inch profiles and protocol validation), [zhanxin-xu](https://github.com/zhanxin-xu) (Android KOVE 450RR Man Island first generation, EasyConn Bluetooth and full Amap layout), [lzmdps](https://github.com/lzmdps) (Full Amap layout for OPPO Car+ on Android), [zzw757026112-oss](https://github.com/zzw757026112-oss) (iOS 16 startup sequencing reference from CarWithinPro).
 

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "product": "CarWithin",
+  "platform": "android",
+  "versionName": "1.4.0",
+  "versionCode": 25,
+  "minSdk": 26,
+  "releaseTag": "android-v1.4.0",
+  "apkName": "CarWithin-Sym-release.apk",
+  "size": 2840743,
+  "sha256": "4c78ab5a7eadfd3d70f331e286467a8a4815f33445b6803fc4272bfc7bed7cc5",
+  "notes": "- 新增三阳 DRG 2.5（26款）投屏档位。\n- 统一三阳 26 款的 1600×704 超采样画布，输出 800×352。\n- 新增 GPS 数字仪表、动态测试画面及实验性混合投屏模式。\n- 改善 Wi-Fi 启动、音频中断后的画面恢复及诊断反馈。"
+}

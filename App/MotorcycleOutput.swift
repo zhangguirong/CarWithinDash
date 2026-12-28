@@ -24,11 +24,20 @@ final class MotorcycleOutput {
                koveContext: (() -> Kove450RRRecovery.Availability)? = nil,
                kovePolicy: Kove450RRRecovery.Policy = .init(),
                onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
-               requestKeyframe: @escaping () -> Void) {
+               requestKeyframe: @escaping () -> Void, progress: ((ProjectionJournal.Event) -> Void)? = nil,
+               resuming: Bool = false, interrupted: (() -> Void)? = nil) {
+        let previous = resuming ? session : nil
         stop(koveReason: "source/output replaced")
         let next = Session(queue: queue, localAddress: localAddress, targetAddress: targetAddress,
                            device: device, profile: profile, eryaVideoPort: eryaVideoPort, eryaControlPort: eryaControlPort,
                            koveContext: koveContext, kovePolicy: kovePolicy, onState: onState, onLog: onLog, requestKeyframe: requestKeyframe)
+        if let previous {
+            // A source can send SPS/PPS only once. Retain only those parameters,
+            // never a decoded image, across a retry of this same source.
+            queue.async { next.parameters = previous.parameters }
+        }
+        next.interrupted = interrupted
+        next.progress = progress
         session = next
         next.start()
     }
@@ -61,6 +70,8 @@ final class MotorcycleOutput {
         private var decodeError: Error?
         private var encoded: Result<H264EncodedFrame, Error>?
 
+        var interrupted: (() -> Void)?
+        var progress: ((ProjectionJournal.Event) -> Void)?
         private var encodeWidth: Int
         private var encodeHeight: Int
         private let erya: EryaConnection?
@@ -77,6 +88,7 @@ final class MotorcycleOutput {
         private var pausedParameters: VideoParameterSets?
         private let eryaVideoPort: UInt16
         private let eryaControlPort: UInt16
+        private let niu: NiuConnection?
         private let yunmo: YunmoConnection?
         private var symConnection: SymYunmoConnection?
         private let symAdaptive: SymYunmoAdaptiveLoad
@@ -88,7 +100,7 @@ final class MotorcycleOutput {
         private let device: UUID?
         private var decoder: TailingH264Decoder?
         private var encoder: H264Encoder?
-        private var parameters = VideoParameterSets(codec: .h264)
+        var parameters = VideoParameterSets(codec: .h264)
         private var waitingForIDR = true
         private var latest: CVPixelBuffer?
         private lazy var compositor = CIContext(options: [.useSoftwareRenderer: true, .cacheIntermediates: false])
@@ -116,6 +128,7 @@ final class MotorcycleOutput {
             self.encodeWidth = profile.width
             self.encodeHeight = profile.height
             self.localAddress = localAddress; self.targetAddress = targetAddress; self.device = device
+            self.niu = profile == .niuNX ? NiuConnection() : nil
             self.yunmo = profile.transport == .yunmo ? YunmoConnection(kove625X: profile == .kove625X,
                 allowsUnconfirmedMode: profile.yunmoAllowsUnconfirmedMode, log: onLog) : nil
             self.symConnection = nil
@@ -184,7 +197,7 @@ final class MotorcycleOutput {
                         while active, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
                     }
                 }
-                erya?.close(); kove450RR?.close(); yunmo?.close(); closeSymYunmo(); thinker?.close(); shouqu?.close()
+                erya?.close(); kove450RR?.close(); niu?.close(); yunmo?.close(); closeSymYunmo(); thinker?.close(); shouqu?.close()
                 queue.async { [self] in close() }
             }
         }
@@ -216,6 +229,7 @@ final class MotorcycleOutput {
             else if let kove450RR { size = try kove450RR.start() }
             else if let shouqu { size = try shouqu.start() }
             else if let yunmo { size = try yunmo.start(local: localAddress, target: targetAddress) }
+            else if let niu { size = try niu.start(local: localAddress, target: targetAddress) }
             else if let sym { size = try sym.start(local: localAddress, target: targetAddress) }
             else if let thinker, let device { size = try thinker.start(local: localAddress, target: targetAddress, device: device) }
             else { throw ConfigurationError(CWL("请先扫描并选择仪表蓝牙。")) }
@@ -227,7 +241,7 @@ final class MotorcycleOutput {
             var first = true
             var nextFrame = ProcessInfo.processInfo.systemUptime
             while active {
-                try erya?.checkHealth(); try yunmo?.checkHealth(); try sym?.checkHealth(); try thinker?.checkHealth(); try shouqu?.checkHealth()
+                try niu?.checkHealth(); try erya?.checkHealth(); try yunmo?.checkHealth(); try sym?.checkHealth(); try thinker?.checkHealth(); try shouqu?.checkHealth()
                 try kove450RR?.checkHealth(suspendInput: { setKoveInputPaused(true) },
                     resumeInput: { setKoveInputPaused(false) }, requestKeyframe: requestKeyframe,
                     state: { report($0) })
@@ -239,7 +253,7 @@ final class MotorcycleOutput {
                     if let kove450RR, !kove450RR.waitingForRecoveryPicture { report(CWL("仪表已连接，等待有效 CarPlay 关键帧…")) }
                     Thread.sleep(forTimeInterval: 0.05); continue
                 }
-                let sendFPS = sym != nil ? symAdaptive.fps() : baseSendFPS
+                let sendFPS = sym != nil ? symAdaptive.fps(maximum: baseSendFPS) : baseSendFPS
                 let remaining = nextFrame - ProcessInfo.processInfo.systemUptime
                 if remaining > 0 { Thread.sleep(forTimeInterval: min(remaining, 0.04)); continue }
                 nextFrame = ProcessInfo.processInfo.systemUptime + 1.0 / Double(sendFPS)
@@ -303,7 +317,7 @@ final class MotorcycleOutput {
                     guard let recovered else { throw TailingError.timeout("等待 H.264 编码画面") }
                     if let erya { try erya.sendH264(recovered.data) }
                     else { try thinker?.send(recovered.data) }
-                    try shouqu?.sendVideo(recovered.data)
+                    try shouqu?.sendVideo(recovered.data); try niu?.send(recovered.data)
                     first = false
                     report("正在投屏 · \(encodeWidth)×\(encodeHeight) · H.264")
                     continue
@@ -317,7 +331,7 @@ final class MotorcycleOutput {
                 }
                 if let erya { try erya.sendH264(result.data) }
                 else { try thinker?.send(result.data) }
-                try shouqu?.sendVideo(result.data)
+                try shouqu?.sendVideo(result.data); try niu?.send(result.data)
                 first = false
                 report("正在投屏 · \(encodeWidth)×\(encodeHeight) · H.264", revision: revision)
             }
@@ -325,7 +339,7 @@ final class MotorcycleOutput {
 
         private var active: Bool { lock.withLock { !cancelled } }
 
-        func cancel(koveReason: String) { lock.withLock { cancelled = true }; erya?.close(); kove450RR?.close(reason: koveReason); yunmo?.close(); closeSymYunmo(); thinker?.close(); shouqu?.close() }
+        func cancel(koveReason: String) { lock.withLock { cancelled = true }; erya?.close(); kove450RR?.close(reason: koveReason); niu?.close(); yunmo?.close(); closeSymYunmo(); thinker?.close(); shouqu?.close() }
 
         private func setKoveInputPaused(_ paused: Bool) {
             queue.sync {
@@ -532,7 +546,7 @@ final class MotorcycleOutput {
                     guard codecCooldown.canRebuild(at: now) else { return nil }
                     encoder = try H264Encoder(width: encodeWidth, height: encodeHeight,
                                               fps: profile == .kove650 ? 25 : profile.fps,
-                                              bitrate: shouquSQBitrate ?? (kove450RR != nil ? Kove450RRProtocol.encoderBitrate : profile.width * profile.height * 3),
+                                              bitrate: niu != nil ? 1_200_000 : shouquSQBitrate ?? (kove450RR != nil ? Kove450RRProtocol.encoderBitrate : profile.width * profile.height * 3),
                                               profileLevel: kove450RR != nil ? kVTProfileLevel_H264_Main_3_0 : kVTProfileLevel_H264_Baseline_AutoLevel) { [weak self] result in
                         guard let self else { return }
                         self.lock.withLock { self.encoded = result }
@@ -672,7 +686,7 @@ final class MotorcycleOutput {
 
         func close() {
             lock.withLock { acceptingFrames = false }
-            erya?.close(); kove450RR?.close(); yunmo?.close(); closeSymYunmo(); thinker?.close(); shouqu?.close()
+            erya?.close(); kove450RR?.close(); niu?.close(); yunmo?.close(); closeSymYunmo(); thinker?.close(); shouqu?.close()
             decoder?.invalidate()
             decoder = nil
             encoder?.invalidate()

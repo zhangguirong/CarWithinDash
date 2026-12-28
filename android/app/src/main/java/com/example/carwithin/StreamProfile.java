@@ -131,18 +131,12 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
     public static StreamProfile niuNx(){
         return new StreamProfile(800,480,13,1200000,0,Scale.FIT,Codec.H264,80,Transport.NIU_NX_TCP);
     }
-    public static StreamProfile symHusky150(){
-        return new StreamProfile(800,352,20,1500000,0,Scale.FIT,Codec.JPEG,80,Transport.YUNMO_TCP);
-    }
-    public static StreamProfile symCruisym250(){
-        return new StreamProfile(800,352,10,1500000,0,Scale.STRETCH,Codec.JPEG,90,Transport.YUNMO_TCP);
-    }
     private static StreamProfile yunmo(int width,int height){
         return new StreamProfile(width,height,10,1500000,0,Scale.FIT,Codec.JPEG,80,Transport.YUNMO_TCP);
     }
     /** 三阳 Yunmo 车机（巡弋 250/400 · 飞度 5 · Husky 26 款）：独立 SYM_YUNMO_TCP + symyunmo 模块。
      *  源画布按 2 倍 1600×704 超采样渲染，实际按仪表上报的 800×352 发送；发送帧率跟随「请求帧率」设置（≤30）。 */
-    public static StreamProfile symYunmo(){return symYunmo(10);}
+    public static StreamProfile symYunmo(){return symYunmo(30);}
     public static StreamProfile symYunmo(int fps){
         return new StreamProfile(1600,704,fps,1500000,0,Scale.FIT,Codec.JPEG,80,Transport.SYM_YUNMO_TCP);
     }

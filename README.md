@@ -8,6 +8,8 @@
 
 ## 下载与安装
 
+> **使用本机 CarPlay 的 iPhone 用户请暂缓升级到 iOS 27.4。** 已升级的用户请等待后续适配。浏览器和支持的 Wi-Fi 仪表会自动切换到兼容模式，默认显示 GPS 数字仪表。
+
 | 平台 | 安装包 | 版本说明 | 源码 |
 | --- | --- | --- | --- |
 | iOS / iPadOS 16+ | [IPA](https://github.com/zhangguirong/CarWithinDash/releases/download/v1.3.0/CarWithin-HUSKY-unsigned.ipa) | [1.3.0 (34)](https://github.com/zhangguirong/CarWithinDash/releases/tag/v1.3.0) | [tar.gz](https://github.com/zhangguirong/CarWithinDash/archive/refs/tags/v1.3.0.tar.gz) |
@@ -41,11 +43,13 @@
 - 新增三阳（SYM）8 个车型档位，26 款 Yunmo 带载荷自适应与断线重连（详见[本仓库新增功能](#本仓库新增功能)）。
 - [查看版本更新记录](CHANGELOG.md)
 
-**iOS 1.3.0（31）**
+**iOS 1.4.0（32）**
 
-- 改善返回主屏或锁屏后部分仪表画面停住的问题。Wi-Fi 恢复后，若本机 CarPlay 仍没有新帧，App 会尝试恢复视频源。
-- 优化春风 500SR、九号 4.3 寸和极核 AE2 的断线恢复。张雪 820R 会重新协商视频参数，从关键帧开始发送。
-- 改善浏览器兼容播放器在缓冲边缘卡住的问题。新增繁体中文、日语和意大利语界面。
+- 打开 App 时已有可用 Wi-Fi 地址，浏览器投屏可直接启动。检测到切网或重新获取 IP 时仍会等待地址稳定。
+- 浏览器现在可以打开 http://c.local/。短地址默认开启，可自定义名称。旧默认端口 9888 会迁移到 80，自定义端口保留。
+- 在「设置 → 投屏模式」选择兼容模式，显示 GPS 数字仪表或动态测试画面。混合模式（实验）可将 CarPlay 主屏或副屏地图与 GPS 仪表分屏显示。
+- 改善通话和音频中断期间的投屏恢复。在「反馈与建议」一键导出日志或创建邮件草稿，日志包含应用版本、机型和系统版本。
+- 调整首驱 4.3 寸显示区域，新增春风 800NK 标准版 5 寸、三阳哈士奇 150 和巡弋 250 等车型预设。
 - [查看版本更新记录](CHANGELOG.md)
 
 </details>
@@ -61,7 +65,7 @@
 
 ## Wi-Fi 连回来了，导航画面还在更新吗？
 
-切换到其他 App 后，部分仪表画面会卡住。这个问题已在本版修复。另一个常见情况是仪表已经回应，画面却停在断线前的路口。**iOS 1.3.0** 会检查本机 CarPlay 有没有送来新画面。建议开启 App 的后台保持，回到仪表 Wi-Fi 覆盖范围后，先让手机自动连回原网络。
+切换到其他 App 后，部分仪表画面会卡住。这个问题已在 1.3.0 修复。另一个常见情况是仪表已经回应，画面却停在断线前的路口。**iOS 1.3.0** 会检查本机 CarPlay 有没有送来新画面。建议开启 App 的后台保持，回到仪表 Wi-Fi 覆盖范围后，先让手机自动连回原网络。
 
 我们用 iPhone 真机投屏，让 Mac 模拟仪表。测试中让 App 退到后台，再中断连接、冻结旧视频源。Mac 同时解码手机原始视频和仪表画面，检查切页时两边是否一起变化。
 
@@ -179,8 +183,10 @@ iPhone 和接收设备连同一 Wi-Fi。在「当前输出」选择浏览器，�
 
 | 方式 | 适用场景 | 默认端口 |
 | --- | --- | --- |
-| HTTP | 首次连接、排查网络，或浏览器使用 MSE 兼容播放 | `9888` |
+| HTTP | 首次连接、排查网络，或浏览器使用 MSE 兼容播放 | `80` |
 | HTTPS | 浏览器支持 WebCodecs，希望获得更低画面延迟 | `9889` |
+
+- 浏览器投屏默认开启局域网短地址。连接同一 Wi-Fi 后打开 `http://c.local/`。可自定义名称，例如 `ride.local`。升级时旧默认端口 9888 会一次性切换至 80 并开启短地址，自定义端口保留，HTTP 端口非 80 时需附上端口，例如 `http://c.local:9888/`。车机不支持 mDNS 时请使用页面显示的 IP 地址。
 
 - **配置低延迟 HTTPS**：先在**接收设备**打开 HTTP 接收页，点击「配置 HTTPS」，核对 iPhone 日志中的证书指纹后按页面引导安装并信任本地根证书（iOS 描述文件需在「证书信任设置」开启完全信任，Android 安装为 CA 证书）。需要使用 `sslip.io` 或 `DuckDNS` + 外部 P12 证书时，详见 [HTTPS 地址与证书配置](HTTPS-SETUP.md)。
 - **声音输出**：「由 iPhone 输出」（默认）走手机扬声器或已连接的车机／耳机蓝牙；「随画面传输（Wi-Fi）」在设置切换并重启 CarPlay 后由浏览器播放伴音（若被浏览器拦截自动播放，点网页「开启声音」；通话和 Siri 仍留在 iPhone）。
@@ -275,6 +281,8 @@ CarWithin 基于 `tds-car-kit`，完整组合程序按 **AGPL-3.0-only** 分发�
 Leon（提供 10 个实验仪表档位的适配源码）、[XiAn-JackMa](https://github.com/XiAn-JackMa)（车把音量键映射、自动拨回与春风 150SCF 实测）、[JerryFake](https://github.com/JerryFake)（张雪 820R 仪表适配与实车测试）、[nfx3636245877-dotcom](https://github.com/nfx3636245877-dotcom)（BMS 后台卡片渲染、ANT 回前台重连与实车反馈）。
 
 [kanen321](https://github.com/kanen321)（春风 800MT-X 仪表适配、双通道保活与竖屏画幅）、[silas-zones](https://github.com/silas-zones)（无极 250RR 仪表适配及实车测试图案验证）、[FANpingan](https://github.com/FANpingan)（Android 荣耀 CarLife 转换盒连接修复）。
+
+感谢阿荣提供三阳（SYM）仪表协议和测试资料，帮助适配 26 款哈士奇 150 标准版与巡弋 250。感谢 8乘9等于六十几 提供凯越 800X 穿越版 Android 测试包和高德单应用投屏参考资料。
 
 [Yont502](https://github.com/Yont502)（极核 AE3／AE3i 五寸档位与协议验证）、[zhanxin-xu](https://github.com/zhanxin-xu)（Android 凯越 450RR 曼岛一代、亿连蓝牙和高德完整地图适配）、[lzmdps](https://github.com/lzmdps)（Android OPPO Car+ 的高德完整地图适配）、[zzw757026112-oss](https://github.com/zzw757026112-oss)（CarWithinPro 的 iOS 16 启动时序修复参考）。
 
