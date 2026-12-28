@@ -253,7 +253,7 @@ final class MotorcycleOutput {
                     if let kove450RR, !kove450RR.waitingForRecoveryPicture { report(CWL("仪表已连接，等待有效 CarPlay 关键帧…")) }
                     Thread.sleep(forTimeInterval: 0.05); continue
                 }
-                let sendFPS = sym != nil ? symAdaptive.fps() : baseSendFPS
+                let sendFPS = sym != nil ? symAdaptive.fps(maximum: baseSendFPS) : baseSendFPS
                 let remaining = nextFrame - ProcessInfo.processInfo.systemUptime
                 if remaining > 0 { Thread.sleep(forTimeInterval: min(remaining, 0.04)); continue }
                 nextFrame = ProcessInfo.processInfo.systemUptime + 1.0 / Double(sendFPS)

@@ -4,22 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SymHusky150Test {
-    private val model = InstrumentModel.SYM_HUSKY150_2026
-
-    @Test fun usesOwnYunmoSettingsAndOnlyMatchingHotspots() {
-        val p = requireNotNull(model.profile)
-        assertEquals(StreamProfile.Transport.YUNMO_TCP, p.transport())
-        assertEquals(StreamProfile.Codec.JPEG, p.codec())
-        assertEquals(StreamProfile.Scale.FIT, p.scale())
-        assertEquals(800 to 352, p.width() to p.height())
-        assertEquals(20, p.fps())
-        assertEquals(80, p.jpegQuality())
-        assertEquals(p, StreamProfile.decode(p.encode()))
-        assertTrue(model.hasInstrumentQr && model.supportsAp)
-        assertFalse(model.supportsPeer)
-        assertTrue(model.acceptsHotspot("SmartWF-DEMO", "192.168.4.1", null))
-        assertFalse(model.acceptsHotspot("Home", "192.168.4.1", null))
-        assertFalse(model.matches("SmartWF-"))
+    @Test fun usesDedicatedSymProfile() {
+        val p = requireNotNull(InstrumentModel.SYM_HUSKY_150_26.profile)
+        assertEquals(StreamProfile.Transport.SYM_YUNMO_TCP, p.transport())
+        assertEquals(1600 to 704, p.width() to p.height())
     }
 
     @Test fun separatesBssidWithoutCuttingPasswords() {

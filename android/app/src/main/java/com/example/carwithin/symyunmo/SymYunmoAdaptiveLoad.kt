@@ -1,5 +1,7 @@
 package com.example.carwithin.symyunmo
 
+import kotlin.math.roundToInt
+
 /**
  * 三阳 Yunmo JPEG 载荷自适应（仅 SYM_YUNMO_TCP，其他车型不受影响）。
  *
@@ -53,6 +55,7 @@ class SymYunmoAdaptiveLoad(
     fun level(): Int = level
     fun quality(): Int = qualityFor(level)
     fun fps(): Int = fpsFor(level)
+    fun fps(maximum: Int): Int = maxOf(1, (maximum * fpsFor(level) / 30.0).roundToInt())
     fun stableWindowMs(): Long = stableWindowMs
     /** 无样本时返回 -1，不参与升降判定。 */
     fun averageRttMs(): Long = if (rttSamples.isEmpty()) -1L else rttSamples.sum() / rttSamples.size

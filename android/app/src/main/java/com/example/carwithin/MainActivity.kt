@@ -179,7 +179,7 @@ import kotlinx.coroutines.withContext
 
 // Keep supported brands and their presets in the order used by the iOS output menu.
 private val instrumentBrands = listOf(
-    "三阳" to listOf(InstrumentModel.SYM_HUSKY_150, InstrumentModel.SYM_HUSKY_300, InstrumentModel.SYM_JIUMEI, InstrumentModel.SYM_HUSKY_300_26, InstrumentModel.SYM_HUSKY_150_26, InstrumentModel.SYM_CRUISYM_250, InstrumentModel.SYM_CRUISYM_400, InstrumentModel.SYM_FIDDLE_5),
+    "三阳" to listOf(InstrumentModel.SYM_HUSKY_150, InstrumentModel.SYM_HUSKY_300, InstrumentModel.SYM_JIUMEI, InstrumentModel.SYM_HUSKY_300_26, InstrumentModel.SYM_HUSKY_150_26, InstrumentModel.SYM_CRUISYM_250, InstrumentModel.SYM_CRUISYM_400, InstrumentModel.SYM_FIDDLE_5, InstrumentModel.SYM_DRG_250_26),
     "九号" to listOf(InstrumentModel.NINEBOT_JPEG, InstrumentModel.NINEBOT_FIVE, InstrumentModel.NINEBOT_SEVEN),
     "台铃" to listOf(InstrumentModel.TAILING, InstrumentModel.TAILING_SEVEN),
     "极核" to listOf(InstrumentModel.ZEEHO, InstrumentModel.ZEEHO_AE5I, InstrumentModel.ZEEHO_SEPLUS, InstrumentModel.ZEEHO_AE2, InstrumentModel.ZEEHO_AE4I, InstrumentModel.ZEEHO_AE6, InstrumentModel.ZEEHO_AE3),
@@ -188,7 +188,6 @@ private val instrumentBrands = listOf(
         InstrumentModel.CFMOTO_450MT, InstrumentModel.CFMOTO_450NK, InstrumentModel.CFMOTO_675NK, InstrumentModel.CFMOTO_800NK_ADVANCED),
     "本田" to listOf(InstrumentModel.HONDA_NS150LA, InstrumentModel.HONDA_NS125LA, InstrumentModel.HONDA_NS150GX, InstrumentModel.HONDA_NWG150, InstrumentModel.HONDA_NWZ150, InstrumentModel.HONDA_NWF150, InstrumentModel.WUYANG_NWT150_PRO_2025),
     "光阳" to listOf(InstrumentModel.KYMCO_H150),
-    "三阳" to listOf(InstrumentModel.SYM_CRUISYM_250_2026, InstrumentModel.SYM_HUSKY150_2026),
     "小牛" to listOf(InstrumentModel.NIU_NX_PRO),
     "力刻" to listOf(InstrumentModel.LIKEMOTO),
     "赛科龙" to listOf(InstrumentModel.ZONGSHEN_RT150E, InstrumentModel.ZONGSHEN_RT250, InstrumentModel.ZONGSHEN_RC401),
@@ -1279,11 +1278,10 @@ class MainActivity : ComponentActivity() {
                                             Rule()
                                         }
                                         var expanded by remember { mutableStateOf(false) }
-                                        val fpsLocked = state.model.isSymYunmo
                                         Box {
                                             Setting(ImageVector.vectorResource(R.drawable.ic_frame_speed), Green, "请求帧率",
-                                                if (fpsLocked) "30 FPS（固定）" else "${state.displayFps} FPS",
-                                                enabled = idle && !fpsLocked, selector = !fpsLocked) { expanded = true }
+                                                "${state.displayFps} FPS",
+                                                enabled = idle, selector = true) { expanded = true }
                                             DropdownMenu(expanded, { expanded = false }) {
                                                 carLifeFrameRates.forEach { fps ->
                                                     DropdownMenuItem(text = { Text("$fps FPS") }, onClick = {
@@ -1964,7 +1962,7 @@ class MainActivity : ComponentActivity() {
                         shape = RoundedCornerShape(15.dp),
                     ) { Text("在车机画面打开高德完整地图") }
                     amapFeedback?.let { message ->
-                        Text(message, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (selectedHost == LocalCarLifeHost.XIAOMI) {
                         Text(

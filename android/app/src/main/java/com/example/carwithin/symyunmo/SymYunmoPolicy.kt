@@ -14,9 +14,8 @@ object SymYunmoPolicy {
     const val SEND_WIDTH = 800
     const val SEND_HEIGHT = 352
 
-    /** A3 不修改：JPEG 质量 80、发送帧率上限 30（跟随设置 20/30 后取 min）。 */
+    /** JPEG 初始质量为 80，目标帧率由设置提供。 */
     const val JPEG_QUALITY = 80
-    const val SEND_FPS_LIMIT = 30
 
     const val PORT = 8200
     const val CONNECT_TIMEOUT_MS = 4_000

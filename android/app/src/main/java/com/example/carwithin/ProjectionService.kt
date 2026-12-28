@@ -144,6 +144,7 @@ internal data class ProjectionState(
     val outputRunning: Boolean = false,
     val testPattern: Boolean = false,
     val fps: Int = DEFAULT_CARLIFE_FPS,
+    val symFps: Int = 30,
     val resolutionMode: CarLifeResolutionMode = DEFAULT_CARLIFE_RESOLUTION_MODE,
     val resolvedCanvasWidth: Int = InstrumentOutput.WIDTH,
     val resolvedCanvasHeight: Int = InstrumentOutput.HEIGHT,
@@ -157,8 +158,8 @@ internal data class ProjectionState(
     val thinkerRideDevice: ThinkerRideBle.Device? = null,
     val easyConnBleDevice: EasyConnBleLink.Device? = null,
 ) {
-    /** 首页展示用帧率：三阳 Yunmo 固定 30 FPS，与发送/渲染侧 clamp 保持一致；不改已保存的全局设置。 */
-    val displayFps: Int get() = if (model.isSymYunmo) 30 else fps
+    /** 首页展示所选目标帧率，三阳 Yunmo 默认 30 FPS。 */
+    val displayFps: Int get() = if (model.isSymYunmo) symFps else fps
 }
 
 class ProjectionService : Service() {
@@ -382,7 +383,11 @@ class ProjectionService : Service() {
 
         val savedName = settings.getString("model", null)
         val savedModel = if (savedName == "PHONE") InstrumentModel.BROWSER
-            else InstrumentModel.entries.find { it.name == savedName }
+            else InstrumentModel.entries.find { it.name == when (savedName) {
+                "SYM_CRUISYM_250_2026" -> "SYM_CRUISYM_250"
+                "SYM_HUSKY150_2026" -> "SYM_HUSKY_150_26"
+                else -> savedName
+            } }
         val initialProfile = profiles().firstOrNull { it.id == settings.getString("selected_preset",null) }
         val initialModel = savedModel?.takeUnless { it == InstrumentModel.IMPORTED && initialProfile == null } ?: state.value.model
         // Preserve the old choice on upgrade only if the portrait bike was already selected.
@@ -394,7 +399,7 @@ class ProjectionService : Service() {
         val (phoneW, phoneH) = phoneScreenSize()
         val (canvasW, canvasH) = resolveCarLifeCanvas(savedResMode, initialModel, phoneW, phoneH)
         mutableState.update {
-            it.copy(fps = settings.getInt("fps", DEFAULT_CARLIFE_FPS).takeIf { fps -> fps in carLifeFrameRates } ?: DEFAULT_CARLIFE_FPS,
+            it.copy(symFps = settings.getInt("sym_fps", 30).takeIf { value -> value in carLifeFrameRates } ?: 30, fps = settings.getInt("fps", DEFAULT_CARLIFE_FPS).takeIf { fps -> fps in carLifeFrameRates } ?: DEFAULT_CARLIFE_FPS,
                 resolutionMode = savedResMode,
                 resolvedCanvasWidth = canvasW,
                 resolvedCanvasHeight = canvasH,
@@ -914,7 +919,7 @@ class ProjectionService : Service() {
             ap != expected -> "当前网络已改变，请重新核对热点"
             model.usesNamedAp && ap.ssid == null -> "无法读取热点名，请检查精确位置权限和系统定位开关"
             model.usesNamedAp && !model.matches(ap.ssid) -> "热点名称与所选仪表不符，请核对车型和网络"
-            (model.profile?.isZeeho() == true || model.apOnly) && ap.route.target() == null -> "无法验证热点身份，请检查定位权限"
+            (model.profile?.isZeeho() == true) && ap.route.target() == null -> "无法验证热点身份，请检查定位权限"
             !model.acceptsHotspot(ap.ssid, ap.gateway, address) -> "网关不匹配，请核对当前 Wi-Fi 和仪表地址"
             else -> null
         }
@@ -967,8 +972,13 @@ class ProjectionService : Service() {
 
     internal fun selectFps(fps: Int) {
         if (source != null || output != null || fps !in carLifeFrameRates) return
-        mutableState.update { it.copy(fps = fps) }
-        settings.edit().putInt("fps", fps).apply()
+        if (state.value.model.isSymYunmo) {
+            mutableState.update { it.copy(symFps = fps) }
+            settings.edit().putInt("sym_fps", fps).apply()
+        } else {
+            mutableState.update { it.copy(fps = fps) }
+            settings.edit().putInt("fps", fps).apply()
+        }
     }
 
     internal fun selectResolutionMode(mode: CarLifeResolutionMode) {
@@ -1095,8 +1105,8 @@ class ProjectionService : Service() {
         val effectiveFps = if (state.value.model.profile?.usesMtxHandshake() == true || state.value.model.is500rr) {
             state.value.model.profile?.let { minOf(state.value.fps, it.fps()) } ?: state.value.fps
         } else if (state.value.model.isSymYunmo) {
-            // 三阳 Yunmo：JPEG 通道 FramePacing 上限 30，画布请求与发送保持一致。
-            state.value.fps.coerceAtMost(30)
+            // 三阳 Yunmo 的画布请求与发送使用所选目标帧率。
+            state.value.symFps
         } else if (state.value.model.isSymHusky) {
             // 三阳 EasyConn：重连时按自适应档位限制宿主画布帧率（最低 30fps），与解码抽帧双端降载。
             state.value.fps.coerceAtMost(symEasyConnAdaptive.targetFps())
@@ -1336,8 +1346,8 @@ class ProjectionService : Service() {
             StreamProfile(preset.width(), preset.height(), settings.fps.coerceAtMost(30),
                 preset.bitrate(), 0, StreamProfile.Scale.FIT)
         } else if (model.isSymYunmo) {
-            // 三阳 Yunmo 车机：独立 SYM_YUNMO_TCP 传输，发送帧率按设置取 min(30)（FramePacing 上限 30）。
-            StreamProfile.symYunmo(settings.fps.coerceAtMost(SymYunmoPolicy.SEND_FPS_LIMIT))
+            // 三阳 Yunmo 使用独立传输和用户选择的目标帧率。
+            StreamProfile.symYunmo(settings.symFps)
         } else preset
         var canvasW = profile.width()
         var canvasH = profile.height()

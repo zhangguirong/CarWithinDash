@@ -56,7 +56,7 @@ internal fun instrumentApEndpoint(
     if (endpoint != null) return endpoint
     // These SYM dashboards use 192.168.4.1. Only use the documented
     // address on a matching instrument network without a default route.
-    if (!(model.isSymYunmo || model == InstrumentModel.SYM_CRUISYM_250_2026 || model == InstrumentModel.SYM_HUSKY150_2026) || gateway != null ||
+    if (!model.isSymYunmo || gateway != null ||
         !model.matches(ssid) || hotspotIdentity(ssid, bssid, "192.168.4.1") == null) return null
     return instrumentEndpoint(local, prefix, null, null, null, "192.168.4.1")
 }

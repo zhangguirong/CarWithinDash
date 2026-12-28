@@ -4,6 +4,13 @@
 
 For release packages, checksums, and full release assets, see [GitHub Releases](https://github.com/zhangguirong/CarWithinDash/releases).
 
+## 1.4.0 Updates
+
+- Added a projection preset for the 2026 SYM DRG 2.5.
+- Unified 2026 SYM presets on a 1600×704 supersampled canvas with 800×352 output.
+- Added a GPS digital dashboard, dynamic test display, and experimental hybrid projection mode.
+- Improved Wi-Fi startup, picture recovery after audio interruptions, and diagnostic feedback.
+
 ## Android 1.3.0 (24)
 
 - Fixed dashboard navigation freezing after switching to another app.

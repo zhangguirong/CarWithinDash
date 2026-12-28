@@ -864,7 +864,7 @@ public final class MirrorSession {
                     source.submitted();
                     if (++count == 1) listener.stats("Yunmo 仪表已开始发送 JPEG");
                 }
-                int fpsLimit = symAdaptive != null ? Math.min(profile.fps(), symAdaptive.fps()) : profile.fps();
+                int fpsLimit = symAdaptive != null ? symAdaptive.fps(profile.fps()) : profile.fps();
                 next = FramePacing.nextDeadline(SystemClock.elapsedRealtime(), next, fpsLimit);
             }
         } catch (Exception failure) {
