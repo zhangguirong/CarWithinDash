@@ -335,11 +335,11 @@ private final class PosterStatusChipView: UIControl {
     private let caret = UIImageView()
     private let stack = UIStackView()
     private var s: CGFloat = 1
-    private var state: Int = 0
+    private var chipState: Int = 0
     var expanded = false { didSet { updateCaret() } }
 
     init(label text: String, count: String?, state: Int, expanded: Bool = false) {
-        self.state = state
+        self.chipState = state
         self.expanded = expanded
         super.init(frame: .zero)
         layer.cornerRadius = 10
@@ -389,8 +389,8 @@ private final class PosterStatusChipView: UIControl {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     func setState(_ state: Int) {
-        guard self.state != state else { return }
-        self.state = state
+        guard self.chipState != state else { return }
+        self.chipState = state
         applyState()
     }
 
@@ -399,7 +399,7 @@ private final class PosterStatusChipView: UIControl {
         countLabel.text = count
         countLabel.isHidden = false
         caret.isHidden = false
-        self.state = state
+        self.chipState = state
         self.expanded = expanded
         accessibilityLabel = "\(text) \(count)"
         applyState()
@@ -434,20 +434,20 @@ private final class PosterStatusChipView: UIControl {
                                : UIColor(red: 236 / 255, green: 241 / 255, blue: 247 / 255, alpha: 1)
         layer.borderColor = (dark ? UIColor(white: 1, alpha: 0.10) : UIColor(white: 1, alpha: 0.90)).cgColor
         let dotColor: UIColor
-        switch state {
+        switch chipState {
         case 2: dotColor = PosterThemeColor.dotOn.resolvedColor(with: trait)
         case 1: dotColor = PosterThemeColor.dotConnecting
         default: dotColor = PosterThemeColor.dotOff.resolvedColor(with: trait)
         }
         dot.backgroundColor = dotColor
         dot.layer.removeAnimation(forKey: "chipPulse")
-        if state == 1 {
+        if chipState == 1 {
             let pulse = CABasicAnimation(keyPath: "opacity")
             pulse.fromValue = 1; pulse.toValue = 0.35
             pulse.duration = 0.9; pulse.autoreverses = true; pulse.repeatCount = .infinity
             dot.layer.add(pulse, forKey: "chipPulse")
         }
-        let textColor = state == 2
+        let textColor = chipState == 2
             ? PosterThemeColor.pillOnText.resolvedColor(with: trait)
             : PosterThemeColor.pillOffText.resolvedColor(with: trait)
         label.textColor = textColor

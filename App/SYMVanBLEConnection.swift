@@ -43,7 +43,7 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
     private var writeCharacteristic: CBCharacteristic?
     private var discovered: [UUID: CBPeripheral] = [:]
     private var pendingConnectID: UUID?
-    private var _state = State()
+    private var mutableState = State()
     private var assembler = SYMVanProtocol.StreamAssembler()
     private var target: Device?
 
@@ -72,17 +72,17 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
 
     override init() {
         super.init()
-        _state.enabled = defaults.bool(forKey: Self.enabledKey)
+        mutableState.enabled = defaults.bool(forKey: Self.enabledKey)
         if let idString = defaults.string(forKey: Self.deviceIDKey), let id = UUID(uuidString: idString) {
             let name = defaults.string(forKey: Self.deviceNameKey) ?? "车机"
-            _state.saved = Device(id: id, name: name)
+            mutableState.saved = Device(id: id, name: name)
         }
         if let snapshot = Self.loadSnapshot() {
-            _state.reading = snapshot.reading
-            _state.updatedAt = snapshot.updatedAt
+            mutableState.reading = snapshot.reading
+            mutableState.updatedAt = snapshot.updatedAt
         }
-        _state.status = CWL("未连接")
-        state = _state
+        mutableState.status = CWL("未连接")
+        state = mutableState
         central = CBCentralManager(delegate: self, queue: queue)
     }
 
@@ -103,8 +103,8 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
 
     func startIfSaved() {
         queue.async {
-            guard self._state.enabled, let saved = self._state.saved else { return }
-            guard self._state.phase == .idle || self._state.phase == .failed else { return }
+            guard self.mutableState.enabled, let saved = self.mutableState.saved else { return }
+            guard self.mutableState.phase == .idle || self.mutableState.phase == .failed else { return }
             self.connectInternal(saved)
         }
     }
@@ -114,7 +114,7 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
     func autoStart() {
         queue.async {
             self.userStopped = false
-            self._state.multipleFound = false
+            self.mutableState.multipleFound = false
             if self.central.state == .unknown || self.central.state == .resetting {
                 // 首次创建 CBCentralManager 时状态异步就绪：等 poweredOn 回调再继续
                 self.autoStartWhenReady = true
@@ -125,9 +125,9 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
     }
 
     private func startAutoInternal() {
-        if let saved = _state.saved, _state.enabled {
+        if let saved = mutableState.saved, mutableState.enabled {
             guard checkReady(scan: false) else { return }
-            if _state.phase == .idle || _state.phase == .failed {
+            if mutableState.phase == .idle || mutableState.phase == .failed {
                 reconnectAttempts = 0
                 connectInternal(saved)
             }
@@ -141,7 +141,7 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
     func setEnabled(_ enabled: Bool) {
         queue.async {
             self.defaults.set(enabled, forKey: Self.enabledKey)
-            self._state.enabled = enabled
+            self.mutableState.enabled = enabled
             if !enabled { self.stopInternal(status: CWL("已关闭自动连接")) }
             self.publish()
         }
@@ -153,7 +153,7 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
             self.scanRequested = true
             self.autoScanning = false
             self.autoCandidates = []
-            self._state.multipleFound = false
+            self.mutableState.multipleFound = false
             self.cancelRetry()
             self.closeLink()
             guard self.checkReady(scan: true) else { return }
@@ -166,7 +166,7 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         scanRequested = true
         autoScanning = true
         autoCandidates = []
-        _state.multipleFound = false
+        mutableState.multipleFound = false
         cancelRetry()
         closeLink()
         guard checkReady(scan: true) else { autoScanning = false; return }
@@ -180,10 +180,10 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
             self.autoScanning = false
             self.reconnectAttempts = 0
             self.persistAfterVerify = nil
-            self._state.multipleFound = false
+            self.mutableState.multipleFound = false
             self.saveDevice(device)
-            self._state.saved = device
-            self._state.enabled = true
+            self.mutableState.saved = device
+            self.mutableState.enabled = true
             self.central.stopScan()
             self.scanWork = Self.cancelled(self.scanWork)
             self.connectInternal(device)
@@ -192,8 +192,8 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
 
     func retry() {
         queue.async {
-            self._state.multipleFound = false
-            if let saved = self._state.saved, self._state.enabled {
+            self.mutableState.multipleFound = false
+            if let saved = self.mutableState.saved, self.mutableState.enabled {
                 self.reconnectAttempts = 0
                 self.userStopped = false
                 self.connectInternal(saved)
@@ -225,28 +225,28 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
     private func checkReady(scan: Bool) -> Bool {
         switch central.state {
         case .poweredOn:
-            if _state.permissionNeeded {
-                _state.permissionNeeded = false
-                _state.multipleFound = false
+            if mutableState.permissionNeeded {
+                mutableState.permissionNeeded = false
+                mutableState.multipleFound = false
                 publish()
             }
             return true
         case .unauthorized:
             autoScanning = false
-            _state.phase = .failed
-            _state.permissionNeeded = true
-            _state.multipleFound = false
-            _state.status = CWL("需要蓝牙权限，请到系统设置中允许 CarWithin 使用蓝牙")
+            mutableState.phase = .failed
+            mutableState.permissionNeeded = true
+            mutableState.multipleFound = false
+            mutableState.status = CWL("需要蓝牙权限，请到系统设置中允许 CarWithin 使用蓝牙")
             publish()
             return false
         case .unknown, .resetting:
             return false
         default:
             autoScanning = false
-            _state.phase = .failed
-            _state.permissionNeeded = false
-            _state.multipleFound = false
-            _state.status = CWL("请开启手机蓝牙后重试")
+            mutableState.phase = .failed
+            mutableState.permissionNeeded = false
+            mutableState.multipleFound = false
+            mutableState.status = CWL("请开启手机蓝牙后重试")
             publish()
             return false
         }
@@ -257,9 +257,9 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         guard central.state == .poweredOn else {
             autoScanning = false
             if central.state != .unknown && central.state != .resetting {
-                _state.phase = .failed
-                _state.permissionNeeded = central.state == .unauthorized
-                _state.status = _state.permissionNeeded
+                mutableState.phase = .failed
+                mutableState.permissionNeeded = central.state == .unauthorized
+                mutableState.status = mutableState.permissionNeeded
                     ? CWL("需要蓝牙权限，请到系统设置中允许 CarWithin 使用蓝牙")
                     : CWL("请开启手机蓝牙后重试")
                 publish()
@@ -267,21 +267,21 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
             return
         }
         central.stopScan()
-        _state.devices = []
-        _state.phase = .scan
-        _state.status = auto ? CWL("正在识别车机蓝牙…") : CWL("正在扫描车辆蓝牙…请先退出手机上的 MotoFUN")
+        mutableState.devices = []
+        mutableState.phase = .scan
+        mutableState.status = auto ? CWL("正在识别车机蓝牙…") : CWL("正在扫描车辆蓝牙…请先退出手机上的 MotoFUN")
         publish()
         central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
         let token = generation
         let work = DispatchWorkItem { [weak self] in
             guard let self, token == self.generation else { return }
             self.central.stopScan()
-            if self._state.phase == .scan {
+            if self.mutableState.phase == .scan {
                 if auto {
                     self.finishAutoScan()
                 } else {
-                    self._state.phase = .idle
-                    self._state.status = CWL("扫描结束，请选择车辆")
+                    self.mutableState.phase = .idle
+                    self.mutableState.status = CWL("扫描结束，请选择车辆")
                     self.publish()
                 }
             }
@@ -309,21 +309,21 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
             connectInternal(autoCandidates[0], persist: false)
         } else if autoCandidates.count > 1 {
             autoScanning = false
-            _state.multipleFound = true
-            _state.phase = .idle
-            _state.status = CWL("发现多台车机蓝牙，请去设置选择")
+            mutableState.multipleFound = true
+            mutableState.phase = .idle
+            mutableState.status = CWL("发现多台车机蓝牙，请去设置选择")
             publish()
         } else {
             autoScanAttempt += 1
             if autoScanAttempt > 3 {
                 autoScanning = false
-                _state.phase = .failed
-                _state.status = CWL("未发现车机蓝牙，请确认车机通电并退出 MotoFUN")
+                mutableState.phase = .failed
+                mutableState.status = CWL("未发现车机蓝牙，请确认车机通电并退出 MotoFUN")
                 publish()
             } else {
                 let delay: TimeInterval = autoScanAttempt == 1 ? 2 : (autoScanAttempt == 2 ? 4 : 8)
-                _state.phase = .reconnect
-                _state.status = CWL("正在识别车机蓝牙…")
+                mutableState.phase = .reconnect
+                mutableState.status = CWL("正在识别车机蓝牙…")
                 publish()
                 let token = generation
                 queue.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -345,17 +345,17 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         if persist {
             persistAfterVerify = nil
             saveDevice(device)
-            _state.saved = device
-            _state.enabled = true
+            mutableState.saved = device
+            mutableState.enabled = true
         } else {
             // 自动识别的候选先不落盘，等发现 b360 服务确认是车机后再记住
             persistAfterVerify = device
         }
         pendingConnectID = nil
-        _state.multipleFound = false
-        _state.devices = []
-        _state.phase = .connect
-        _state.status = CWL("正在连接 ") + device.name + "…"
+        mutableState.multipleFound = false
+        mutableState.devices = []
+        mutableState.phase = .connect
+        mutableState.status = CWL("正在连接 ") + device.name + "…"
         publish()
         if let known = discovered[device.id] ?? central.retrievePeripherals(withIdentifiers: [device.id]).first {
             attachAndConnect(known)
@@ -383,7 +383,7 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         let token = generation
         let work = DispatchWorkItem { [weak self] in
             guard let self, token == self.generation, self.peripheral === p else { return }
-            if self._state.phase == .connect || self._state.phase == .discover {
+            if self.mutableState.phase == .connect || self.mutableState.phase == .discover {
                 self.scheduleReconnectOrFail(CWL("连接车机超时，请确认车机已通电并退出 MotoFUN"))
             }
         }
@@ -395,8 +395,8 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
     private func beginRequest() {
         guard !requestStarted, let p = peripheral, writeCharacteristic != nil else { return }
         requestStarted = true
-        _state.phase = .discover
-        _state.status = CWL("正在请求车况数据…")
+        mutableState.phase = .discover
+        mutableState.status = CWL("正在请求车况数据…")
         publish()
         enqueue(Data(SYMVanProtocol.supportFrame(SYMVanProtocol.supportKeysF1)), peripheral: p)
         let token = generation
@@ -429,10 +429,10 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         timer.schedule(deadline: .now() + 5, repeating: 5)
         timer.setEventHandler { [weak self] in
             guard let self, token == self.generation, self.peripheral === p else { return }
-            guard self._state.phase == .streaming, self._state.fresh, let updated = self._state.updatedAt else { return }
+            guard self.mutableState.phase == .streaming, self.mutableState.fresh, let updated = self.mutableState.updatedAt else { return }
             if Date().timeIntervalSince(updated) > 30 {
-                self._state.fresh = false
-                self._state.status = CWL("数据已过期 · 仍显示上次读数")
+                self.mutableState.fresh = false
+                self.mutableState.status = CWL("数据已过期 · 仍显示上次读数")
                 self.log(CWL("超过 30s 未收到 0x32/0x33，判定数据过期"))
                 self.publish()
             }
@@ -480,12 +480,12 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
                 log(CWL("未知 key 0x") + String(format: "%02X", unknown) + CWL("，停止解析本帧"))
             }
             guard result.reading.hasAny else { return }
-            let merged = _state.reading?.merge(result.reading) ?? result.reading
-            _state.reading = merged
-            _state.fresh = true
-            _state.updatedAt = Date()
-            _state.phase = .streaming
-            _state.status = CWL("已连接 · 车况实时")
+            let merged = mutableState.reading?.merge(result.reading) ?? result.reading
+            mutableState.reading = merged
+            mutableState.fresh = true
+            mutableState.updatedAt = Date()
+            mutableState.phase = .streaming
+            mutableState.status = CWL("已连接 · 车况实时")
             if frame.cmd == SYMVanCommand.nonRealtime { got33 = true }
             reconnectAttempts = 0
             if got33 {
@@ -508,23 +508,23 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         let device = target
         closePeripheralOnly()
         guard !userStopped, let device else {
-            _state.phase = .failed
-            _state.status = reason
+            mutableState.phase = .failed
+            mutableState.status = reason
             publish()
             return
         }
         reconnectAttempts += 1
         if reconnectAttempts > 3 {
             persistAfterVerify = nil
-            _state.phase = .failed
-            _state.status = CWL("重连失败，点击重试")
+            mutableState.phase = .failed
+            mutableState.status = CWL("重连失败，点击重试")
             log(CWL("重连失败：") + reason)
             publish()
             return
         }
         let delay: TimeInterval = reconnectAttempts == 1 ? 2 : (reconnectAttempts == 2 ? 4 : 8)
-        _state.phase = .reconnect
-        _state.status = reason + CWL("，") + String(format: "%.0f", delay) + CWL(" 秒后重连…")
+        mutableState.phase = .reconnect
+        mutableState.status = reason + CWL("，") + String(format: "%.0f", delay) + CWL(" 秒后重连…")
         publish()
         let token = generation
         queue.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -536,8 +536,8 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
     private func fail(_ message: String) {
         persistAfterVerify = nil
         closePeripheralOnly()
-        _state.phase = .failed
-        _state.status = message
+        mutableState.phase = .failed
+        mutableState.status = message
         log(message)
         publish()
     }
@@ -550,12 +550,12 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         pendingConnectID = nil
         cancelRetry()
         closeLink()
-        _state.phase = .idle
-        _state.status = status
-        _state.fresh = false
-        _state.devices = []
-        _state.permissionNeeded = false
-        _state.multipleFound = false
+        mutableState.phase = .idle
+        mutableState.status = status
+        mutableState.fresh = false
+        mutableState.devices = []
+        mutableState.permissionNeeded = false
+        mutableState.multipleFound = false
     }
 
     private func cancelRetry() {
@@ -652,7 +652,7 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
     }
 
     private func publish() {
-        let snapshot = _state
+        let snapshot = mutableState
         DispatchQueue.main.async { [weak self] in
             self?.state = snapshot
         }
@@ -672,8 +672,8 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
 extension SYMVanBLEConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         if central.state == .poweredOn {
-            if _state.permissionNeeded {
-                _state.permissionNeeded = false
+            if mutableState.permissionNeeded {
+                mutableState.permissionNeeded = false
                 publish()
             }
             if autoStartWhenReady {
@@ -681,7 +681,7 @@ extension SYMVanBLEConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
                 startAutoInternal()
                 return
             }
-            if let pending = pendingConnectID, _state.phase == .connect {
+            if let pending = pendingConnectID, mutableState.phase == .connect {
                 if let p = discovered[pending] ?? central.retrievePeripherals(withIdentifiers: [pending]).first {
                     attachAndConnect(p)
                 } else {
@@ -697,11 +697,11 @@ extension SYMVanBLEConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
                 startAutoInternal()
                 return
             }
-            if _state.phase != .idle || scanRequested {
-                _state.phase = .failed
-                _state.permissionNeeded = central.state == .unauthorized
-                _state.multipleFound = false
-                _state.status = _state.permissionNeeded
+            if mutableState.phase != .idle || scanRequested {
+                mutableState.phase = .failed
+                mutableState.permissionNeeded = central.state == .unauthorized
+                mutableState.multipleFound = false
+                mutableState.status = mutableState.permissionNeeded
                     ? CWL("需要蓝牙权限，请到系统设置中允许 CarWithin 使用蓝牙")
                     : CWL("请开启手机蓝牙后重试")
                 publish()
@@ -719,24 +719,24 @@ extension SYMVanBLEConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
                 autoCandidates.append(device)
             }
         }
-        var devices = _state.devices
+        var devices = mutableState.devices
         if let index = devices.firstIndex(where: { $0.id == p.identifier }) {
             let updated = Device(id: p.identifier, name: name)
             if devices[index] != updated {
                 devices[index] = updated
-                _state.devices = devices
+                mutableState.devices = devices
                 publish()
             }
         } else if devices.count < 120 {
             devices.append(Device(id: p.identifier, name: name))
-            _state.devices = devices
+            mutableState.devices = devices
             publish()
         }
         if pendingConnectID == p.identifier && peripheral == nil {
             pendingConnectID = nil
             central.stopScan()
             attachAndConnect(p)
-        } else if let saved = _state.saved, saved.id == p.identifier, _state.phase == .connect, peripheral == nil,
+        } else if let saved = mutableState.saved, saved.id == p.identifier, mutableState.phase == .connect, peripheral == nil,
                   pendingConnectID == nil {
             attachAndConnect(p)
         }
@@ -769,8 +769,8 @@ extension SYMVanBLEConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
         if let verified = persistAfterVerify {
             persistAfterVerify = nil
             saveDevice(verified)
-            _state.saved = verified
-            _state.enabled = true
+            mutableState.saved = verified
+            mutableState.enabled = true
             publish()
         }
         p.discoverCharacteristics(nil, for: service)
@@ -796,8 +796,8 @@ extension SYMVanBLEConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
             return
         }
         writeCharacteristic = write
-        _state.phase = .discover
-        _state.status = CWL("已找到 VAN 服务，正在订阅通知…")
+        mutableState.phase = .discover
+        mutableState.status = CWL("已找到 VAN 服务，正在订阅通知…")
         publish()
         for c in notifies { p.setNotifyValue(true, for: c) }
     }
