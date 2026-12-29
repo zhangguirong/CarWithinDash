@@ -50,4 +50,23 @@ EOF
 1. 改了 Swift 代码：确认文件头 import 齐全、括号配对（Windows 无 swiftc，可用配对脚本 + 人工审查替代），最终以 Mac/CI 编译为准；
 2. 动过 `TDSCarKit.xcodeproj`（新增/删除文件、改 target）：**必须跑 R1 的验证脚本**；
 3. 合并冲突解决后：R1 脚本全部断言通过再提交；
-4. CI 编译失败时先看失败阶段：卡在「读取工程 / not a valid property list」→ 查 R1/R2；卡在 Swift 编译 → 查代码。
+4. CI 编译失败时先看失败阶段：卡在「读取工程 / not a valid property list」→ 查 R1/R2；卡在 Swift 编译 → 查 R4/R5 及代码本身。
+
+## R4 · UIControl 子类禁止覆盖/遮挡 UIKit 保留属性名
+
+**规则**：`UIControl`（及其子类 UIButton 等）自带 `state`、`selected`、`highlighted`、`enabled` 等属性。**在 UIControl 子类里声明同名属性，或在子类代码里用 `self.state = ...`、`self.selected = ...` 裸名读写，都会在 Swift 编译期报错**：
+
+- 声明同名属性 → `invalid redeclaration of synthesized property '_state'` 或 `property 'state' with type 'Int' cannot override UIControl.State`（`state` 上的错在 `PosterHomeThemeV2.swift` PosterStatusChipView 出过，`0fc9d22` 修复为 `chipState`）；
+- 裸名赋值 → `'selected' has been renamed to 'isSelected'`（`HomeTheme.swift:1354` 出过，`7650a3e` 修复为 `self.isSelected = selected`）。
+
+**正确写法**：
+- 自定义属性换名（`chipState` / `dockSelected`），避开 UIKit 保留名；
+- 读写 UIKit 自带语义时用 Swift 名称：`isSelected` / `isHighlighted` / `isEnabled`，不要用 OC 名称 `selected` / `highlighted` / `enabled`。
+
+## R5 · Combine `.store(in:)` 目标必须是集合类型
+
+**规则**：`.sink(...).store(in: &xxx)` 的 `xxx` 必须是 `Set<AnyCancellable>` 或 `[AnyCancellable]`（var + inout）。声明成 `AnyCancellable?` 会报 `cannot convert value of type 'AnyCancellable?' to expected argument type 'Set<AnyCancellable>'`（`CarStatusViewController.swift` 两处，`7650a3e` 修复）。
+
+**两种合法用法，先看清再写**：
+- 多个订阅/反复订阅 → `private var cancellables: Set<AnyCancellable> = []` + `.store(in: &cancellables)`；
+- 单个订阅、需要取消/替换 → `private var obs: AnyCancellable?` + 直接赋值 `obs = xxx.$state.sink {...}`（参考 `ReceiverViewController.ninebotVehicleObservation`），**不要**对 Optional 用 `.store(in:)`。
