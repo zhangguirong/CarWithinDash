@@ -742,6 +742,7 @@ class MainActivity : ComponentActivity() {
         var posterShareBitmap by remember { mutableStateOf<Bitmap?>(null) }
         var posterLiveHidden by remember { mutableStateOf(false) }
         var posterCarStatusVisible by remember { mutableStateOf(false) }
+        var vanSettingsOpen by remember { mutableStateOf(false) }
         var castStartedAt by remember { mutableStateOf(0L) }
         val uiScope = rememberCoroutineScope()
         val heroBitmap by produceState<ImageBitmap?>(initialValue = null, catalogSelection?.imagePath) {
@@ -1345,6 +1346,16 @@ class MainActivity : ComponentActivity() {
                                         }
                                         Rule()
                                         Setting(Icons.Outlined.Build, Gray, "输出设置") { showOutput(Page.SETTINGS) }
+                                        Rule()
+                                        val vanSavedName = remember(vanSettingsOpen) {
+                                            SymVanStore(this@MainActivity).device()?.name
+                                        }
+                                        Setting(Icons.Outlined.Share, Blue, "车辆蓝牙 · 车况", vanSavedName ?: "未连接") {
+                                            vanSettingsOpen = true
+                                        }
+                                        if (vanSettingsOpen) {
+                                            SymVanSettingsDialog { vanSettingsOpen = false }
+                                        }
                                         if (service != null) {
                                             var presets by remember { mutableStateOf(false) }
                                             Rule()
@@ -1938,15 +1949,21 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (posterCarStatusVisible) {
-            val statusVehicle = resolveDashboardVehicle(vehicleProfile, state)
             Dialog(
                 onDismissRequest = { posterCarStatusVisible = false },
                 properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
             ) {
                 PosterCarStatusPage(
-                    vehicleName = statusVehicle.model.ifBlank { "车型" },
-                    colorName = statusVehicle.color,
+                    officialTankLiters = if (catalogSelection != null) {
+                        fuelTankForCatalog(catalogSelection?.modelId, catalogSelection?.modelName)
+                    } else if (state.imported == null) state.model.fuelTankLiters else null,
                     onBack = { posterCarStatusVisible = false },
+                    onOpenVehicleBluetooth = {
+                        posterCarStatusVisible = false
+                        tab = Tab.SETTINGS
+                        page = Page.SETTINGS
+                        vanSettingsOpen = true
+                    },
                 )
             }
         }

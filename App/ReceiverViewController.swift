@@ -2989,9 +2989,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
     }
 
-    /// poster 右侧「车况」竖签：本机手动记录的车况页（油量环 / 总里程 / 平均油耗 / 本月里程 / 近 7 天油耗）。
+    /// poster 右侧「车况」竖签：车况页（自动识别/连接车机蓝牙；连接管理在设置页）。
     private func openPosterCarStatus() {
-        let controller = CarStatusViewController()
+        let tank: Double?
+        if let selection = VehicleCatalogSelectionStore.selection {
+            tank = CarStatusData.fuelTankLiters(catalogModelId: selection.modelId, catalogName: selection.modelName)
+        } else {
+            tank = outputMode.motorcycleProfile?.fuelTankLiters
+        }
+        let controller = CarStatusViewController(tankLiters: tank)
         if let nav = navigationController {
             nav.setNavigationBarHidden(true, animated: false)
             nav.pushViewController(controller, animated: true)
@@ -6417,8 +6423,9 @@ extension ReceiverViewController {
             connection.append(.page(CWL("车辆蓝牙 · 车况"), icon: ("waveform.path.ecg", .systemTeal), detail: {
                 SYMVanBLEConnection.savedDeviceName() ?? CWL("未连接")
             }) { [unowned self] in
-                self.navigationController?.setNavigationBarHidden(true, animated: false)
-                return CarStatusViewController()
+                // 连接管理（设备列表 / 保存设备 / 断开 / 重新扫描 / 首次授权）在设置页完成；
+                // 车况页只负责按保存设备自动识别并连接。
+                return SYMVanPickerController(connection: SYMVanBLEConnection(), ownsConnection: true)
             })
             connection.append(.page(CWL("输出设置"), icon: ("slider.horizontal.3", .systemGray)) { [unowned self] in self.headUnitPage() })
             if supportsInstrumentAutoStart {

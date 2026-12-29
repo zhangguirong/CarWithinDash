@@ -1,5 +1,8 @@
 package com.example.carwithin
 
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,12 +26,18 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +46,52 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.carwithin.ui.theme.isAppDarkTheme
+
+/**
+ * 设置 → 连接与输出 → 车辆蓝牙 · 车况：
+ * 首次权限授权、设备列表、保存设备、断开与重新扫描都在这里完成；
+ * 车况页只负责按保存设备自动连接 / 自动识别。
+ */
+@Composable
+internal fun SymVanSettingsDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val link = remember { SymVanBleLink(context) }
+    val van by link.state.collectAsState()
+    DisposableEffect(Unit) {
+        onDispose { link.close() }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        // 未授权时 scan() 会停在「需要蓝牙权限」状态并把 permissionNeeded 置位
+        link.scan()
+    }
+    fun rescan() {
+        val missing = SymVanBleLink.permissions(true).filter {
+            context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) link.scan() else permissionLauncher.launch(missing.toTypedArray())
+    }
+    LaunchedEffect(Unit) {
+        val saved = van.saved
+        val connectPermsGranted = SymVanBleLink.permissions(false).all {
+            context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+        }
+        when {
+            saved != null && van.enabled && connectPermsGranted -> link.startIfSaved()
+            saved != null && van.enabled -> rescan()
+            else -> rescan()
+        }
+    }
+    SymVanScanDialog(
+        van = van,
+        onRefresh = { rescan() },
+        onConnect = { link.connect(it) },
+        onDisconnect = { link.disconnect() },
+        onRetry = { rescan() },
+        onDismiss = onDismiss,
+    )
+}
 
 /** 车辆蓝牙（VAN 车况）设备选择弹窗：列表、刷新、连接状态与 MotoFUN 冲突提示。 */
 @Composable

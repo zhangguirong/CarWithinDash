@@ -4,41 +4,61 @@ import UIKit
 import TDSCarKitCore
 #endif
 
-// MARK: - 车况数据（本机手动记录，默认示例值，与 Android CarStatusStore 口径一致）
+// MARK: - 车况数据（本机手动记录 + BLE 实时合并；无数据一律 --，与 Android CarStatusStore v2 口径一致）
+
+struct CarRefuelRecord: Equatable {
+    var date: String = ""
+    var grade: String = ""
+    var liters: Double = 0
+    /// 加油时总里程（km）；0 = 未填
+    var odometerKm: Int = 0
+}
 
 struct CarStatusData {
-    var fuelLiters: Double = 5.6
-    var tankLiters: Double = 7.5
-    var totalKm: Int = 12486
-    var avgConsumption: Double = 2.8
-    var monthKm: Int = 186
-    var monthTrips: Int = 12
-    /// 近 7 天油耗，周一至周日
-    var daily: [Double] = [2.9, 2.7, 2.6, 3.0, 2.8, 2.5, 2.6]
-    var lastRefuelDate: String = "12-20"
-    var lastRefuelGrade: String = "92#"
-    var lastRefuelLiters: Double = 4.4
-    var maintenanceNextKm: Int = 13000
+    /// 仅当车型无官方油箱容量（非三阳/未知车型）时的手动兜底；0 = 未设置
+    var tankLiters: Double = 0
+    /// 手动总里程；0 = 未填
+    var totalKm: Int = 0
+    /// 手动下次保养里程；0 = 未设置
+    var maintenanceNextKm: Int = 0
+    /// 加油记录，最新在前，最多 10 条
+    var refuels: [CarRefuelRecord] = []
     var updatedAt: Double = 0
 
-    var fuelPercent: Int {
-        guard tankLiters > 0 else { return 0 }
-        return min(100, max(0, Int((fuelLiters / tankLiters) * 100)))
+    var lastRefuel: CarRefuelRecord? { refuels.first }
+
+    /// 两次加满法：本次加油量 ÷ (本次总里程 − 上次总里程) × 100；不足两次或里程差 < 30 km 返回 nil。
+    var computedAvgConsumption: Double? {
+        guard refuels.count >= 2 else { return nil }
+        let latest = refuels[0], prev = refuels[1]
+        guard latest.liters > 0, latest.odometerKm > 0, prev.odometerKm > 0 else { return nil }
+        let delta = latest.odometerKm - prev.odometerKm
+        guard delta >= 30 else { return nil }
+        return latest.liters / Double(delta) * 100
     }
-    var estimatedRangeKm: Int {
-        guard avgConsumption > 0 else { return 0 }
-        return max(0, Int(((fuelLiters / avgConsumption) * 100).rounded()))
-    }
-    var maintenanceRemainKm: Int { max(0, maintenanceNextKm - totalKm) }
 
     static func trimNumber(_ value: Double) -> String {
         let s = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value)
         return s.trimmingCharacters(in: CharacterSet(charactersIn: "0")).trimmingCharacters(in: CharacterSet(charactersIn: "."))
     }
+
+    /// 按三阳官网参数映射首页目录所选车型的油箱容量（L，与 Android fuelTankForCatalog 一致）；未命中/非三阳返回 nil。
+    static func fuelTankLiters(catalogModelId: String?, catalogName: String?) -> Double? {
+        let key = ((catalogModelId ?? "") + " " + (catalogName ?? "")).uppercased()
+        guard !key.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        if key.contains("HUSKY") && key.contains("150") { return key.contains("26") ? 15.2 : 15 }
+        if key.contains("HUSKY") && key.contains("300") { return 16 }
+        if key.contains("JOYMAX") || key.contains("九妹") { return 12 }
+        if (key.contains("CRUISYM") || key.contains("巡弋")) && key.contains("250") { return 12 }
+        if (key.contains("CRUISYM") || key.contains("巡弋")) && key.contains("400") { return 14.5 }
+        if key.contains("FIDDLE") || key.contains("飞度") { return 7 }
+        if key.contains("DRG") { return 7.3 }
+        return nil
+    }
 }
 
 enum CarStatusStore {
-    private static let key = "car_status_record"
+    private static let key = "car_status_record_v2"
 
     static func load() -> CarStatusData {
         guard let raw = UserDefaults.standard.string(forKey: key),
@@ -47,32 +67,31 @@ enum CarStatusStore {
             return CarStatusData()
         }
         var result = CarStatusData()
-        result.fuelLiters = (obj["fuelLiters"] as? NSNumber)?.doubleValue ?? result.fuelLiters
-        result.tankLiters = (obj["tankLiters"] as? NSNumber)?.doubleValue ?? result.tankLiters
-        result.totalKm = (obj["totalKm"] as? NSNumber)?.intValue ?? result.totalKm
-        result.avgConsumption = (obj["avgConsumption"] as? NSNumber)?.doubleValue ?? result.avgConsumption
-        result.monthKm = (obj["monthKm"] as? NSNumber)?.intValue ?? result.monthKm
-        result.monthTrips = (obj["monthTrips"] as? NSNumber)?.intValue ?? result.monthTrips
-        if let days = obj["daily"] as? [Any], days.count == 7 {
-            result.daily = days.compactMap { ($0 as? NSNumber)?.doubleValue }
-            if result.daily.count != 7 { result.daily = CarStatusData().daily }
+        result.tankLiters = (obj["tankLiters"] as? NSNumber)?.doubleValue ?? 0
+        result.totalKm = (obj["totalKm"] as? NSNumber)?.intValue ?? 0
+        result.maintenanceNextKm = (obj["maintenanceNextKm"] as? NSNumber)?.intValue ?? 0
+        result.updatedAt = (obj["updatedAt"] as? NSNumber)?.doubleValue ?? 0
+        if let list = obj["refuels"] as? [[String: Any]] {
+            result.refuels = Array(list.map { r in
+                CarRefuelRecord(
+                    date: r["date"] as? String ?? "",
+                    grade: r["grade"] as? String ?? "",
+                    liters: (r["liters"] as? NSNumber)?.doubleValue ?? 0,
+                    odometerKm: (r["odometerKm"] as? NSNumber)?.intValue ?? 0
+                )
+            }.prefix(10))
         }
-        result.lastRefuelDate = obj["lastRefuelDate"] as? String ?? result.lastRefuelDate
-        result.lastRefuelGrade = obj["lastRefuelGrade"] as? String ?? result.lastRefuelGrade
-        result.lastRefuelLiters = (obj["lastRefuelLiters"] as? NSNumber)?.doubleValue ?? result.lastRefuelLiters
-        result.maintenanceNextKm = (obj["maintenanceNextKm"] as? NSNumber)?.intValue ?? result.maintenanceNextKm
-        result.updatedAt = (obj["updatedAt"] as? NSNumber)?.doubleValue ?? result.updatedAt
         return result
     }
 
     static func save(_ data: CarStatusData) {
+        let refuels: [[String: Any]] = data.refuels.map {
+            ["date": $0.date, "grade": $0.grade, "liters": $0.liters, "odometerKm": $0.odometerKm]
+        }
         let obj: [String: Any] = [
-            "fuelLiters": data.fuelLiters, "tankLiters": data.tankLiters,
-            "totalKm": data.totalKm, "avgConsumption": data.avgConsumption,
-            "monthKm": data.monthKm, "monthTrips": data.monthTrips,
-            "daily": data.daily, "lastRefuelDate": data.lastRefuelDate,
-            "lastRefuelGrade": data.lastRefuelGrade, "lastRefuelLiters": data.lastRefuelLiters,
-            "maintenanceNextKm": data.maintenanceNextKm, "updatedAt": data.updatedAt
+            "tankLiters": data.tankLiters, "totalKm": data.totalKm,
+            "maintenanceNextKm": data.maintenanceNextKm,
+            "refuels": refuels, "updatedAt": data.updatedAt
         ]
         guard let json = try? JSONSerialization.data(withJSONObject: obj),
               let raw = String(data: json, encoding: .utf8) else { return }
@@ -80,30 +99,289 @@ enum CarStatusStore {
     }
 }
 
+// MARK: - 自定义视图
+
+/// 油量环形进度（右侧 96pt 圆环 + 内圈百分比）。
+private final class FuelRingView: UIView {
+    private let track = CAShapeLayer()
+    private let fill = CAShapeLayer()
+    private let inner = UIView()
+    private let percentLabel = UILabel()
+    private let captionLabel = UILabel()
+    private var percent: Int?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        track.fillColor = nil
+        track.lineWidth = 9
+        layer.addSublayer(track)
+        fill.fillColor = nil
+        fill.lineWidth = 9
+        fill.lineCap = .round
+        fill.strokeEnd = 0
+        layer.addSublayer(fill)
+
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        inner.layer.cornerRadius = 39
+        inner.layer.cornerCurve = .continuous
+        inner.clipsToBounds = true
+        addSubview(inner)
+        percentLabel.font = .systemFont(ofSize: 19, weight: .heavy)
+        percentLabel.textAlignment = .center
+        percentLabel.translatesAutoresizingMaskIntoConstraints = false
+        inner.addSubview(percentLabel)
+        captionLabel.text = CWL("油量")
+        captionLabel.font = .systemFont(ofSize: 8.5, weight: .bold)
+        captionLabel.textAlignment = .center
+        captionLabel.translatesAutoresizingMaskIntoConstraints = false
+        inner.addSubview(captionLabel)
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: 96),
+            heightAnchor.constraint(equalToConstant: 96),
+            inner.centerXAnchor.constraint(equalTo: centerXAnchor),
+            inner.centerYAnchor.constraint(equalTo: centerYAnchor),
+            inner.widthAnchor.constraint(equalToConstant: 78),
+            inner.heightAnchor.constraint(equalToConstant: 78),
+            percentLabel.centerXAnchor.constraint(equalTo: inner.centerXAnchor),
+            percentLabel.topAnchor.constraint(equalTo: inner.topAnchor, constant: 21),
+            captionLabel.centerXAnchor.constraint(equalTo: inner.centerXAnchor),
+            captionLabel.topAnchor.constraint(equalTo: percentLabel.bottomAnchor, constant: 1)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let rect = bounds.insetBy(dx: 6.5, dy: 6.5)
+        let path = UIBezierPath(arcCenter: CGPoint(x: bounds.midX, y: bounds.midY),
+                                radius: rect.width / 2,
+                                startAngle: -.pi / 2, endAngle: 1.5 * .pi, clockwise: true).cgPath
+        track.path = path
+        fill.path = path
+    }
+
+    func update(percent: Int?, trait: UITraitCollection, dark: Bool) {
+        self.percent = percent
+        percentLabel.text = percent.map { "\($0)%" } ?? "--%"
+        percentLabel.textColor = DashboardPalette.primaryText.resolvedColor(with: trait)
+        captionLabel.textColor = DashboardPalette.secondaryText.resolvedColor(with: trait)
+        track.strokeColor = (dark ? UIColor(white: 1, alpha: 0.12) : UIColor(red: 0.16, green: 0.24, blue: 0.39, alpha: 0.12)).cgColor
+        fill.strokeColor = DashboardPalette.accent.resolvedColor(with: trait).cgColor
+        inner.backgroundColor = (dark ? UIColor(red: 0.16, green: 0.20, blue: 0.26, alpha: 1)
+            : UIColor(red: 0.96, green: 0.98, blue: 1, alpha: 1))
+        fill.strokeEnd = CGFloat(min(100, max(0, percent ?? 0))) / 100
+    }
+}
+
+/// 三格数据卡（总里程 / 平均油耗 / 本月里程）。
+private final class StatCardView: UIView {
+    private let capLabel = UILabel()
+    private let valueLabel = UILabel()
+    private let unitLabel = UILabel()
+    private let subLabel = UILabel()
+    private let editIcon = UIImageView()
+    var onTap: (() -> Void)?
+
+    init(title: String, unit: String) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        layer.cornerRadius = 18
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 1
+        heightAnchor.constraint(equalToConstant: 82).isActive = true
+
+        capLabel.text = title
+        capLabel.font = .systemFont(ofSize: 9, weight: .bold)
+        capLabel.textColor = DashboardPalette.secondaryText
+        valueLabel.font = .systemFont(ofSize: 18, weight: .heavy)
+        valueLabel.textColor = DashboardPalette.primaryText
+        valueLabel.adjustsFontSizeToFitWidth = true
+        valueLabel.minimumScaleFactor = 0.65
+        unitLabel.text = unit
+        unitLabel.font = .systemFont(ofSize: 8.5, weight: .bold)
+        unitLabel.textColor = DashboardPalette.primaryText
+        unitLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        subLabel.font = .systemFont(ofSize: 8.5, weight: .semibold)
+        subLabel.textColor = DashboardPalette.tertiaryText
+        subLabel.numberOfLines = 1
+        editIcon.image = UIImage(systemName: "pencil")
+        editIcon.tintColor = DashboardPalette.accent
+        editIcon.contentMode = .scaleAspectFit
+        editIcon.translatesAutoresizingMaskIntoConstraints = false
+        editIcon.widthAnchor.constraint(equalToConstant: 10).isActive = true
+        editIcon.heightAnchor.constraint(equalToConstant: 10).isActive = true
+        editIcon.isHidden = true
+
+        let valueRow = UIStackView(arrangedSubviews: [valueLabel, unitLabel])
+        valueRow.axis = .horizontal
+        valueRow.alignment = .lastBaseline
+        valueRow.spacing = 2
+        let subRow = UIStackView(arrangedSubviews: [subLabel, editIcon])
+        subRow.axis = .horizontal
+        subRow.alignment = .center
+        subRow.spacing = 3
+        let col = UIStackView(arrangedSubviews: [capLabel, valueRow, subRow])
+        col.axis = .vertical
+        col.alignment = .leading
+        col.spacing = 2
+        col.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(col)
+        NSLayoutConstraint.activate([
+            col.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            col.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 11),
+            col.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6)
+        ])
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+        addGestureRecognizer(tap)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    @objc private func handleTap() { onTap?() }
+
+    func update(value: String, sub: String, editable: Bool, showEditIcon: Bool,
+                trait: UITraitCollection, dark: Bool) {
+        valueLabel.text = value
+        subLabel.text = sub
+        subLabel.textColor = editable ? DashboardPalette.accent.resolvedColor(with: trait)
+            : DashboardPalette.tertiaryText.resolvedColor(with: trait)
+        editIcon.isHidden = !showEditIcon
+        layer.borderColor = (editable
+            ? (dark ? UIColor(red: 0.54, green: 0.70, blue: 1, alpha: 0.48) : UIColor(red: 0.15, green: 0.32, blue: 0.88, alpha: 0.5))
+            : DashboardPalette.cardBorder.resolvedColor(with: trait)).cgColor
+    }
+}
+
+/// 记录行（上次加油 / 保养提醒）：图标 + 标题 + 值 + 右侧小胶囊操作。
+private final class RecordRowView: UIView {
+    private let iconView = UIImageView()
+    private let iconBox = UIView()
+    private let titleLabel = UILabel()
+    private let valueLabel = UILabel()
+    private let pillLabel = UILabel()
+    var onTap: (() -> Void)?
+
+    init(icon: String, tint: UIColor, iconBg: UIColor, title: String) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: 37).isActive = true
+        iconBox.translatesAutoresizingMaskIntoConstraints = false
+        iconBox.layer.cornerRadius = 9
+        iconBox.layer.cornerCurve = .continuous
+        iconBox.backgroundColor = iconBg
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconView.image = UIImage(systemName: icon)
+        iconView.tintColor = tint
+        iconView.contentMode = .scaleAspectFit
+        iconBox.addSubview(iconView)
+        addSubview(iconBox)
+
+        titleLabel.text = title
+        titleLabel.font = .systemFont(ofSize: 10.5, weight: .bold)
+        titleLabel.textColor = DashboardPalette.primaryText
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
+        addSubview(titleLabel)
+
+        valueLabel.font = .systemFont(ofSize: 10, weight: .bold)
+        valueLabel.translatesAutoresizingMaskIntoConstraints = false
+        valueLabel.textAlignment = .right
+        valueLabel.adjustsFontSizeToFitWidth = true
+        valueLabel.minimumScaleFactor = 0.75
+        addSubview(valueLabel)
+
+        pillLabel.font = .systemFont(ofSize: 8.5, weight: .heavy)
+        pillLabel.textAlignment = .center
+        pillLabel.translatesAutoresizingMaskIntoConstraints = false
+        pillLabel.layer.borderWidth = 1
+        pillLabel.layer.cornerRadius = 7
+        pillLabel.clipsToBounds = true
+        addSubview(pillLabel)
+
+        NSLayoutConstraint.activate([
+            iconBox.leadingAnchor.constraint(equalTo: leadingAnchor),
+            iconBox.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconBox.widthAnchor.constraint(equalToConstant: 24),
+            iconBox.heightAnchor.constraint(equalToConstant: 24),
+            iconView.centerXAnchor.constraint(equalTo: iconBox.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 13),
+            iconView.heightAnchor.constraint(equalToConstant: 13),
+            titleLabel.leadingAnchor.constraint(equalTo: iconBox.trailingAnchor, constant: 8),
+            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            valueLabel.leadingAnchor.constraint(greaterThanOrEqualTo: titleLabel.trailingAnchor, constant: 8),
+            valueLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            pillLabel.leadingAnchor.constraint(equalTo: valueLabel.trailingAnchor, constant: 6),
+            pillLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
+            pillLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            pillLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 32),
+            pillLabel.heightAnchor.constraint(equalToConstant: 15)
+        ])
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+        addGestureRecognizer(tap)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    @objc private func handleTap() { onTap?() }
+
+    func update(value: String, muted: Bool, pill: String?, trait: UITraitCollection) {
+        valueLabel.text = value
+        valueLabel.textColor = (muted ? DashboardPalette.secondaryText : DashboardPalette.primaryText).resolvedColor(with: trait)
+        if let pill {
+            pillLabel.isHidden = false
+            pillLabel.text = pill
+            let accent = DashboardPalette.accent.resolvedColor(with: trait)
+            pillLabel.textColor = accent
+            pillLabel.layer.borderColor = accent.withAlphaComponent(0.45).cgColor
+        } else {
+            pillLabel.isHidden = true
+        }
+    }
+}
+
 // MARK: - 车况页
 
 final class CarStatusViewController: UIViewController {
+    private let officialTankLiters: Double?
     private var data = CarStatusStore.load()
     private let gradient = CAGradientLayer()
     private let nav = UIView()
     private let scroll = UIScrollView()
     private let stack = UIStackView()
-    private weak var fuelCardView: UIView?
-    private let ringTrack = CAShapeLayer()
-    private let ringFill = CAShapeLayer()
-    private let fuelPercentLabel = UILabel()
-    private let fuelValueLabel = UILabel()
+    private let banner = UIView()
+    private let bannerDot = UIView()
+    private let bannerLabel = UILabel()
+    private let bannerActions = UIStackView()
+    private let fuelCard = UIView()
+    private let fuelNumberLabel = UILabel()
+    private let fuelSubLabel = UILabel()
+    private let rangePill = UIView()
     private let rangeLabel = UILabel()
-    private let updatedLabel = UILabel()
-    private let sourceLabel = UILabel()
-    private var chartBars: [UIView] = []
-    private weak var statsCard: UIView?
-    private weak var recordDetailLabel: UILabel?
-    private let van = SYMVanBLEConnection()
-    private var vanCancellable: AnyCancellable?
-    private var vanButton: UIButton?
+    private let ring = FuelRingView()
+    private let totalCard = StatCardView(title: CWL("总里程"), unit: "km")
+    private let avgCard = StatCardView(title: CWL("平均油耗"), unit: "L/100km")
+    private let monthCard = StatCardView(title: CWL("本月里程"), unit: "km")
     private let liveCard = UIView()
     private var liveValueLabels: [UILabel] = []
+    private let chartCard = UIView()
+    private let recordsCard = UIView()
+    private let lastRefuelRow = RecordRowView(icon: "fuelpump.fill", tint: .systemBlue,
+                                              iconBg: UIColor.systemBlue.withAlphaComponent(0.16), title: CWL("上次加油"))
+    private let maintenanceRow = RecordRowView(icon: "checkmark.shield.fill", tint: .systemGreen,
+                                               iconBg: UIColor.systemGreen.withAlphaComponent(0.16), title: CWL("保养提醒"))
+    private let footerLabel = UILabel()
+    private let van = SYMVanBLEConnection()
+    private var vanCancellable: AnyCancellable?
+
+    init(tankLiters: Double? = nil) {
+        self.officialTankLiters = tankLiters
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -119,7 +397,7 @@ final class CarStatusViewController: UIViewController {
             .sink { [weak self] _ in self?.render() }
             .store(in: &vanCancellable)
         render()
-        van.startIfSaved()
+        van.autoStart()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -141,45 +419,38 @@ final class CarStatusViewController: UIViewController {
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         applyTraitColors()
+        render()
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         gradient.frame = view.bounds
-        guard let card = fuelCardView else { return }
-        ringTrack.frame = card.bounds
-        ringFill.frame = card.bounds
-        ringTrack.path = ringPath(in: card.bounds)
-        ringFill.path = ringPath(in: card.bounds)
-    }
-
-    private func ringPath(in bounds: CGRect) -> CGPath {
-        let side: CGFloat = 156
-        let rect = CGRect(x: (bounds.width - side) / 2, y: 20, width: side, height: side)
-        return UIBezierPath(ovalIn: rect.insetBy(dx: 10, dy: 10)).cgPath
     }
 
     private func applyTraitColors() {
         let trait = traitCollection
+        let dark = trait.userInterfaceStyle == .dark
         gradient.colors = [DashboardPalette.backgroundTop.resolvedColor(with: trait).cgColor,
                            DashboardPalette.backgroundBottom.resolvedColor(with: trait).cgColor]
-        nav.backgroundColor = DashboardPalette.cardTop.resolvedColor(with: trait)
-        for card in stack.arrangedSubviews where card !== sourceLabel {
-            card.backgroundColor = DashboardPalette.cardTop.resolvedColor(with: trait)
+        for card in [fuelCard, liveCard, chartCard, recordsCard, totalCard, avgCard, monthCard] {
+            card.backgroundColor = dark ? UIColor(red: 0.11, green: 0.14, blue: 0.19, alpha: 0.94)
+                : UIColor.white.withAlphaComponent(0.92)
             card.layer.borderColor = DashboardPalette.cardBorder.resolvedColor(with: trait).cgColor
+            card.layer.borderWidth = 1
         }
-        fuelPercentLabel.textColor = DashboardPalette.primaryText.resolvedColor(with: trait)
-        fuelValueLabel.textColor = DashboardPalette.secondaryText.resolvedColor(with: trait)
+        banner.backgroundColor = dark ? UIColor(red: 1, green: 0.81, blue: 0.48, alpha: 0.08)
+            : UIColor(red: 0.95, green: 0.70, blue: 0.24, alpha: 0.14)
+        banner.layer.borderColor = (dark ? UIColor(red: 1, green: 0.81, blue: 0.48, alpha: 0.24)
+            : UIColor(red: 0.88, green: 0.63, blue: 0.19, alpha: 0.4)).cgColor
+        bannerDot.backgroundColor = dark ? UIColor(red: 1, green: 0.81, blue: 0.48, alpha: 1)
+            : UIColor(red: 0.82, green: 0.54, blue: 0, alpha: 1)
+        bannerLabel.textColor = dark ? UIColor(red: 0.94, green: 0.84, blue: 0.64, alpha: 1)
+            : UIColor(red: 0.48, green: 0.32, blue: 0, alpha: 1)
+        footerLabel.textColor = DashboardPalette.tertiaryText.resolvedColor(with: trait)
+        fuelNumberLabel.textColor = DashboardPalette.primaryText.resolvedColor(with: trait)
+        fuelSubLabel.textColor = DashboardPalette.secondaryText.resolvedColor(with: trait)
         rangeLabel.textColor = DashboardPalette.accent.resolvedColor(with: trait)
-        updatedLabel.textColor = DashboardPalette.tertiaryText.resolvedColor(with: trait)
-        sourceLabel.textColor = DashboardPalette.secondaryText.resolvedColor(with: trait)
-        ringTrack.strokeColor = DashboardPalette.pillBackground.resolvedColor(with: trait).cgColor
-        ringFill.strokeColor = DashboardPalette.statusGreen.resolvedColor(with: trait).cgColor
-        for (i, label) in liveValueLabels.enumerated() {
-            label.textColor = (i == 3 && van.state.fresh && (van.state.reading?.fault ?? 0) > 0)
-                ? UIColor.systemRed
-                : DashboardPalette.primaryText.resolvedColor(with: trait)
-        }
+        rangePill.backgroundColor = DashboardPalette.accent.resolvedColor(with: trait).withAlphaComponent(0.14)
     }
 
     private func buildNav() {
@@ -202,24 +473,6 @@ final class CarStatusViewController: UIViewController {
         title.textAlignment = .center
         nav.addSubview(title)
 
-        let vanBtn = UIButton(type: .system)
-        vanBtn.translatesAutoresizingMaskIntoConstraints = false
-        vanBtn.setImage(safeSymbol("dot.radiowaves.left.and.right", fallback: "antenna.radiowaves.left.and.right",
-                                    configuration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)), for: .normal)
-        vanBtn.tintColor = DashboardPalette.accent
-        vanBtn.accessibilityLabel = CWL("车辆蓝牙")
-        vanBtn.addAction(UIAction { [weak self] _ in self?.openVanSheet() }, for: .touchUpInside)
-        nav.addSubview(vanBtn)
-        vanButton = vanBtn
-
-        let edit = UIButton(type: .system)
-        edit.translatesAutoresizingMaskIntoConstraints = false
-        edit.setTitle(CWL("编辑"), for: .normal)
-        edit.setTitleColor(DashboardPalette.accent, for: .normal)
-        edit.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
-        edit.addAction(UIAction { [weak self] _ in self?.openEditor() }, for: .touchUpInside)
-        nav.addSubview(edit)
-
         NSLayoutConstraint.activate([
             nav.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             nav.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -230,25 +483,17 @@ final class CarStatusViewController: UIViewController {
             back.widthAnchor.constraint(equalToConstant: 44),
             back.heightAnchor.constraint(equalToConstant: 44),
             title.centerXAnchor.constraint(equalTo: nav.centerXAnchor),
-            title.centerYAnchor.constraint(equalTo: nav.centerYAnchor),
-            edit.trailingAnchor.constraint(equalTo: nav.trailingAnchor, constant: -14),
-            edit.centerYAnchor.constraint(equalTo: nav.centerYAnchor),
-            vanBtn.trailingAnchor.constraint(equalTo: edit.leadingAnchor, constant: -8),
-            vanBtn.centerYAnchor.constraint(equalTo: nav.centerYAnchor),
-            vanBtn.widthAnchor.constraint(equalToConstant: 38),
-            vanBtn.heightAnchor.constraint(equalToConstant: 38)
+            title.centerYAnchor.constraint(equalTo: nav.centerYAnchor)
         ])
     }
 
-    private func makeCard(height: CGFloat) -> UIView {
+    private func makeCard(height: CGFloat? = nil, radius: CGFloat = 22) -> UIView {
         let card = UIView()
         card.translatesAutoresizingMaskIntoConstraints = false
-        card.backgroundColor = DashboardPalette.cardTop
-        card.layer.cornerRadius = 18
+        card.layer.cornerRadius = radius
         card.layer.cornerCurve = .continuous
         card.layer.borderWidth = 1
-        card.layer.borderColor = DashboardPalette.cardBorder.resolvedColor(with: traitCollection).cgColor
-        card.heightAnchor.constraint(equalToConstant: height).isActive = true
+        if let height { card.heightAnchor.constraint(equalToConstant: height).isActive = true }
         return card
     }
 
@@ -257,238 +502,202 @@ final class CarStatusViewController: UIViewController {
         view.addSubview(scroll)
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.axis = .vertical
-        stack.spacing = 12
+        stack.spacing = 10
         scroll.addSubview(stack)
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: nav.bottomAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 14),
-            stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -16),
-            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -24),
-            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32)
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 4),
+            stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 18),
+            stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -18),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -16),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -36)
         ])
 
-        sourceLabel.translatesAutoresizingMaskIntoConstraints = false
-        sourceLabel.font = .systemFont(ofSize: 11, weight: .semibold)
-        sourceLabel.textColor = DashboardPalette.secondaryText
-        sourceLabel.numberOfLines = 1
-        stack.addArrangedSubview(sourceLabel)
-        stack.setCustomSpacing(8, after: sourceLabel)
+        buildBanner()
+        stack.addArrangedSubview(banner)
+        stack.setCustomSpacing(8, after: banner)
 
-        // 油量主卡（环形进度 + 剩余油量 + 预估续航）
-        let fuel = makeCard(height: 224)
-        ringTrack.lineWidth = 12
-        ringTrack.fillColor = nil
-        ringTrack.strokeEnd = 1
-        ringTrack.lineCap = .round
-        fuel.layer.addSublayer(ringTrack)
-        ringFill.lineWidth = 12
-        ringFill.fillColor = nil
-        ringFill.lineCap = .round
-        fuel.layer.addSublayer(ringFill)
-        fuelPercentLabel.font = .systemFont(ofSize: 32, weight: .heavy)
-        fuelPercentLabel.textAlignment = .center
-        fuelPercentLabel.translatesAutoresizingMaskIntoConstraints = false
-        fuel.addSubview(fuelPercentLabel)
-        fuelValueLabel.font = .systemFont(ofSize: 11.5, weight: .semibold)
-        fuelValueLabel.textAlignment = .center
-        fuelValueLabel.translatesAutoresizingMaskIntoConstraints = false
-        fuel.addSubview(fuelValueLabel)
-        rangeLabel.font = .systemFont(ofSize: 12, weight: .bold)
-        rangeLabel.textAlignment = .center
-        rangeLabel.translatesAutoresizingMaskIntoConstraints = false
-        fuel.addSubview(rangeLabel)
-        let fuelTitle = UILabel()
-        fuelTitle.translatesAutoresizingMaskIntoConstraints = false
-        fuelTitle.text = CWL("剩余油量")
-        fuelTitle.font = .systemFont(ofSize: 11, weight: .bold)
-        fuelTitle.textColor = DashboardPalette.secondaryText
-        fuel.addSubview(fuelTitle)
-        NSLayoutConstraint.activate([
-            fuelTitle.topAnchor.constraint(equalTo: fuel.topAnchor, constant: 14),
-            fuelTitle.leadingAnchor.constraint(equalTo: fuel.leadingAnchor, constant: 16),
-            fuelPercentLabel.centerXAnchor.constraint(equalTo: fuel.centerXAnchor),
-            fuelPercentLabel.centerYAnchor.constraint(equalTo: fuel.topAnchor, constant: 98),
-            fuelValueLabel.centerXAnchor.constraint(equalTo: fuel.centerXAnchor),
-            fuelValueLabel.topAnchor.constraint(equalTo: fuelPercentLabel.bottomAnchor, constant: 2),
-            rangeLabel.centerXAnchor.constraint(equalTo: fuel.centerXAnchor),
-            rangeLabel.topAnchor.constraint(equalTo: fuelValueLabel.bottomAnchor, constant: 10)
-        ])
-        fuelCardView = fuel
-        stack.addArrangedSubview(fuel)
+        buildFuelCard()
+        stack.addArrangedSubview(fuelCard)
 
-        // 三格数据卡
-        let stats = makeCard(height: 94)
-        let row = UIStackView()
-        row.translatesAutoresizingMaskIntoConstraints = false
-        row.axis = .horizontal
-        row.distribution = .fillEqually
-        let titles = [CWL("总里程"), CWL("平均油耗"), CWL("本月里程")]
-        for (i, t) in titles.enumerated() {
-            let col = UIStackView()
-            col.axis = .vertical
-            col.alignment = .center
-            col.spacing = 4
-            let cap = UILabel()
-            cap.text = t
-            cap.font = .systemFont(ofSize: 10, weight: .semibold)
-            cap.textColor = DashboardPalette.secondaryText
-            let val = UILabel()
-            val.tag = 100 + i
-            val.font = .systemFont(ofSize: 18, weight: .heavy)
-            val.textColor = DashboardPalette.primaryText
-            val.adjustsFontSizeToFitWidth = true
-            val.minimumScaleFactor = 0.7
-            let unit = UILabel()
-            unit.tag = 200 + i
-            unit.font = .systemFont(ofSize: 9, weight: .medium)
-            unit.textColor = DashboardPalette.tertiaryText
-            col.addArrangedSubview(cap)
-            col.addArrangedSubview(val)
-            col.addArrangedSubview(unit)
-            row.addArrangedSubview(col)
-        }
-        stats.addSubview(row)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: stats.leadingAnchor, constant: 8),
-            row.trailingAnchor.constraint(equalTo: stats.trailingAnchor, constant: -8),
-            row.centerYAnchor.constraint(equalTo: stats.centerYAnchor)
-        ])
-        statsCard = stats
-        stack.addArrangedSubview(stats)
+        let statsRow = UIStackView(arrangedSubviews: [totalCard, avgCard, monthCard])
+        statsRow.axis = .horizontal
+        statsRow.spacing = 8
+        statsRow.distribution = .fillEqually
+        totalCard.onTap = { [weak self] in self?.openTotalEditor() }
+        stack.addArrangedSubview(statsRow)
 
         buildLiveCard()
+        stack.addArrangedSubview(liveCard)
+        liveCard.isHidden = true
 
-        // 近 7 天油耗柱状图
-        let chart = makeCard(height: 158)
-        let chartTitle = UILabel()
-        chartTitle.translatesAutoresizingMaskIntoConstraints = false
-        chartTitle.text = CWL("近 7 天油耗")
-        chartTitle.font = .systemFont(ofSize: 12, weight: .heavy)
-        chartTitle.textColor = DashboardPalette.primaryText
-        chart.addSubview(chartTitle)
-        let barsRow = UIStackView()
-        barsRow.translatesAutoresizingMaskIntoConstraints = false
-        barsRow.axis = .horizontal
-        barsRow.alignment = .bottom
-        barsRow.distribution = .fillEqually
-        barsRow.spacing = 10
-        let days = [CWL("一"), CWL("二"), CWL("三"), CWL("四"), CWL("五"), CWL("六"), CWL("日")]
-        for day in days {
-            let col = UIStackView()
-            col.axis = .vertical
-            col.alignment = .center
-            col.spacing = 6
-            let bar = UIView()
-            bar.backgroundColor = DashboardPalette.accent
-            bar.layer.cornerRadius = 6
-            bar.layer.cornerCurve = .continuous
-            bar.widthAnchor.constraint(equalToConstant: 20).isActive = true
-            bar.heightAnchor.constraint(equalToConstant: 20).isActive = true
-            chartBars.append(bar)
-            let cap = UILabel()
-            cap.text = day
-            cap.font = .systemFont(ofSize: 9.5, weight: .semibold)
-            cap.textColor = DashboardPalette.tertiaryText
-            col.addArrangedSubview(bar)
-            col.addArrangedSubview(cap)
-            barsRow.addArrangedSubview(col)
-        }
-        chart.addSubview(barsRow)
-        NSLayoutConstraint.activate([
-            chartTitle.topAnchor.constraint(equalTo: chart.topAnchor, constant: 14),
-            chartTitle.leadingAnchor.constraint(equalTo: chart.leadingAnchor, constant: 16),
-            barsRow.leadingAnchor.constraint(equalTo: chart.leadingAnchor, constant: 14),
-            barsRow.trailingAnchor.constraint(equalTo: chart.trailingAnchor, constant: -14),
-            barsRow.bottomAnchor.constraint(equalTo: chart.bottomAnchor, constant: -14),
-            barsRow.heightAnchor.constraint(equalToConstant: 96)
-        ])
-        stack.addArrangedSubview(chart)
+        buildChartCard()
+        stack.addArrangedSubview(chartCard)
 
-        // 记录卡
-        let record = makeCard(height: 104)
-        let recTitle = UILabel()
-        recTitle.translatesAutoresizingMaskIntoConstraints = false
-        recTitle.text = CWL("加油与保养")
-        recTitle.font = .systemFont(ofSize: 12, weight: .heavy)
-        recTitle.textColor = DashboardPalette.primaryText
-        record.addSubview(recTitle)
-        let recDetail = UILabel()
-        recDetail.translatesAutoresizingMaskIntoConstraints = false
-        recDetail.tag = 300
-        recDetail.font = .systemFont(ofSize: 11, weight: .medium)
-        recDetail.textColor = DashboardPalette.secondaryText
-        recDetail.numberOfLines = 2
-        record.addSubview(recDetail)
-        recordDetailLabel = recDetail
-        updatedLabel.translatesAutoresizingMaskIntoConstraints = false
-        updatedLabel.font = .systemFont(ofSize: 10, weight: .medium)
-        record.addSubview(updatedLabel)
+        buildRecordsCard()
+        stack.addArrangedSubview(recordsCard)
+
+        footerLabel.translatesAutoresizingMaskIntoConstraints = false
+        footerLabel.font = .systemFont(ofSize: 9.5, weight: .semibold)
+        footerLabel.textAlignment = .center
+        stack.addArrangedSubview(footerLabel)
+        stack.setCustomSpacing(8, after: recordsCard)
+    }
+
+    private func buildBanner() {
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        banner.layer.cornerRadius = 17
+        banner.layer.cornerCurve = .continuous
+        banner.layer.borderWidth = 1
+        banner.heightAnchor.constraint(equalToConstant: 34).isActive = true
+
+        bannerDot.translatesAutoresizingMaskIntoConstraints = false
+        bannerDot.layer.cornerRadius = 3.5
+        banner.addSubview(bannerDot)
+
+        bannerLabel.translatesAutoresizingMaskIntoConstraints = false
+        bannerLabel.font = .systemFont(ofSize: 10.5, weight: .bold)
+        bannerLabel.adjustsFontSizeToFitWidth = true
+        bannerLabel.minimumScaleFactor = 0.8
+        banner.addSubview(bannerLabel)
+
+        bannerActions.translatesAutoresizingMaskIntoConstraints = false
+        bannerActions.axis = .horizontal
+        bannerActions.spacing = 4
+        banner.addSubview(bannerActions)
+
         NSLayoutConstraint.activate([
-            recTitle.topAnchor.constraint(equalTo: record.topAnchor, constant: 14),
-            recTitle.leadingAnchor.constraint(equalTo: record.leadingAnchor, constant: 16),
-            recDetail.topAnchor.constraint(equalTo: recTitle.bottomAnchor, constant: 8),
-            recDetail.leadingAnchor.constraint(equalTo: record.leadingAnchor, constant: 16),
-            recDetail.trailingAnchor.constraint(equalTo: record.trailingAnchor, constant: -16),
-            updatedLabel.leadingAnchor.constraint(equalTo: record.leadingAnchor, constant: 16),
-            updatedLabel.bottomAnchor.constraint(equalTo: record.bottomAnchor, constant: -12)
+            bannerDot.leadingAnchor.constraint(equalTo: banner.leadingAnchor, constant: 12),
+            bannerDot.centerYAnchor.constraint(equalTo: banner.centerYAnchor),
+            bannerDot.widthAnchor.constraint(equalToConstant: 7),
+            bannerDot.heightAnchor.constraint(equalToConstant: 7),
+            bannerLabel.leadingAnchor.constraint(equalTo: bannerDot.trailingAnchor, constant: 7),
+            bannerLabel.centerYAnchor.constraint(equalTo: banner.centerYAnchor),
+            bannerActions.leadingAnchor.constraint(equalTo: bannerLabel.trailingAnchor, constant: 6),
+            bannerActions.trailingAnchor.constraint(equalTo: banner.trailingAnchor, constant: -8),
+            bannerActions.centerYAnchor.constraint(equalTo: banner.centerYAnchor),
+            bannerLabel.trailingAnchor.constraint(lessThanOrEqualTo: bannerActions.leadingAnchor, constant: -6)
         ])
-        stack.addArrangedSubview(record)
+        bannerLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+
+    private func buildFuelCard() {
+        fuelCard.addSubview(ring)
+        let title = UILabel()
+        title.translatesAutoresizingMaskIntoConstraints = false
+        title.text = CWL("剩余油量")
+        title.font = .systemFont(ofSize: 10, weight: .bold)
+        title.textColor = DashboardPalette.secondaryText
+        fuelCard.addSubview(title)
+
+        fuelNumberLabel.translatesAutoresizingMaskIntoConstraints = false
+        fuelNumberLabel.font = .systemFont(ofSize: 34, weight: .heavy)
+        fuelCard.addSubview(fuelNumberLabel)
+        let unit = UILabel()
+        unit.translatesAutoresizingMaskIntoConstraints = false
+        unit.text = "L"
+        unit.font = .systemFont(ofSize: 12, weight: .heavy)
+        unit.textColor = DashboardPalette.primaryText
+        fuelCard.addSubview(unit)
+
+        fuelSubLabel.translatesAutoresizingMaskIntoConstraints = false
+        fuelSubLabel.font = .systemFont(ofSize: 9.5, weight: .semibold)
+        fuelSubLabel.numberOfLines = 1
+        fuelSubLabel.adjustsFontSizeToFitWidth = true
+        fuelSubLabel.minimumScaleFactor = 0.8
+        fuelCard.addSubview(fuelSubLabel)
+
+        rangePill.translatesAutoresizingMaskIntoConstraints = false
+        rangePill.layer.cornerRadius = 12
+        rangePill.layer.cornerCurve = .continuous
+        fuelCard.addSubview(rangePill)
+        let gauge = UIImageView(image: UIImage(systemName: "gauge"))
+        gauge.translatesAutoresizingMaskIntoConstraints = false
+        gauge.tintColor = DashboardPalette.accent
+        gauge.contentMode = .scaleAspectFit
+        rangePill.addSubview(gauge)
+        rangeLabel.translatesAutoresizingMaskIntoConstraints = false
+        rangeLabel.font = .systemFont(ofSize: 10, weight: .bold)
+        rangePill.addSubview(rangeLabel)
+
+        NSLayoutConstraint.activate([
+            fuelCard.heightAnchor.constraint(equalToConstant: 132),
+            ring.trailingAnchor.constraint(equalTo: fuelCard.trailingAnchor, constant: -14),
+            ring.centerYAnchor.constraint(equalTo: fuelCard.centerYAnchor),
+            title.topAnchor.constraint(equalTo: fuelCard.topAnchor, constant: 18),
+            title.leadingAnchor.constraint(equalTo: fuelCard.leadingAnchor, constant: 16),
+            fuelNumberLabel.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 2),
+            fuelNumberLabel.leadingAnchor.constraint(equalTo: title.leadingAnchor),
+            unit.leadingAnchor.constraint(equalTo: fuelNumberLabel.trailingAnchor, constant: 3),
+            unit.lastBaselineAnchor.constraint(equalTo: fuelNumberLabel.lastBaselineAnchor),
+            unit.trailingAnchor.constraint(lessThanOrEqualTo: ring.leadingAnchor, constant: -6),
+            fuelSubLabel.topAnchor.constraint(equalTo: fuelNumberLabel.bottomAnchor, constant: 2),
+            fuelSubLabel.leadingAnchor.constraint(equalTo: title.leadingAnchor),
+            fuelSubLabel.trailingAnchor.constraint(lessThanOrEqualTo: ring.leadingAnchor, constant: -8),
+            rangePill.topAnchor.constraint(equalTo: fuelSubLabel.bottomAnchor, constant: 8),
+            rangePill.leadingAnchor.constraint(equalTo: title.leadingAnchor),
+            rangePill.heightAnchor.constraint(equalToConstant: 24),
+            rangePill.trailingAnchor.constraint(lessThanOrEqualTo: ring.leadingAnchor, constant: -6),
+            gauge.leadingAnchor.constraint(equalTo: rangePill.leadingAnchor, constant: 9),
+            gauge.centerYAnchor.constraint(equalTo: rangePill.centerYAnchor),
+            gauge.widthAnchor.constraint(equalToConstant: 12),
+            gauge.heightAnchor.constraint(equalToConstant: 12),
+            rangeLabel.leadingAnchor.constraint(equalTo: gauge.trailingAnchor, constant: 4),
+            rangeLabel.trailingAnchor.constraint(equalTo: rangePill.trailingAnchor, constant: -9),
+            rangeLabel.centerYAnchor.constraint(equalTo: rangePill.centerYAnchor)
+        ])
+        let tap = UITapGestureRecognizer(target: self, action: #selector(fuelCardTapped))
+        fuelCard.addGestureRecognizer(tap)
+    }
+
+    @objc private func fuelCardTapped() {
+        if officialTankLiters == nil { openTankEditor() }
     }
 
     /// 实时车况小卡：水温 / 电压 / 小计里程 / 故障 / 胎压，仅 BLE fresh 时显示。
     private func buildLiveCard() {
-        liveCard.translatesAutoresizingMaskIntoConstraints = false
-        liveCard.backgroundColor = DashboardPalette.cardTop
-        liveCard.layer.cornerRadius = 18
+        liveCard.layer.cornerRadius = 20
         liveCard.layer.cornerCurve = .continuous
-        liveCard.layer.borderWidth = 1
-        liveCard.layer.borderColor = DashboardPalette.cardBorder.resolvedColor(with: traitCollection).cgColor
-        liveCard.heightAnchor.constraint(equalToConstant: 88).isActive = true
-        liveCard.isHidden = true
-
+        liveCard.heightAnchor.constraint(equalToConstant: 82).isActive = true
         let title = UILabel()
         title.translatesAutoresizingMaskIntoConstraints = false
         title.text = CWL("实时车况")
-        title.font = .systemFont(ofSize: 12, weight: .heavy)
+        title.font = .systemFont(ofSize: 11, weight: .heavy)
         title.textColor = DashboardPalette.primaryText
         liveCard.addSubview(title)
-
         let badge = UILabel()
         badge.translatesAutoresizingMaskIntoConstraints = false
         badge.text = "BLE 实时"
-        badge.font = .systemFont(ofSize: 9, weight: .heavy)
+        badge.font = .systemFont(ofSize: 8, weight: .heavy)
         badge.textColor = DashboardPalette.statusGreen
-        badge.backgroundColor = DashboardPalette.statusGreen.withAlphaComponent(0.14)
+        badge.backgroundColor = DashboardPalette.statusGreen.withAlphaComponent(0.16)
         badge.textAlignment = .center
         badge.layer.cornerRadius = 8
         badge.layer.masksToBounds = true
         liveCard.addSubview(badge)
-
         let row = UIStackView()
         row.translatesAutoresizingMaskIntoConstraints = false
         row.axis = .horizontal
         row.distribution = .fillEqually
         row.alignment = .top
-        let titles = [CWL("水温"), CWL("电压"), CWL("小计里程"), CWL("故障"), CWL("胎压")]
-        for t in titles {
+        for t in [CWL("水温"), CWL("电压"), CWL("小计里程"), CWL("故障"), CWL("胎压")] {
             let col = UIStackView()
             col.axis = .vertical
             col.alignment = .leading
             col.spacing = 3
             let cap = UILabel()
             cap.text = t
-            cap.font = .systemFont(ofSize: 9.5, weight: .semibold)
+            cap.font = .systemFont(ofSize: 9, weight: .semibold)
             cap.textColor = DashboardPalette.secondaryText
             let val = UILabel()
             val.text = "—"
-            val.font = .systemFont(ofSize: 12.5, weight: .heavy)
+            val.font = .systemFont(ofSize: 12, weight: .heavy)
             val.textColor = DashboardPalette.primaryText
             val.adjustsFontSizeToFitWidth = true
-            val.minimumScaleFactor = 0.65
+            val.minimumScaleFactor = 0.6
             liveValueLabels.append(val)
             col.addArrangedSubview(cap)
             col.addArrangedSubview(val)
@@ -497,107 +706,211 @@ final class CarStatusViewController: UIViewController {
         liveCard.addSubview(row)
         NSLayoutConstraint.activate([
             title.topAnchor.constraint(equalTo: liveCard.topAnchor, constant: 12),
-            title.leadingAnchor.constraint(equalTo: liveCard.leadingAnchor, constant: 16),
+            title.leadingAnchor.constraint(equalTo: liveCard.leadingAnchor, constant: 14),
             badge.centerYAnchor.constraint(equalTo: title.centerYAnchor),
-            badge.trailingAnchor.constraint(equalTo: liveCard.trailingAnchor, constant: -16),
-            badge.widthAnchor.constraint(equalToConstant: 54),
+            badge.trailingAnchor.constraint(equalTo: liveCard.trailingAnchor, constant: -14),
+            badge.widthAnchor.constraint(equalToConstant: 52),
             badge.heightAnchor.constraint(equalToConstant: 16),
-            row.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 10),
-            row.leadingAnchor.constraint(equalTo: liveCard.leadingAnchor, constant: 16),
-            row.trailingAnchor.constraint(equalTo: liveCard.trailingAnchor, constant: -14)
+            row.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 9),
+            row.leadingAnchor.constraint(equalTo: liveCard.leadingAnchor, constant: 14),
+            row.trailingAnchor.constraint(equalTo: liveCard.trailingAnchor, constant: -12)
         ])
-        stack.addArrangedSubview(liveCard)
+    }
+
+    private func buildChartCard() {
+        chartCard.heightAnchor.constraint(equalToConstant: 104).isActive = true
+        let title = UILabel()
+        title.translatesAutoresizingMaskIntoConstraints = false
+        title.text = CWL("近 7 天油耗")
+        title.font = .systemFont(ofSize: 11, weight: .heavy)
+        title.textColor = DashboardPalette.primaryText
+        chartCard.addSubview(title)
+        let unit = UILabel()
+        unit.translatesAutoresizingMaskIntoConstraints = false
+        unit.text = "L/100km"
+        unit.font = .systemFont(ofSize: 9, weight: .bold)
+        unit.textColor = DashboardPalette.secondaryText
+        chartCard.addSubview(unit)
+        let emptyTitle = UILabel()
+        emptyTitle.translatesAutoresizingMaskIntoConstraints = false
+        emptyTitle.text = CWL("暂无数据")
+        emptyTitle.font = .systemFont(ofSize: 10.5, weight: .bold)
+        emptyTitle.textColor = DashboardPalette.secondaryText
+        emptyTitle.textAlignment = .center
+        chartCard.addSubview(emptyTitle)
+        let emptySub = UILabel()
+        emptySub.translatesAutoresizingMaskIntoConstraints = false
+        emptySub.text = CWL("车机不上报每日油耗")
+        emptySub.font = .systemFont(ofSize: 9, weight: .semibold)
+        emptySub.textColor = DashboardPalette.tertiaryText
+        emptySub.textAlignment = .center
+        chartCard.addSubview(emptySub)
+        NSLayoutConstraint.activate([
+            title.topAnchor.constraint(equalTo: chartCard.topAnchor, constant: 13),
+            title.leadingAnchor.constraint(equalTo: chartCard.leadingAnchor, constant: 16),
+            unit.centerYAnchor.constraint(equalTo: title.centerYAnchor),
+            unit.trailingAnchor.constraint(equalTo: chartCard.trailingAnchor, constant: -16),
+            emptyTitle.centerXAnchor.constraint(equalTo: chartCard.centerXAnchor),
+            emptyTitle.centerYAnchor.constraint(equalTo: chartCard.centerYAnchor, constant: 10),
+            emptySub.centerXAnchor.constraint(equalTo: chartCard.centerXAnchor),
+            emptySub.topAnchor.constraint(equalTo: emptyTitle.bottomAnchor, constant: 3)
+        ])
+    }
+
+    private func buildRecordsCard() {
+        recordsCard.heightAnchor.constraint(equalToConstant: 76).isActive = true
+        lastRefuelRow.onTap = { [weak self] in self?.openRefuelEditor() }
+        maintenanceRow.onTap = { [weak self] in self?.openMaintenanceEditor() }
+        let divider = UIView()
+        divider.translatesAutoresizingMaskIntoConstraints = false
+        divider.backgroundColor = UIColor.label.withAlphaComponent(0.08)
+        let col = UIStackView(arrangedSubviews: [lastRefuelRow, divider, maintenanceRow])
+        col.axis = .vertical
+        col.translatesAutoresizingMaskIntoConstraints = false
+        recordsCard.addSubview(col)
+        NSLayoutConstraint.activate([
+            col.leadingAnchor.constraint(equalTo: recordsCard.leadingAnchor, constant: 14),
+            col.trailingAnchor.constraint(equalTo: recordsCard.trailingAnchor, constant: -14),
+            col.centerYAnchor.constraint(equalTo: recordsCard.centerYAnchor),
+            divider.heightAnchor.constraint(equalToConstant: 1)
+        ])
+    }
+
+    // MARK: 渲染
+
+    private struct Display {
+        let tank: Double
+        let fuelLiters: Double?
+        let fuelPercent: Int?
+        let fuelLive: Bool
+        let fuelSub: String
+        let rangeText: String
+        let avg: Double?
+        let avgLive: Bool
+        let avgComputed: Bool
+        let total: Int?
+        let totalLive: Bool
+        let maintRemain: Int?
+        let maintNext: Int?
+        let maintLive: Bool
+        let live: SYMVanReading?
+        let updatedAt: Date?
+    }
+
+    private func resolve() -> Display {
+        let s = van.state
+        let live = s.fresh ? s.reading : nil
+        let liveAny = (live?.hasAny ?? false) ? live : nil
+        let tank = officialTankLiters ?? (data.tankLiters > 0 ? data.tankLiters : 0)
+        let oilPct = liveAny?.oilPercent.map { min(100, max(0, $0)) }
+        let fuelLiters: Double? = (oilPct != nil && tank > 0) ? tank * Double(oilPct!) / 100 : nil
+        let liveAvg: Double? = liveAny?.avgFuelL100.map { Double($0) }.flatMap { $0 > 0 ? $0 : nil }
+        let computed = data.computedAvgConsumption
+        let avg = liveAvg ?? computed
+        let liveTotal: Int? = liveAny?.odometerKm.flatMap { $0 > 0 ? $0 : nil }
+        let total = liveTotal ?? (data.totalKm > 0 ? data.totalKm : nil)
+        let liveMaint = liveAny?.maintenanceRemainKm
+        let manualNext = data.maintenanceNextKm > 0 ? data.maintenanceNextKm : nil
+        let manualRemain: Int? = (liveMaint == nil && manualNext != nil && total != nil) ? manualNext! - total! : nil
+        let tankText = tank > 0 ? CarStatusData.trimNumber(tank) : "--"
+        let rangeText: String
+        if let range = liveAny?.rangeKm {
+            rangeText = CWL("实时续航 {1} km", [String(range)])
+        } else if let fuelLiters, let avg, avg > 0 {
+            rangeText = CWL("预估续航 ≈ {1} km", [String(max(0, Int((fuelLiters / avg * 100).rounded())))])
+        } else {
+            rangeText = CWL("续航 --")
+        }
+        let fuelSub: String
+        if let oilPct {
+            fuelSub = "\(oilPct)% · " + CWL("油箱容量 {1} L · 实时", [tankText])
+        } else if liveAny != nil {
+            fuelSub = CWL("车机未上报油量 · 油箱容量 {1} L", [tankText])
+        } else {
+            fuelSub = CWL("尚未连接车辆 · 油箱容量 {1} L", [tankText])
+        }
+        let dates = [s.updatedAt, data.updatedAt > 0 ? Date(timeIntervalSince1970: data.updatedAt) : nil].compactMap { $0 }
+        return Display(tank: tank, fuelLiters: fuelLiters, fuelPercent: oilPct, fuelLive: oilPct != nil,
+                       fuelSub: fuelSub, rangeText: rangeText,
+                       avg: avg, avgLive: liveAvg != nil, avgComputed: liveAvg == nil && computed != nil,
+                       total: total, totalLive: liveTotal != nil,
+                       maintRemain: liveMaint ?? manualRemain, maintNext: manualNext, maintLive: liveMaint != nil,
+                       live: liveAny, updatedAt: dates.max())
     }
 
     private func render() {
-        let vanState = van.state
-        let live = vanState.fresh ? vanState.reading : nil
-        let liveOil = live?.oilPercent
-        let pct = min(100, max(0, liveOil ?? data.fuelPercent))
-        let fuelLiters = liveOil != nil ? data.tankLiters * Double(pct) / 100 : data.fuelLiters
-        let liveAvg = (live?.avgFuelL100).flatMap { $0 > 0 ? Double($0) : nil }
-        let avg = liveAvg ?? data.avgConsumption
-        let liveTotal = (live?.odometerKm).flatMap { $0 > 0 ? $0 : nil }
-        let total = liveTotal ?? data.totalKm
-        let liveMaint = live?.maintenanceRemainKm
-        let maint = liveMaint ?? data.maintenanceRemainKm
-        let estimate = avg > 0 ? max(0, Int(((fuelLiters / avg) * 100).rounded())) : 0
-        let timeText = { (date: Date) -> String in
-            let df = DateFormatter()
-            df.dateFormat = "HH:mm"
-            return df.string(from: date)
-        }
+        let d = resolve()
+        let s = van.state
+        let trait = traitCollection
+        let dark = trait.userInterfaceStyle == .dark
 
-        fuelPercentLabel.text = "\(pct)%"
-        fuelValueLabel.text = CWL("剩余 {1} L / 油箱 {2} L",
-                                  [CarStatusData.trimNumber(fuelLiters), CarStatusData.trimNumber(data.tankLiters)])
-        if let range = live?.rangeKm {
-            rangeLabel.text = CWL("实时续航 {1} km", [String(range)])
+        fuelNumberLabel.text = d.fuelLiters.map { CarStatusData.trimNumber($0) } ?? "--"
+        fuelSubLabel.text = d.fuelSub
+        rangeLabel.text = d.rangeText
+        ring.update(percent: d.fuelPercent, trait: trait, dark: dark)
+
+        let totalSub: String
+        if d.totalLive { totalSub = CWL("实时 · 车辆上报") }
+        else if d.total != nil { totalSub = CWL("手动 · 点击修改") }
+        else { totalSub = CWL("点击填写") }
+        if d.totalLive {
+            totalCard.onTap = nil
         } else {
-            rangeLabel.text = CWL("预估续航 {1} km", ["≈ " + String(estimate)])
+            totalCard.onTap = { [weak self] in self?.openTotalEditor() }
         }
-        ringFill.strokeEnd = CGFloat(pct) / 100
+        totalCard.update(value: d.total.map { Self.formatKm($0) } ?? "--", sub: totalSub,
+                         editable: !d.totalLive, showEditIcon: d.total == nil && !d.totalLive,
+                         trait: trait, dark: dark)
 
-        let km = String(format: "%,d", locale: Locale(identifier: "en_US_POSIX"), total)
-        let avgText = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), avg)
-        if let stats = statsCard {
-            (stats.viewWithTag(100) as? UILabel)?.text = km
-            (stats.viewWithTag(200) as? UILabel)?.text = "km · " + CWL("累计骑行") + " · " + (liveTotal != nil ? CWL("实时") : CWL("手动"))
-            (stats.viewWithTag(101) as? UILabel)?.text = avgText
-            (stats.viewWithTag(201) as? UILabel)?.text = "L/100km · " + CWL("近 500 km") + " · " + (liveAvg != nil ? CWL("实时") : CWL("手动"))
-            (stats.viewWithTag(102) as? UILabel)?.text = "\(data.monthKm)"
-            (stats.viewWithTag(202) as? UILabel)?.text = "km · " + CWL("共 {1} 次骑行", [String(data.monthTrips)])
-        }
+        let avgSub: String
+        if d.avgLive { avgSub = CWL("实时 · 车辆上报") }
+        else if d.avgComputed { avgSub = CWL("按加油记录计算") }
+        else { avgSub = CWL("需 2 次加油记录") }
+        let avgValue = d.avg.map { String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), $0) } ?? "--"
+        avgCard.update(value: avgValue, sub: avgSub, editable: false, showEditIcon: false, trait: trait, dark: dark)
+        monthCard.update(value: "--", sub: CWL("车机未上报"), editable: false, showEditIcon: false, trait: trait, dark: dark)
 
-        let maxDaily = max(0.1, data.daily.max() ?? 0.1)
-        for (i, bar) in chartBars.enumerated() {
-            let value = i < data.daily.count ? data.daily[i] : 0
-            let ratio = max(0.08, min(1, CGFloat(value / maxDaily)))
-            bar.constraints.filter { $0.firstAttribute == .height }.forEach { $0.constant = 88 * ratio }
-        }
-        let maintenanceText = liveMaint != nil
-            ? CWL("还剩 {1} km（实时）", [String(maint)])
-            : CWL("距离下次保养还有 {1} km", [String(maint)])
-        recordDetailLabel?.text =
-            CWL("上次加油 {1} · {2} · {3} L", [data.lastRefuelDate, data.lastRefuelGrade, CarStatusData.trimNumber(data.lastRefuelLiters)])
-            + "\n" + maintenanceText
-
-        let source: String
-        if live != nil, let updated = vanState.updatedAt {
-            source = CWL("BLE 实时 · 更新于 {1}", [timeText(updated)])
-        } else if data.updatedAt > 0 {
-            source = CWL("手动记录 · 更新于 {1}", [timeText(Date(timeIntervalSince1970: data.updatedAt))])
+        if let last = data.lastRefuel {
+            let text = (last.date.isEmpty ? "--" : last.date) + " · " + (last.grade.isEmpty ? "--" : last.grade)
+                + " · " + CarStatusData.trimNumber(last.liters) + " L"
+            lastRefuelRow.update(value: text, muted: false, pill: CWL("修改"), trait: trait)
         } else {
-            source = CWL("示例数据")
-        }
-        sourceLabel.text = source
-        updatedLabel.text = source
-
-        // 蓝牙连接按钮状态：实时连接绿色实心，失败红色，其余主题蓝
-        if let btn = vanButton {
-            let connected = vanState.phase == .streaming && vanState.fresh
-            let image = connected
-                ? safeSymbol("dot.radiowaves.left.and.right", fallback: "antenna.radiowaves.left.and.right",
-                             configuration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold))
-                : safeSymbol("dot.radiowaves.left.and.right", fallback: "antenna.radiowaves.left.and.right",
-                             configuration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold))
-            btn.setImage(image, for: .normal)
-            btn.tintColor = connected ? DashboardPalette.statusGreen
-                : (vanState.phase == .failed ? .systemRed : DashboardPalette.accent)
-            btn.accessibilityValue = vanState.status
+            lastRefuelRow.update(value: "--", muted: true, pill: CWL("记录"), trait: trait)
         }
 
-        // 实时车况小卡
-        if let live {
+        if d.maintLive {
+            maintenanceRow.onTap = nil
+            maintenanceRow.update(value: CWL("还剩 {1} km（实时）", [Self.formatKm(max(0, d.maintRemain ?? 0))]),
+                                  muted: false, pill: nil, trait: trait)
+        } else {
+            maintenanceRow.onTap = { [weak self] in self?.openMaintenanceEditor() }
+            let text: String
+            let muted: Bool
+            if let remain = d.maintRemain {
+                muted = false
+                if remain >= 0 {
+                    text = CWL("还剩 {1} km（下次 {2} km）", [Self.formatKm(remain), Self.formatKm(d.maintNext ?? 0)])
+                } else {
+                    text = CWL("已超 {1} km", [Self.formatKm(-remain)])
+                }
+            } else {
+                text = "--"
+                muted = true
+            }
+            maintenanceRow.update(value: text, muted: muted, pill: CWL("设置"), trait: trait)
+        }
+
+        if let live = d.live {
             liveCard.isHidden = false
             liveValueLabels[0].text = live.coolantC.map { "\($0)℃" } ?? "—"
             liveValueLabels[1].text = live.voltageV.map { String(format: "%.1f V", locale: Locale(identifier: "en_US_POSIX"), $0) } ?? "—"
-            liveValueLabels[2].text = live.tripKm.map { String(format: "%,d km", locale: Locale(identifier: "en_US_POSIX"), $0) } ?? "—"
+            liveValueLabels[2].text = live.tripKm.map { Self.formatKm($0) + " km" } ?? "—"
             if let fault = live.fault {
                 liveValueLabels[3].text = fault == 0 ? CWL("正常") : CWL("故障 {1}", [String(fault)])
-                liveValueLabels[3].textColor = fault > 0 ? .systemRed : DashboardPalette.primaryText.resolvedColor(with: traitCollection)
+                liveValueLabels[3].textColor = fault > 0 ? .systemRed : DashboardPalette.primaryText.resolvedColor(with: trait)
             } else {
                 liveValueLabels[3].text = "—"
+                liveValueLabels[3].textColor = DashboardPalette.primaryText.resolvedColor(with: trait)
             }
             if let tp = live.tirePressureKpa, tp.0 != 0 || tp.1 != 0 {
                 liveValueLabels[4].text = "\(tp.0)/\(tp.1) kPa"
@@ -606,6 +919,219 @@ final class CarStatusViewController: UIViewController {
             }
         } else {
             liveCard.isHidden = true
+        }
+
+        if let updated = d.updatedAt {
+            footerLabel.text = CWL("更新于 ") + Self.footerDate(updated)
+        } else {
+            footerLabel.text = CWL("更新于 --")
+        }
+        updateBanner(s)
+    }
+
+    private static func formatKm(_ value: Int) -> String {
+        String(format: "%,d", locale: Locale(identifier: "en_US_POSIX"), value)
+    }
+
+    private static func footerDate(_ date: Date) -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "zh_CN")
+        df.dateFormat = "yyyy年M月d日"
+        return df.string(from: date)
+    }
+
+    private func updateBanner(_ s: SYMVanBLEConnection.State) {
+        let connected = s.phase == .streaming && s.fresh
+        if connected {
+            banner.isHidden = true
+            return
+        }
+        banner.isHidden = false
+        bannerActions.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        var actions: [(String, () -> Void)] = []
+        let text: String
+        if s.permissionNeeded {
+            text = CWL("车机蓝牙未连接 · 需要蓝牙权限")
+            actions = [(CWL("去授权"), { [weak self] in self?.openAppSettings() })]
+        } else if s.multipleFound {
+            text = CWL("发现多台车机蓝牙，请去设置选择")
+            actions = [(CWL("去设置"), { [weak self] in self?.openVanSheet() })]
+        } else if s.phase == .scan || s.phase == .connect || s.phase == .discover || s.phase == .reconnect {
+            text = CWL("正在识别车机蓝牙…")
+        } else {
+            text = CWL("车机蓝牙未连接")
+            actions = [
+                (CWL("重试"), { [weak self] in self?.van.retry() }),
+                (CWL("去设置"), { [weak self] in self?.openVanSheet() })
+            ]
+        }
+        bannerLabel.text = text
+        for (title, handler) in actions {
+            let btn = UIButton(type: .system)
+            btn.setTitle(title, for: .normal)
+            btn.titleLabel?.font = .systemFont(ofSize: 11, weight: .heavy)
+            btn.setTitleColor(DashboardPalette.accent, for: .normal)
+            btn.addAction(UIAction { _ in handler() }, for: .touchUpInside)
+            bannerActions.addArrangedSubview(btn)
+        }
+    }
+
+    // MARK: 本地编辑
+
+    private func saveAndRender(_ updated: CarStatusData) {
+        data = updated
+        CarStatusStore.save(updated)
+        render()
+    }
+
+    private func showInputError(_ message: String) {
+        let alert = UIAlertController(title: CWL("无法保存"), message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: CWL("知道了"), style: .default))
+        present(alert, animated: true)
+    }
+
+    private func openTotalEditor() {
+        let alert = UIAlertController(title: CWL("设置总里程"), message: CWL("仅保存在本机，用于车况展示"), preferredStyle: .alert)
+        alert.addTextField { tf in
+            tf.placeholder = CWL("总里程 (km)")
+            tf.keyboardType = .numberPad
+            tf.text = self.data.totalKm > 0 ? String(self.data.totalKm) : ""
+        }
+        alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
+        alert.addAction(UIAlertAction(title: CWL("保存"), style: .default) { [weak self] _ in
+            guard let self else { return }
+            let text = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            guard let v = Int(text), v >= 0 else {
+                self.showInputError(CWL("请输入有效数字"))
+                return
+            }
+            var updated = self.data
+            updated.totalKm = v
+            updated.updatedAt = Date().timeIntervalSince1970
+            self.saveAndRender(updated)
+        })
+        present(alert, animated: true)
+    }
+
+    private func openMaintenanceEditor() {
+        let alert = UIAlertController(title: CWL("设置下次保养里程"), message: CWL("仅保存在本机，用于车况展示"), preferredStyle: .alert)
+        alert.addTextField { tf in
+            tf.placeholder = CWL("下次保养里程 (km)")
+            tf.keyboardType = .numberPad
+            tf.text = self.data.maintenanceNextKm > 0 ? String(self.data.maintenanceNextKm) : ""
+        }
+        alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
+        alert.addAction(UIAlertAction(title: CWL("保存"), style: .default) { [weak self] _ in
+            guard let self else { return }
+            let text = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            guard let v = Int(text), v >= 0 else {
+                self.showInputError(CWL("请输入有效数字"))
+                return
+            }
+            var updated = self.data
+            updated.maintenanceNextKm = v
+            updated.updatedAt = Date().timeIntervalSince1970
+            self.saveAndRender(updated)
+        })
+        present(alert, animated: true)
+    }
+
+    private func openTankEditor() {
+        let alert = UIAlertController(title: CWL("设置油箱容量"), message: CWL("仅保存在本机，用于车况展示"), preferredStyle: .alert)
+        alert.addTextField { tf in
+            tf.placeholder = CWL("油箱容量 (L)")
+            tf.keyboardType = .decimalPad
+            tf.text = self.data.tankLiters > 0 ? CarStatusData.trimNumber(self.data.tankLiters) : ""
+        }
+        alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
+        alert.addAction(UIAlertAction(title: CWL("保存"), style: .default) { [weak self] _ in
+            guard let self else { return }
+            let text = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespaces) ?? ""
+            guard let v = Double(text), v > 0 else {
+                self.showInputError(CWL("请输入大于 0 的数字"))
+                return
+            }
+            var updated = self.data
+            updated.tankLiters = v
+            updated.updatedAt = Date().timeIntervalSince1970
+            self.saveAndRender(updated)
+        })
+        present(alert, animated: true)
+    }
+
+    private func openRefuelEditor() {
+        let latest = data.lastRefuel
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "zh_CN")
+        df.dateFormat = "MM-dd"
+        let defaultOdo = resolve().total ?? 0
+        let alert = UIAlertController(
+            title: CWL("记录加油"),
+            message: CWL("保存后记为最新一次加油（保留最近 10 条）；填了两次总里程即可计算平均油耗"),
+            preferredStyle: .alert
+        )
+        let odoText: String = {
+            if let latest, latest.odometerKm > 0 { return String(latest.odometerKm) }
+            return defaultOdo > 0 ? String(defaultOdo) : ""
+        }()
+        let placeholders = [CWL("加油日期 (MM-dd)"), CWL("油品"), CWL("加油量 (L)"), CWL("加油时总里程 (km)")]
+        let values = [
+            latest?.date.isEmpty == false ? latest!.date : df.string(from: Date()),
+            latest?.grade.isEmpty == false ? latest!.grade : "92#",
+            (latest?.liters ?? 0) > 0 ? CarStatusData.trimNumber(latest!.liters) : "",
+            odoText
+        ]
+        let keyboards: [UIKeyboardType] = [.default, .default, .decimalPad, .numberPad]
+        for (i, p) in placeholders.enumerated() {
+            alert.addTextField { tf in
+                tf.placeholder = p
+                tf.text = values[i]
+                tf.keyboardType = keyboards[i]
+            }
+        }
+        alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
+        if latest != nil {
+            alert.addAction(UIAlertAction(title: CWL("删除上次记录"), style: .destructive) { [weak self] _ in
+                guard let self else { return }
+                var updated = self.data
+                updated.refuels = Array(updated.refuels.dropFirst())
+                updated.updatedAt = Date().timeIntervalSince1970
+                self.saveAndRender(updated)
+            })
+        }
+        alert.addAction(UIAlertAction(title: CWL("保存"), style: .default) { [weak self] _ in
+            guard let self, let fields = alert.textFields, fields.count == 4 else { return }
+            let date = (fields[0].text ?? "").trimmingCharacters(in: .whitespaces)
+            let grade = (fields[1].text ?? "").trimmingCharacters(in: .whitespaces)
+            let litersText = (fields[2].text ?? "").trimmingCharacters(in: .whitespaces)
+            let odoText = (fields[3].text ?? "").trimmingCharacters(in: .whitespaces)
+            guard !date.isEmpty else { self.showInputError(CWL("请填写加油日期")); return }
+            guard let liters = Double(litersText), liters > 0 else { self.showInputError(CWL("请填写加油量（L）")); return }
+            let odo: Int
+            if odoText.isEmpty { odo = 0 }
+            else if let v = Int(odoText), v >= 0 { odo = v }
+            else { self.showInputError(CWL("总里程需为数字")); return }
+            let record = CarRefuelRecord(date: String(date.prefix(5)),
+                                         grade: grade.isEmpty ? "—" : String(grade.prefix(6)),
+                                         liters: liters, odometerKm: odo)
+            let now = Date().timeIntervalSince1970
+            var updated = self.data
+            if let latest, latest == record {
+                updated.updatedAt = now
+            } else {
+                updated.refuels = Array(([record] + updated.refuels).prefix(10))
+                updated.updatedAt = now
+            }
+            self.saveAndRender(updated)
+        })
+        present(alert, animated: true)
+    }
+
+    // MARK: 导航与蓝牙设置
+
+    private func openAppSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
         }
     }
 
@@ -618,53 +1144,6 @@ final class CarStatusViewController: UIViewController {
             sheet.prefersGrabberVisible = true
         }
         present(wrap, animated: true)
-        if van.state.phase == .idle || van.state.phase == .failed {
-            van.scan()
-        }
-    }
-
-    private func openEditor() {
-        let alert = UIAlertController(title: CWL("更新车况记录"),
-                                      message: van.state.fresh ? CWL("置灰项来自车辆实时数据（BLE）") : CWL("数据仅保存在本机，用于车况展示。"),
-                                      preferredStyle: .alert)
-        let live = van.state.fresh ? van.state.reading : nil
-        let dailyText = data.daily.map { CarStatusData.trimNumber($0) }.joined(separator: ",")
-        let fields: [(String, String, Bool)] = [
-            (CWL("剩余油量 (L)"), live?.oilPercent != nil ? CWL("来自车辆") : CarStatusData.trimNumber(data.fuelLiters), live?.oilPercent != nil),
-            (CWL("总里程 (km)"), (live?.odometerKm ?? 0) > 0 ? CWL("来自车辆") : String(data.totalKm), (live?.odometerKm ?? 0) > 0),
-            (CWL("平均油耗 (L/100km)"), (live?.avgFuelL100 ?? 0) > 0 ? CWL("来自车辆") : CarStatusData.trimNumber(data.avgConsumption), (live?.avgFuelL100 ?? 0) > 0),
-            (CWL("本月里程 (km)"), String(data.monthKm), false),
-            (CWL("下次保养里程 (km)"), live?.maintenanceRemainKm != nil ? CWL("来自车辆") : String(data.maintenanceNextKm), live?.maintenanceRemainKm != nil),
-            (CWL("近 7 天油耗，逗号分隔"), dailyText, false)
-        ]
-        for (title, value, locked) in fields {
-            alert.addTextField { tf in
-                tf.placeholder = locked ? title + CWL("（来自车辆）") : title
-                tf.text = value
-                tf.isEnabled = !locked
-                tf.keyboardType = .decimalPad
-            }
-        }
-        alert.addAction(UIAlertAction(title: CWL("取消"), style: .cancel))
-        alert.addAction(UIAlertAction(title: CWL("保存"), style: .default) { [weak self] _ in
-            guard let self, let texts = alert.textFields else { return }
-            func num(_ idx: Int, fallback: Double) -> Double {
-                Double(texts[idx].text?.replacingOccurrences(of: "，", with: ",").trimmingCharacters(in: .whitespaces) ?? "") ?? fallback
-            }
-            var updated = self.data
-            if live?.oilPercent == nil { updated.fuelLiters = max(0, num(0, fallback: updated.fuelLiters)) }
-            if (live?.odometerKm ?? 0) <= 0 { updated.totalKm = max(0, Int(num(1, fallback: Double(updated.totalKm)))) }
-            if (live?.avgFuelL100 ?? 0) <= 0 { updated.avgConsumption = max(0, num(2, fallback: updated.avgConsumption)) }
-            updated.monthKm = max(0, Int(num(3, fallback: Double(updated.monthKm))))
-            if live?.maintenanceRemainKm == nil { updated.maintenanceNextKm = max(0, Int(num(4, fallback: Double(updated.maintenanceNextKm)))) }
-            let parts = (texts[5].text ?? "").split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-            if parts.count == 7 { updated.daily = parts }
-            updated.updatedAt = Date().timeIntervalSince1970
-            self.data = updated
-            CarStatusStore.save(updated)
-            self.render()
-        })
-        present(alert, animated: true)
     }
 
     private func goBack() {
@@ -674,19 +1153,20 @@ final class CarStatusViewController: UIViewController {
     }
 }
 
-// MARK: - 车辆蓝牙（VAN）设备选择弹窗
+// MARK: - 车辆蓝牙（VAN）连接管理（设置页入口 + 车况页「去设置」）
 
-private final class SYMVanPickerController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+final class SYMVanPickerController: UIViewController, UITableViewDataSource, UITableViewDelegate {
     private let connection: SYMVanBLEConnection
+    private let ownsConnection: Bool
     private var cancellable: AnyCancellable?
     private let statusLabel = UILabel()
     private let hintLabel = UILabel()
     private let table = UITableView(frame: .zero, style: .insetGrouped)
-    private let refreshButton = UIButton(type: .system)
     private let actionButton = UIButton(type: .system)
 
-    init(connection: SYMVanBLEConnection) {
+    init(connection: SYMVanBLEConnection, ownsConnection: Bool = false) {
         self.connection = connection
+        self.ownsConnection = ownsConnection
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -743,6 +1223,20 @@ private final class SYMVanPickerController: UIViewController, UITableViewDataSou
             .sink { [weak self] _ in self?.reload() }
             .store(in: &cancellable)
         reload()
+        if ownsConnection {
+            if connection.state.saved != nil && connection.state.enabled {
+                connection.startIfSaved()
+            } else {
+                connection.scan()
+            }
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if ownsConnection && (isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true) {
+            connection.stop()
+        }
     }
 
     private func reload() {
@@ -758,18 +1252,27 @@ private final class SYMVanPickerController: UIViewController, UITableViewDataSou
             actionButton.setTitle(CWL("重试连接"), for: .normal)
             actionButton.setTitleColor(.systemBlue, for: .normal)
             actionButton.isEnabled = s.saved != nil
+        case .scan, .idle:
+            actionButton.setTitle(ownsConnection ? CWL("关闭") : CWL("断开"), for: .normal)
+            actionButton.setTitleColor(.systemGray, for: .normal)
+            actionButton.isEnabled = true
         case .reconnect, .connect, .discover:
             actionButton.setTitle(CWL("断开"), for: .normal)
             actionButton.setTitleColor(.systemRed, for: .normal)
             actionButton.isEnabled = true
-        default:
-            actionButton.setTitle(CWL("关闭"), for: .normal)
-            actionButton.setTitleColor(.systemGray, for: .normal)
-            actionButton.isEnabled = true
         }
     }
 
-    @objc private func close() { dismiss(animated: true) }
+    @objc private func close() {
+        if ownsConnection {
+            connection.stop()
+            if let nav = navigationController, nav.viewControllers.first !== self {
+                nav.popViewController(animated: true)
+                return
+            }
+        }
+        dismiss(animated: true)
+    }
 
     @objc private func rescan() { connection.scan() }
 
@@ -778,9 +1281,13 @@ private final class SYMVanPickerController: UIViewController, UITableViewDataSou
         case .streaming, .reconnect, .connect, .discover:
             connection.disconnect()
         case .failed:
-            connection.retry()
+            if connection.state.saved != nil { connection.retry() } else { connection.scan() }
         default:
-            dismiss(animated: true)
+            if ownsConnection {
+                close()
+            } else {
+                dismiss(animated: true)
+            }
         }
     }
 
@@ -800,7 +1307,6 @@ private final class SYMVanPickerController: UIViewController, UITableViewDataSou
             cell.textLabel?.text = saved.name + CWL("（已保存）")
             cell.detailTextLabel?.text = saved.id.uuidString
             cell.accessoryType = s.phase == .streaming ? .checkmark : .disclosureIndicator
-            cell.selectionStyle = .none
         } else {
             let offset = s.saved == nil ? 0 : 1
             let device = s.devices[indexPath.row - offset]

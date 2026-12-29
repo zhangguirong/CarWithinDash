@@ -134,6 +134,22 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     val isSymHusky get() = this == SYM_HUSKY_150 || this == SYM_HUSKY_300 || this == SYM_JIUMEI
     /** 三阳 Yunmo 车机 26 款家族：判定单一来源为 profile 的独立 transport（SYM_YUNMO_TCP）。 */
     val isSymYunmo get() = profile?.transport() == StreamProfile.Transport.SYM_YUNMO_TCP
+    /**
+     * 三阳官网（xsmt.com）参数页/官方新品页公布的油箱容量（L）。
+     * 车况页按当前车型取内置值；非三阳或未知车型返回 null，由车况本机手动值兜底。
+     */
+    val fuelTankLiters: Float?
+        get() = when (this) {
+            SYM_HUSKY_150 -> 15f
+            SYM_HUSKY_150_26 -> 15.2f
+            SYM_HUSKY_300, SYM_HUSKY_300_26 -> 16f
+            SYM_JIUMEI -> 12f
+            SYM_CRUISYM_250 -> 12f
+            SYM_CRUISYM_400 -> 14.5f
+            SYM_FIDDLE_5 -> 7f
+            SYM_DRG_250_26 -> 7.3f
+            else -> null
+        }
     val preferGateway get() = this == VOGE_250RR || profile?.legacyPxc() == true || is500rr || this == GAOKIN_STORR500 || this == VOGE_DS625X_2026
     val usesManualGateway get() = preferGateway || this == HAOJUE_UFR150_VVL ||
         this == QJ_SAI_600_RS || this == KOVE_800X_TRAVEL_2023

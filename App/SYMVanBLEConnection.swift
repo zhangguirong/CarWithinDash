@@ -23,6 +23,10 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         var reading: SYMVanReading?
         var fresh = false
         var updatedAt: Date?
+        /// 蓝牙权限被拒绝：车况页提示条给「去授权」并在页面跳系统设置。
+        var permissionNeeded = false
+        /// 自动识别扫描到多台车机：不自动乱连，提示去设置选择。
+        var multipleFound = false
     }
 
     private static let deviceIDKey = "symVanDeviceID"
@@ -46,6 +50,11 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
     private var generation = 0
     private var userStopped = true
     private var scanRequested = false
+    private var autoScanning = false
+    private var autoStartWhenReady = false
+    private var autoScanAttempt = 0
+    private var autoCandidates: [Device] = []
+    private var persistAfterVerify: Device?
     private var requestStarted = false
     private var got33 = false
     private var reconnectAttempts = 0
@@ -72,7 +81,7 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
             _state.reading = snapshot.reading
             _state.updatedAt = snapshot.updatedAt
         }
-        _state.status = _state.saved != nil ? CWL("未连接 · 点击蓝牙图标连接车机") : CWL("未连接")
+        _state.status = CWL("未连接")
         state = _state
         central = CBCentralManager(delegate: self, queue: queue)
     }
@@ -100,6 +109,35 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         }
     }
 
+    /// 车况页打开时调用：已保存且启用 → 直连；未保存 → 自动扫描识别车机
+    /// （候选按 b360 广播/名称线索筛，仅单一候选时自动连接，连上后仍以发现 b360 服务为最终判定并记住）。
+    func autoStart() {
+        queue.async {
+            self.userStopped = false
+            self._state.multipleFound = false
+            if self.central.state == .unknown || self.central.state == .resetting {
+                // 首次创建 CBCentralManager 时状态异步就绪：等 poweredOn 回调再继续
+                self.autoStartWhenReady = true
+                return
+            }
+            self.startAutoInternal()
+        }
+    }
+
+    private func startAutoInternal() {
+        if let saved = _state.saved, _state.enabled {
+            guard checkReady(scan: false) else { return }
+            if _state.phase == .idle || _state.phase == .failed {
+                reconnectAttempts = 0
+                connectInternal(saved)
+            }
+            return
+        }
+        guard checkReady(scan: true) else { return }
+        autoScanAttempt = 0
+        beginAutoScan()
+    }
+
     func setEnabled(_ enabled: Bool) {
         queue.async {
             self.defaults.set(enabled, forKey: Self.enabledKey)
@@ -113,18 +151,36 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         queue.async {
             self.userStopped = false
             self.scanRequested = true
+            self.autoScanning = false
+            self.autoCandidates = []
+            self._state.multipleFound = false
             self.cancelRetry()
             self.closeLink()
             guard self.checkReady(scan: true) else { return }
-            self.beginScan()
+            self.beginScan(auto: false)
         }
+    }
+
+    private func beginAutoScan() {
+        userStopped = false
+        scanRequested = true
+        autoScanning = true
+        autoCandidates = []
+        _state.multipleFound = false
+        cancelRetry()
+        closeLink()
+        guard checkReady(scan: true) else { autoScanning = false; return }
+        beginScan(auto: true)
     }
 
     func connect(_ device: Device) {
         queue.async {
             self.userStopped = false
             self.scanRequested = false
+            self.autoScanning = false
             self.reconnectAttempts = 0
+            self.persistAfterVerify = nil
+            self._state.multipleFound = false
             self.saveDevice(device)
             self._state.saved = device
             self._state.enabled = true
@@ -136,16 +192,23 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
 
     func retry() {
         queue.async {
-            guard let saved = self._state.saved else { return }
-            self.reconnectAttempts = 0
-            self.userStopped = false
-            self.connectInternal(saved)
+            self._state.multipleFound = false
+            if let saved = self._state.saved, self._state.enabled {
+                self.reconnectAttempts = 0
+                self.userStopped = false
+                self.connectInternal(saved)
+            } else {
+                self.autoScanAttempt = 0
+                self.userStopped = false
+                guard self.checkReady(scan: true) else { return }
+                self.beginAutoScan()
+            }
         }
     }
 
     func disconnect() {
         queue.async {
-            self.stopInternal(status: self._state.saved != nil ? CWL("未连接 · 点击蓝牙图标连接车机") : CWL("未连接"))
+            self.stopInternal(status: CWL("未连接"))
             self.publish()
         }
     }
@@ -160,23 +223,45 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
     // MARK: 连接状态机
 
     private func checkReady(scan: Bool) -> Bool {
-        guard central.state == .poweredOn else {
-            if central.state != .unknown && central.state != .resetting {
-                _state.phase = .failed
-                _state.status = CWL("请开启蓝牙并允许 CarWithin 使用蓝牙")
+        switch central.state {
+        case .poweredOn:
+            if _state.permissionNeeded {
+                _state.permissionNeeded = false
+                _state.multipleFound = false
                 publish()
             }
+            return true
+        case .unauthorized:
+            autoScanning = false
+            _state.phase = .failed
+            _state.permissionNeeded = true
+            _state.multipleFound = false
+            _state.status = CWL("需要蓝牙权限，请到系统设置中允许 CarWithin 使用蓝牙")
+            publish()
+            return false
+        case .unknown, .resetting:
+            return false
+        default:
+            autoScanning = false
+            _state.phase = .failed
+            _state.permissionNeeded = false
+            _state.multipleFound = false
+            _state.status = CWL("请开启手机蓝牙后重试")
+            publish()
             return false
         }
-        return true
     }
 
-    private func beginScan() {
+    private func beginScan(auto: Bool) {
         guard scanRequested, !userStopped else { return }
         guard central.state == .poweredOn else {
+            autoScanning = false
             if central.state != .unknown && central.state != .resetting {
                 _state.phase = .failed
-                _state.status = CWL("请开启蓝牙并允许 CarWithin 使用蓝牙")
+                _state.permissionNeeded = central.state == .unauthorized
+                _state.status = _state.permissionNeeded
+                    ? CWL("需要蓝牙权限，请到系统设置中允许 CarWithin 使用蓝牙")
+                    : CWL("请开启手机蓝牙后重试")
                 publish()
             }
             return
@@ -184,7 +269,7 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         central.stopScan()
         _state.devices = []
         _state.phase = .scan
-        _state.status = CWL("正在扫描车辆蓝牙…请先退出手机上的 MotoFUN")
+        _state.status = auto ? CWL("正在识别车机蓝牙…") : CWL("正在扫描车辆蓝牙…请先退出手机上的 MotoFUN")
         publish()
         central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
         let token = generation
@@ -192,9 +277,13 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
             guard let self, token == self.generation else { return }
             self.central.stopScan()
             if self._state.phase == .scan {
-                self._state.phase = .idle
-                self._state.status = CWL("扫描结束，请选择车辆")
-                self.publish()
+                if auto {
+                    self.finishAutoScan()
+                } else {
+                    self._state.phase = .idle
+                    self._state.status = CWL("扫描结束，请选择车辆")
+                    self.publish()
+                }
             }
         }
         scanWork = Self.cancelled(scanWork)
@@ -202,14 +291,68 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         queue.asyncAfter(deadline: .now() + 7, execute: work)
     }
 
-    private func connectInternal(_ device: Device) {
+    /// 车机候选：广播含 b360 服务，或名称带车机/三阳线索；最终仍以连上后发现 b360 服务为准。
+    private func isVehicleCandidate(_ p: CBPeripheral, advertisementData: [String: Any]) -> Bool {
+        if let uuids = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID],
+           uuids.contains(where: { $0.uuidString.lowercased().contains("b360") }) {
+            return true
+        }
+        let name = p.name ?? (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? ""
+        guard !name.isEmpty else { return false }
+        let upper = name.uppercased()
+        return ["SYM", "VAN", "HUD", "MOTOFUN", "EASYCONN", "YUNMO"].contains(where: { upper.contains($0) })
+    }
+
+    private func finishAutoScan() {
+        if autoCandidates.count == 1 {
+            autoScanning = false
+            connectInternal(autoCandidates[0], persist: false)
+        } else if autoCandidates.count > 1 {
+            autoScanning = false
+            _state.multipleFound = true
+            _state.phase = .idle
+            _state.status = CWL("发现多台车机蓝牙，请去设置选择")
+            publish()
+        } else {
+            autoScanAttempt += 1
+            if autoScanAttempt > 3 {
+                autoScanning = false
+                _state.phase = .failed
+                _state.status = CWL("未发现车机蓝牙，请确认车机通电并退出 MotoFUN")
+                publish()
+            } else {
+                let delay: TimeInterval = autoScanAttempt == 1 ? 2 : (autoScanAttempt == 2 ? 4 : 8)
+                _state.phase = .reconnect
+                _state.status = CWL("正在识别车机蓝牙…")
+                publish()
+                let token = generation
+                queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, token == self.generation, !self.userStopped, self.autoScanning else { return }
+                    self.beginAutoScan()
+                }
+            }
+        }
+    }
+
+    private func connectInternal(_ device: Device, persist: Bool = true) {
         userStopped = false
         scanRequested = false
+        autoScanning = false
         closeLink()
         generation += 1
         let token = generation
         target = device
+        if persist {
+            persistAfterVerify = nil
+            saveDevice(device)
+            _state.saved = device
+            _state.enabled = true
+        } else {
+            // 自动识别的候选先不落盘，等发现 b360 服务确认是车机后再记住
+            persistAfterVerify = device
+        }
         pendingConnectID = nil
+        _state.multipleFound = false
         _state.devices = []
         _state.phase = .connect
         _state.status = CWL("正在连接 ") + device.name + "…"
@@ -372,6 +515,7 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         }
         reconnectAttempts += 1
         if reconnectAttempts > 3 {
+            persistAfterVerify = nil
             _state.phase = .failed
             _state.status = CWL("重连失败，点击重试")
             log(CWL("重连失败：") + reason)
@@ -390,6 +534,7 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
     }
 
     private func fail(_ message: String) {
+        persistAfterVerify = nil
         closePeripheralOnly()
         _state.phase = .failed
         _state.status = message
@@ -400,6 +545,8 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
     private func stopInternal(status: String) {
         userStopped = true
         scanRequested = false
+        autoScanning = false
+        persistAfterVerify = nil
         pendingConnectID = nil
         cancelRetry()
         closeLink()
@@ -407,6 +554,8 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
         _state.status = status
         _state.fresh = false
         _state.devices = []
+        _state.permissionNeeded = false
+        _state.multipleFound = false
     }
 
     private func cancelRetry() {
@@ -523,6 +672,15 @@ final class SYMVanBLEConnection: NSObject, ObservableObject {
 extension SYMVanBLEConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         if central.state == .poweredOn {
+            if _state.permissionNeeded {
+                _state.permissionNeeded = false
+                publish()
+            }
+            if autoStartWhenReady {
+                autoStartWhenReady = false
+                startAutoInternal()
+                return
+            }
             if let pending = pendingConnectID, _state.phase == .connect {
                 if let p = discovered[pending] ?? central.retrievePeripherals(withIdentifiers: [pending]).first {
                     attachAndConnect(p)
@@ -530,12 +688,22 @@ extension SYMVanBLEConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
                     central.scanForPeripherals(withServices: nil, options: nil)
                 }
             } else if scanRequested && !userStopped {
-                beginScan()
+                beginScan(auto: autoScanning)
             }
         } else if central.state != .unknown && central.state != .resetting {
-            if _state.phase != .idle {
+            autoScanning = false
+            if autoStartWhenReady {
+                autoStartWhenReady = false
+                startAutoInternal()
+                return
+            }
+            if _state.phase != .idle || scanRequested {
                 _state.phase = .failed
-                _state.status = CWL("请开启蓝牙并允许 CarWithin 使用蓝牙")
+                _state.permissionNeeded = central.state == .unauthorized
+                _state.multipleFound = false
+                _state.status = _state.permissionNeeded
+                    ? CWL("需要蓝牙权限，请到系统设置中允许 CarWithin 使用蓝牙")
+                    : CWL("请开启手机蓝牙后重试")
                 publish()
             }
         }
@@ -545,6 +713,12 @@ extension SYMVanBLEConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let name = p.name ?? (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? CWL("未知设备")
         discovered[p.identifier] = p
+        if autoScanning && isVehicleCandidate(p, advertisementData: advertisementData) {
+            let device = Device(id: p.identifier, name: name)
+            if autoCandidates.count < 12, !autoCandidates.contains(where: { $0.id == device.id }) {
+                autoCandidates.append(device)
+            }
+        }
         var devices = _state.devices
         if let index = devices.firstIndex(where: { $0.id == p.identifier }) {
             let updated = Device(id: p.identifier, name: name)
@@ -590,6 +764,14 @@ extension SYMVanBLEConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
               let service = p.services?.first(where: { $0.uuid == CBUUID(string: SYMVanProtocol.serviceUUID) }) else {
             fail(CWL("该设备没有 VAN 服务"))
             return
+        }
+        // 已确认 b360 服务：自动识别的候选设备此时才记住
+        if let verified = persistAfterVerify {
+            persistAfterVerify = nil
+            saveDevice(verified)
+            _state.saved = verified
+            _state.enabled = true
+            publish()
         }
         p.discoverCharacteristics(nil, for: service)
     }

@@ -37,6 +37,21 @@ enum MotorcycleProfile: String, CaseIterable {
     /// 与通用 .yunmo（凯越 625X / 摩托莫里尼 X-Cape 1200）互不影响。仪表上报 800×352、不回显示模式确认，
     /// CarPlay 按 2 倍 1600×704 超采样渲染，发送目标帧率可在画面设置中调整，默认 30 FPS。
     var isSymYunmo: Bool { transport == .symYunmo }
+    /// 三阳官网（xsmt.com）参数页/官方新品页公布的油箱容量（L，与 Android InstrumentModel.fuelTankLiters 一致）。
+    /// 车况页按当前车型取内置值；非三阳或未知车型返回 nil，由车况本机手动值兜底。
+    var fuelTankLiters: Double? {
+        switch self {
+        case .symHusky150: return 15
+        case .symHusky150_26: return 15.2
+        case .symHusky300, .symHusky300_26: return 16
+        case .symJiumei: return 12
+        case .symCruisym250: return 12
+        case .symCruisym400: return 14.5
+        case .symFiddle5: return 7
+        case .symDrg250_26: return 7.3
+        default: return nil
+        }
+    }
     /// 通用 Yunmo 仪表是否允许在未收到「显示模式确认」(A0/06) 时仅凭上报尺寸继续出画。
     /// 凯越 625X 实车只上报 0x32 尺寸帧、不回 A0/06（摩托莫里尼需确认）；三阳走独立 SymYunmoConnection。
     var yunmoAllowsUnconfirmedMode: Bool { transport == .yunmo && self != .moriniXCape1200 }

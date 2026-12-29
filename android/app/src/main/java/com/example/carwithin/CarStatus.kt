@@ -12,13 +12,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,7 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -74,72 +74,86 @@ import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 
-// MARK: - 车况数据（本机手动记录，默认示例值，后续可接入真实协议数据）
+// MARK: - 车况数据（本机手动记录 + BLE 实时合并；无数据一律显示 --，不再有示例默认值）
+
+/** 一次加油记录（满箱法平均油耗需要两次加油时的总里程）。 */
+internal data class CarRefuelRecord(
+    val date: String = "",
+    val grade: String = "",
+    val liters: Float = 0f,
+    val odometerKm: Int = 0,
+)
 
 internal data class CarStatusData(
-    val fuelLiters: Float = 5.6f,
-    val tankLiters: Float = 7.5f,
-    val totalKm: Int = 12486,
-    val avgConsumption: Float = 2.8f,
-    val monthKm: Int = 186,
-    val monthTrips: Int = 12,
-    /** 近 7 天油耗，周一至周日 */
-    val daily: List<Float> = listOf(2.9f, 2.7f, 2.6f, 3.0f, 2.8f, 2.5f, 2.6f),
-    val lastRefuelDate: String = "12-20",
-    val lastRefuelGrade: String = "92#",
-    val lastRefuelLiters: Float = 4.4f,
-    val maintenanceNextKm: Int = 13000,
+    /** 仅当车型无官方油箱容量（非三阳/未知车型）时的手动兜底；0 = 未设置 */
+    val tankLiters: Float = 0f,
+    /** 手动总里程；0 = 未填，拿不到实时总里程时点按填写 */
+    val totalKm: Int = 0,
+    /** 手动下次保养里程；0 = 未设置 */
+    val maintenanceNextKm: Int = 0,
+    /** 加油记录，最新在前，最多 10 条 */
+    val refuels: List<CarRefuelRecord> = emptyList(),
     val updatedAt: Long = 0L,
 ) {
-    val fuelPercent: Int
-        get() = if (tankLiters > 0f) ((fuelLiters / tankLiters) * 100f).toInt().coerceIn(0, 100) else 0
-    val estimatedRangeKm: Int
-        get() = if (avgConsumption > 0f) ((fuelLiters / avgConsumption) * 100f).roundToInt().coerceAtLeast(0) else 0
-    val maintenanceRemainKm: Int
-        get() = (maintenanceNextKm - totalKm).coerceAtLeast(0)
+    val lastRefuel: CarRefuelRecord? get() = refuels.firstOrNull()
+
+    /** 两次加满法：本次加油量 ÷ (本次总里程 − 上次总里程) × 100；不足两次或里程差 < 30 km 返回 null。 */
+    val computedAvgConsumption: Float?
+        get() {
+            val latest = refuels.getOrNull(0) ?: return null
+            val prev = refuels.getOrNull(1) ?: return null
+            if (latest.liters <= 0f || latest.odometerKm <= 0 || prev.odometerKm <= 0) return null
+            val delta = latest.odometerKm - prev.odometerKm
+            if (delta < 30) return null
+            return latest.liters / delta * 100f
+        }
 }
 
 internal object CarStatusStore {
     private const val PREFS = "car_status_prefs"
-    private const val KEY = "record"
+    private const val KEY = "record_v2"
 
     fun load(context: Context): CarStatusData {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
             ?: return CarStatusData()
         return runCatching {
             val o = JSONObject(raw)
-            val days = o.optJSONArray("daily")
-            val list = if (days != null) (0 until days.length()).map { days.optDouble(it, 2.8).toFloat() } else null
+            val arr = o.optJSONArray("refuels")
+            val refuels = if (arr != null) (0 until arr.length()).mapNotNull { i ->
+                val r = arr.optJSONObject(i) ?: return@mapNotNull null
+                CarRefuelRecord(
+                    date = r.optString("date", ""),
+                    grade = r.optString("grade", ""),
+                    liters = r.optDouble("liters", 0.0).toFloat(),
+                    odometerKm = r.optInt("odometerKm", 0),
+                )
+            } else emptyList()
             CarStatusData(
-                fuelLiters = o.optDouble("fuelLiters", 5.6).toFloat(),
-                tankLiters = o.optDouble("tankLiters", 7.5).toFloat(),
-                totalKm = o.optInt("totalKm", 12486),
-                avgConsumption = o.optDouble("avgConsumption", 2.8).toFloat(),
-                monthKm = o.optInt("monthKm", 186),
-                monthTrips = o.optInt("monthTrips", 12),
-                daily = list?.takeIf { it.size == 7 } ?: CarStatusData().daily,
-                lastRefuelDate = o.optString("lastRefuelDate", "12-20"),
-                lastRefuelGrade = o.optString("lastRefuelGrade", "92#"),
-                lastRefuelLiters = o.optDouble("lastRefuelLiters", 4.4).toFloat(),
-                maintenanceNextKm = o.optInt("maintenanceNextKm", 13000),
+                tankLiters = o.optDouble("tankLiters", 0.0).toFloat(),
+                totalKm = o.optInt("totalKm", 0),
+                maintenanceNextKm = o.optInt("maintenanceNextKm", 0),
+                refuels = refuels.take(10),
                 updatedAt = o.optLong("updatedAt", 0L),
             )
         }.getOrDefault(CarStatusData())
     }
 
     fun save(context: Context, data: CarStatusData) {
+        val arr = JSONArray()
+        data.refuels.forEach { r ->
+            arr.put(
+                JSONObject()
+                    .put("date", r.date)
+                    .put("grade", r.grade)
+                    .put("liters", r.liters.toDouble())
+                    .put("odometerKm", r.odometerKm)
+            )
+        }
         val o = JSONObject()
-            .put("fuelLiters", data.fuelLiters.toDouble())
             .put("tankLiters", data.tankLiters.toDouble())
             .put("totalKm", data.totalKm)
-            .put("avgConsumption", data.avgConsumption.toDouble())
-            .put("monthKm", data.monthKm)
-            .put("monthTrips", data.monthTrips)
-            .put("daily", JSONArray(data.daily.map { it.toDouble() }))
-            .put("lastRefuelDate", data.lastRefuelDate)
-            .put("lastRefuelGrade", data.lastRefuelGrade)
-            .put("lastRefuelLiters", data.lastRefuelLiters.toDouble())
             .put("maintenanceNextKm", data.maintenanceNextKm)
+            .put("refuels", arr)
             .put("updatedAt", data.updatedAt)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, o.toString()).apply()
     }
@@ -156,58 +170,99 @@ private fun formatKm(value: Int): String = String.format(Locale.US, "%,d", value
 
 private fun formatOneDecimal(value: Float): String = String.format(Locale.US, "%.1f", value)
 
-private fun carStatusUpdatedLabel(updatedAt: Long): String {
-    if (updatedAt <= 0L) return "示例数据"
-    return "手动记录 · 更新于 " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(updatedAt))
+private fun tankText(tank: Float): String = if (tank > 0f) trimNumber(tank) else "--"
+
+/** 按三阳官网参数映射首页目录所选车型的油箱容量（L）；未命中/非三阳返回 null。 */
+internal fun fuelTankForCatalog(modelId: String?, modelName: String?): Float? {
+    val key = ((modelId ?: "") + " " + (modelName ?: "")).uppercase(Locale.US)
+    if (key.isBlank()) return null
+    return when {
+        key.contains("HUSKY") && key.contains("150") -> if (key.contains("26")) 15.2f else 15f
+        key.contains("HUSKY") && key.contains("300") -> 16f
+        key.contains("JOYMAX") || key.contains("九妹") -> 12f
+        (key.contains("CRUISYM") || key.contains("巡弋")) && key.contains("250") -> 12f
+        (key.contains("CRUISYM") || key.contains("巡弋")) && key.contains("400") -> 14.5f
+        key.contains("FIDDLE") || key.contains("飞度") -> 7f
+        key.contains("DRG") -> 7.3f
+        else -> null
+    }
 }
 
-private fun carStatusTime(updatedAt: Long): String =
-    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(updatedAt))
+private fun carStatusFooter(updatedAt: Long): String =
+    if (updatedAt <= 0L) "更新于 --"
+    else "更新于 " + SimpleDateFormat("yyyy年M月d日", Locale.getDefault()).format(Date(updatedAt))
 
-/** 车况展示层合并结果：BLE 实时值优先，缺失字段回退手动记录。 */
+/** 车况展示层合并结果：BLE 实时值优先；无实时且无手动值一律 null（UI 显示 --）。 */
 private data class CarStatusDisplay(
-    val fuelLiters: Float,
-    val fuelPercent: Int,
+    val tankLiters: Float,
+    val fuelLiters: Float?,
+    val fuelPercent: Int?,
     val fuelLive: Boolean,
+    val fuelSub: String,
     val rangeText: String,
-    val avgConsumption: Float,
+    val avgConsumption: Float?,
     val avgLive: Boolean,
-    val totalKm: Int,
+    val avgComputed: Boolean,
+    val totalKm: Int?,
     val totalLive: Boolean,
-    val maintenanceRemainKm: Int,
+    val maintenanceRemainKm: Int?,
+    val maintenanceNextKm: Int?,
     val maintenanceLive: Boolean,
-    val sourceLabel: String,
     val live: SymVanBleProtocol.SymVanReading?,
+    val updatedAt: Long,
 )
 
-private fun resolveCarStatus(data: CarStatusData, van: SymVanState): CarStatusDisplay {
+private fun resolveCarStatus(
+    data: CarStatusData,
+    van: SymVanState,
+    officialTankLiters: Float?,
+): CarStatusDisplay {
     val live = van.reading?.takeIf { van.fresh && it.hasAny() }
-    val oilPct = live?.oilPercent
-    val percent = (oilPct ?: data.fuelPercent).coerceIn(0, 100)
-    val fuelLiters = if (oilPct != null) data.tankLiters * percent / 100f else data.fuelLiters
-    val avg = live?.avgFuelL100?.takeIf { it > 0f } ?: data.avgConsumption
-    val total = live?.odometerKm?.takeIf { it > 0 } ?: data.totalKm
-    val maint = live?.maintenanceRemainKm ?: data.maintenanceRemainKm
-    val estimate = if (avg > 0f) ((fuelLiters / avg) * 100f).roundToInt().coerceAtLeast(0) else 0
-    val rangeText = live?.rangeKm?.let { "实时续航 $it km" } ?: "预估续航 ≈ $estimate km"
-    val sourceLabel = when {
-        live != null && van.updatedAt > 0L -> "BLE 实时 · 更新于 ${carStatusTime(van.updatedAt)}"
-        data.updatedAt > 0L -> carStatusUpdatedLabel(data.updatedAt)
-        else -> "示例数据"
+    val tank = officialTankLiters ?: data.tankLiters.takeIf { it > 0f } ?: 0f
+    val oilPct = live?.oilPercent?.coerceIn(0, 100)
+    val fuelLiters = if (oilPct != null && tank > 0f) tank * oilPct / 100f else null
+
+    val liveAvg = live?.avgFuelL100?.takeIf { it > 0f }
+    val computedAvg = data.computedAvgConsumption
+    val avg = liveAvg ?: computedAvg
+
+    val liveTotal = live?.odometerKm?.takeIf { it > 0 }
+    val manualTotal = data.totalKm.takeIf { it > 0 }
+    val total = liveTotal ?: manualTotal
+
+    val liveMaint = live?.maintenanceRemainKm
+    val manualNext = data.maintenanceNextKm.takeIf { it > 0 }
+    val manualRemain = if (liveMaint == null && manualNext != null && total != null) manualNext - total else null
+
+    val rangeText = when {
+        live?.rangeKm != null -> "实时续航 ${live.rangeKm} km"
+        fuelLiters != null && avg != null && avg > 0f ->
+            "预估续航 ≈ ${((fuelLiters / avg) * 100f).roundToInt().coerceAtLeast(0)} km"
+        else -> "续航 --"
     }
+    val fuelSub = when {
+        oilPct != null -> "${oilPct}% · 油箱容量 ${tankText(tank)} L · 实时"
+        live != null -> "车机未上报油量 · 油箱容量 ${tankText(tank)} L"
+        else -> "尚未连接车辆 · 油箱容量 ${tankText(tank)} L"
+    }
+    val updatedAt = listOf(van.updatedAt, data.updatedAt).filter { it > 0L }.maxOrNull() ?: 0L
     return CarStatusDisplay(
+        tankLiters = tank,
         fuelLiters = fuelLiters,
-        fuelPercent = percent,
+        fuelPercent = oilPct,
         fuelLive = oilPct != null,
+        fuelSub = fuelSub,
         rangeText = rangeText,
         avgConsumption = avg,
-        avgLive = live?.avgFuelL100 != null && live.avgFuelL100 > 0f,
+        avgLive = liveAvg != null,
+        avgComputed = liveAvg == null && computedAvg != null,
         totalKm = total,
-        totalLive = live?.odometerKm != null && live.odometerKm > 0,
-        maintenanceRemainKm = maint,
-        maintenanceLive = live?.maintenanceRemainKm != null,
-        sourceLabel = sourceLabel,
+        totalLive = liveTotal != null,
+        maintenanceRemainKm = liveMaint ?: manualRemain,
+        maintenanceNextKm = manualNext,
+        maintenanceLive = liveMaint != null,
         live = live,
+        updatedAt = updatedAt,
     )
 }
 
@@ -230,14 +285,18 @@ private object CarStatusTone {
     val inkMuted: Color @Composable get() = if (dark) Color(0xFF98A4BA) else Color(0xFF8B93A2)
     val accent: Color @Composable get() = if (dark) Color(0xFF8AB2FF) else Color(0xFF2652E0)
     val accentIcon: Color @Composable get() = if (dark) Color(0xFF7EA6FF) else Color(0xFF2F63E8)
+    val editableBorder: Color @Composable get() = if (dark) Color(0x7A8AB2FF) else Color(0x802652E0)
     val green: Color @Composable get() = if (dark) Color(0xFF5BDD9A) else Color(0xFF138A52)
-    val barIdleTop: Color @Composable get() = if (dark) Color(0xFF2C3548) else Color(0xFFB9CDFB)
-    val barIdleBottom: Color @Composable get() = if (dark) Color(0xFF222A3A) else Color(0xFFDCE6FB)
     val divider: Color @Composable get() = if (dark) Color(0x26FFFFFF) else Color(0x14283C64)
     val track: Color @Composable get() = if (dark) Color(0x33FFFFFF) else Color(0x1A283C64)
     val iconBgBlue: Color @Composable get() = if (dark) Color(0x334B7BF5) else Color(0x1C4B7BF5)
     val iconBgGreen: Color @Composable get() = if (dark) Color(0x331AAD66) else Color(0x1C1AAD66)
     val fuelTagBg: Color @Composable get() = if (dark) Color(0x334B7BF5) else Color(0x1A4B7BF5)
+    val warnBg: Color @Composable get() = if (dark) Color(0x14FFCF7A) else Color(0x22F2B33D)
+    val warnBorder: Color @Composable get() = if (dark) Color(0x3DFFCF7A) else Color(0x66E0A030)
+    val warnText: Color @Composable get() = if (dark) Color(0xFFF0D6A4) else Color(0xFF7A5200)
+    val warnDot: Color @Composable get() = if (dark) Color(0xFFFFCF7A) else Color(0xFFD08A00)
+    val danger: Color @Composable get() = if (dark) Color(0xFFE06A6A) else Color(0xFFC93B3B)
 }
 
 @Composable
@@ -250,36 +309,43 @@ private fun Modifier.posterGlassCard(shape: Shape, elevation: Dp = 10.dp): Modif
 // MARK: - 车况页
 
 /**
- * 车况页：油量主卡（剩余油量 / 环形进度 / 预估续航）、三格数据（总里程 / 平均油耗 / 本月里程）、
- * 近 7 天油耗柱状图、记录卡（上次加油 / 保养提醒）。数据来自本机手动记录，右上角可编辑更新。
+ * 车况页：油量主卡（剩余油量 / 环形进度 / 续航）、三格数据（总里程 / 平均油耗 / 本月里程）、
+ * 实时车况小卡、近 7 天油耗空态、记录卡（上次加油 / 保养提醒）。
+ * 进入页面自动识别/连接车机蓝牙（GATT b360 校验），未连接时页内提示条给出重试/去设置。
  */
 @Composable
 internal fun PosterCarStatusPage(
-    vehicleName: String,
-    colorName: String,
+    officialTankLiters: Float?,
     onBack: () -> Unit,
+    onOpenVehicleBluetooth: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var data by remember { mutableStateOf(CarStatusStore.load(context)) }
-    var editing by remember { mutableStateOf(false) }
-    var vanDialog by remember { mutableStateOf(false) }
-    val labels = listOf("一", "二", "三", "四", "五", "六", "日")
+    var editTotal by remember { mutableStateOf(false) }
+    var editMaintenance by remember { mutableStateOf(false) }
+    var editRefuel by remember { mutableStateOf(false) }
+    var editTank by remember { mutableStateOf(false) }
     val vanLink = remember { SymVanBleLink(context) }
     val van by vanLink.state.collectAsState()
     DisposableEffect(Unit) {
         onDispose { vanLink.close() }
     }
-    LaunchedEffect(Unit) { vanLink.startIfSaved() }
+    LaunchedEffect(Unit) { vanLink.autoStart() }
     val vanPermissions = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { vanLink.scan() }
-    fun beginVanScan() {
+    ) { vanLink.autoStart() }
+    fun requestPermissionThenAuto() {
         val missing = SymVanBleLink.permissions(true).filter {
             context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
         }
-        if (missing.isEmpty()) vanLink.scan() else vanPermissions.launch(missing.toTypedArray())
+        if (missing.isEmpty()) vanLink.autoStart() else vanPermissions.launch(missing.toTypedArray())
     }
-    val view = resolveCarStatus(data, van)
+    fun saveData(updated: CarStatusData) {
+        CarStatusStore.save(context, updated)
+        data = updated
+    }
+
+    val view = resolveCarStatus(data, van, officialTankLiters)
     val bleConnected = van.phase == SymVanPhase.STREAMING && van.fresh
 
     Box(
@@ -302,9 +368,9 @@ internal fun PosterCarStatusPage(
     ) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
-                .padding(bottom = 52.dp),
+                .padding(bottom = 48.dp),
         ) {
-            // 顶栏：返回 / 标题 / 更新（编辑）
+            // 顶栏：返回 / 标题（蓝牙按钮已移除，进入页面自动识别车机）
             Row(
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp).height(42.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -319,53 +385,53 @@ internal fun PosterCarStatusPage(
                     "车况", color = PosterColors.ink, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.2.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
                 )
-                PosterRoundGlassButton(
-                    onClick = { vanDialog = true },
-                    fillColors = if (bleConnected) listOf(Color(0xFF2FC085), Color(0xFF138A52)) else null,
-                    borderColor = when {
-                        bleConnected -> Color(0x66FFFFFF)
-                        van.phase == SymVanPhase.FAILED -> Color(0x99E06A6A)
-                        else -> Color(0x8A4B7BF5)
-                    },
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_poster_bluetooth),
-                        contentDescription = if (bleConnected) "车辆蓝牙已连接" else "车辆蓝牙未连接",
-                        tint = if (bleConnected) Color.White else if (van.phase == SymVanPhase.FAILED) Color(0xFFE06A6A) else CarStatusTone.accentIcon,
-                        modifier = Modifier.size(18.dp),
+                Spacer(Modifier.size(40.dp))
+            }
+
+            // 页内状态条：仅未连接 / 识别中 / 权限 / 多台时出现；连上并收到 fresh 数据即隐藏
+            when {
+                bleConnected -> Unit
+                van.permissionNeeded -> {
+                    Spacer(Modifier.height(2.dp))
+                    PosterVanBanner(
+                        text = "车机蓝牙未连接 · 需要蓝牙权限",
+                        actions = listOf("去授权" to { requestPermissionThenAuto() }),
                     )
                 }
-                Spacer(Modifier.width(7.dp))
-                PosterRoundGlassButton(onClick = { editing = true }) {
-                    Icon(
-                        Icons.Outlined.Refresh, contentDescription = "更新车况数据",
-                        tint = PosterColors.ink, modifier = Modifier.size(19.dp),
+                van.multipleFound -> {
+                    Spacer(Modifier.height(2.dp))
+                    PosterVanBanner(
+                        text = "发现多台车机蓝牙，请去设置选择",
+                        actions = listOf("去设置" to onOpenVehicleBluetooth),
+                    )
+                }
+                van.phase == SymVanPhase.SCAN || van.phase == SymVanPhase.CONNECT ||
+                    van.phase == SymVanPhase.DISCOVER || van.phase == SymVanPhase.RECONNECT -> {
+                    Spacer(Modifier.height(2.dp))
+                    PosterVanBanner(text = "正在识别车机蓝牙…", actions = emptyList())
+                }
+                else -> {
+                    Spacer(Modifier.height(2.dp))
+                    PosterVanBanner(
+                        text = "车机蓝牙未连接",
+                        actions = listOf(
+                            "重试" to { if (van.permissionNeeded) requestPermissionThenAuto() else vanLink.retry() },
+                            "去设置" to onOpenVehicleBluetooth,
+                        ),
                     )
                 }
             }
 
-            // 副行：车型 · 配色 + 更新时间
-            Row(
-                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 8.dp).height(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    listOf(vehicleName, colorName).filter { it.isNotBlank() }.joinToString(" · "),
-                    color = CarStatusTone.ink, fontSize = 9.5.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    view.sourceLabel, color = CarStatusTone.inkSecondary,
-                    fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
             // 油量主卡
             Row(
                 Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(132.dp)
+                    .then(
+                        if (officialTankLiters == null) {
+                            Modifier.clickable { editTank = true }
+                        } else Modifier
+                    )
                     .posterGlassCard(RoundedCornerShape(24.dp), elevation = 12.dp)
                     .padding(start = 16.dp, end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -374,7 +440,8 @@ internal fun PosterCarStatusPage(
                     Text("剩余油量", color = CarStatusTone.inkSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp)
                     Row(Modifier.padding(top = 2.dp)) {
                         Text(
-                            trimNumber(view.fuelLiters), color = PosterColors.ink, fontSize = 34.sp,
+                            view.fuelLiters?.let { trimNumber(it) } ?: "--",
+                            color = PosterColors.ink, fontSize = 34.sp,
                             fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp, lineHeight = 36.sp,
                             maxLines = 1, modifier = Modifier.alignByBaseline(),
                         )
@@ -385,8 +452,9 @@ internal fun PosterCarStatusPage(
                         )
                     }
                     Text(
-                        "${view.fuelPercent}% · 油箱容量 ${trimNumber(data.tankLiters)} L" + if (view.fuelLive) " · 实时" else "",
+                        view.fuelSub,
                         color = CarStatusTone.inkSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 1.dp),
                     )
                     Spacer(Modifier.height(8.dp))
@@ -408,6 +476,7 @@ internal fun PosterCarStatusPage(
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
                     val trackColor = CarStatusTone.track
+                    val percent = view.fuelPercent
                     Canvas(Modifier.fillMaxSize()) {
                         val stroke = 9.dp.toPx()
                         val inset = stroke / 2f
@@ -416,8 +485,8 @@ internal fun PosterCarStatusPage(
                             color = trackColor, startAngle = 0f, sweepAngle = 360f, useCenter = false,
                             topLeft = Offset(inset, inset), size = arcSize, style = Stroke(stroke),
                         )
-                        val sweep = 360f * (view.fuelPercent / 100f).coerceIn(0f, 1f)
-                        if (sweep > 0f) {
+                        val sweep = 360f * ((percent ?: 0) / 100f).coerceIn(0f, 1f)
+                        if (percent != null && sweep > 0f) {
                             drawArc(
                                 brush = Brush.sweepGradient(listOf(Color(0xFF4B7BF5), Color(0xFF37D3FF), Color(0xFF4B7BF5))),
                                 startAngle = -90f, sweepAngle = sweep, useCenter = false,
@@ -433,7 +502,7 @@ internal fun PosterCarStatusPage(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                "${view.fuelPercent}%", color = PosterColors.ink, fontSize = 19.sp,
+                                percent?.let { "$it%" } ?: "--%", color = PosterColors.ink, fontSize = 19.sp,
                                 fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp, lineHeight = 21.sp,
                             )
                             Text("油量", color = CarStatusTone.inkSecondary, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
@@ -446,18 +515,43 @@ internal fun PosterCarStatusPage(
 
             // 三格数据
             Row(
-                Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(74.dp),
+                Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(82.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val totalSub = when {
+                    view.totalLive -> "实时 · 车辆上报"
+                    view.totalKm != null -> "手动 · 点击修改"
+                    else -> "点击填写"
+                }
                 PosterCarStat(
-                    "总里程", formatKm(view.totalKm), "km",
-                    if (view.totalLive) "累计骑行 · 实时" else "累计骑行 · 手动", Modifier.weight(1f),
+                    label = "总里程",
+                    value = view.totalKm?.let { formatKm(it) } ?: "--",
+                    unit = "km",
+                    sub = totalSub,
+                    modifier = Modifier.weight(1f),
+                    editable = !view.totalLive,
+                    showEditIcon = view.totalKm == null && !view.totalLive,
+                    onClick = if (view.totalLive) null else ({ editTotal = true }),
+                )
+                val avgSub = when {
+                    view.avgLive -> "实时 · 车辆上报"
+                    view.avgComputed -> "按加油记录计算"
+                    else -> "需 2 次加油记录"
+                }
+                PosterCarStat(
+                    label = "平均油耗",
+                    value = view.avgConsumption?.let { formatOneDecimal(it) } ?: "--",
+                    unit = "L/100km",
+                    sub = avgSub,
+                    modifier = Modifier.weight(1f),
                 )
                 PosterCarStat(
-                    "平均油耗", formatOneDecimal(view.avgConsumption), "L/100km",
-                    if (view.avgLive) "近 500 km · 实时" else "近 500 km · 手动", Modifier.weight(1f),
+                    label = "本月里程",
+                    value = "--",
+                    unit = "km",
+                    sub = "车机未上报",
+                    modifier = Modifier.weight(1f),
                 )
-                PosterCarStat("本月里程", data.monthKm.toString(), "km", "共 ${data.monthTrips} 次骑行", Modifier.weight(1f))
             }
 
             // 实时车况小卡：仅 fresh 时显示（水温 / 电压 / 小计里程 / 故障 / 胎压）
@@ -468,9 +562,9 @@ internal fun PosterCarStatusPage(
 
             Spacer(Modifier.height(10.dp))
 
-            // 近 7 天油耗
+            // 近 7 天油耗：车机不上报每日油耗，仅空态
             Column(
-                Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(132.dp)
+                Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(104.dp)
                     .posterGlassCard(RoundedCornerShape(22.dp), elevation = 10.dp)
                     .padding(start = 16.dp, end = 16.dp, top = 13.dp),
             ) {
@@ -482,46 +576,14 @@ internal fun PosterCarStatusPage(
                     Text("近 7 天油耗", color = CarStatusTone.ink, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.1.sp)
                     Text("L/100km", color = CarStatusTone.inkSecondary, fontSize = 8.8.sp, fontWeight = FontWeight.Bold)
                 }
-                val days = if (data.daily.size == 7) data.daily else CarStatusData().daily
-                val maxValue = (days.maxOrNull() ?: 1f).coerceAtLeast(0.1f)
-                Row(
-                    Modifier.fillMaxWidth().height(92.dp).padding(top = 8.dp),
-                    verticalAlignment = Alignment.Bottom,
+                Column(
+                    Modifier.fillMaxWidth().height(62.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    days.forEachIndexed { index, value ->
-                        val today = index == 6
-                        Column(
-                            Modifier.weight(1f).fillMaxHeight(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Bottom,
-                        ) {
-                            Text(
-                                formatOneDecimal(value),
-                                color = if (today) CarStatusTone.accent else CarStatusTone.inkMuted,
-                                fontSize = 7.6.sp, fontWeight = FontWeight.Bold, lineHeight = 9.sp,
-                            )
-                            Spacer(Modifier.height(3.dp))
-                            Box(Modifier.height(56.dp), contentAlignment = Alignment.BottomCenter) {
-                                Box(
-                                    Modifier.width(12.dp)
-                                        .height((56f * (value / maxValue).coerceIn(0.2f, 1f)).dp)
-                                        .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
-                                        .background(
-                                            if (today) Brush.verticalGradient(listOf(Color(0xFF4B7BF5), CarStatusTone.accent))
-                                            else Brush.verticalGradient(listOf(CarStatusTone.barIdleTop, CarStatusTone.barIdleBottom))
-                                        ),
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                labels.getOrElse(index) { "" },
-                                color = if (today) CarStatusTone.accent else CarStatusTone.inkMuted,
-                                fontSize = 8.2.sp,
-                                fontWeight = if (today) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                lineHeight = 9.sp,
-                            )
-                        }
-                    }
+                    Text("暂无数据", color = CarStatusTone.inkSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(3.dp))
+                    Text("车机不上报每日油耗", color = CarStatusTone.inkMuted, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -534,75 +596,149 @@ internal fun PosterCarStatusPage(
                     .padding(horizontal = 14.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
+                val last = data.lastRefuel
                 PosterCarRecordRow(
                     iconRes = R.drawable.ic_poster_fuel, iconTint = CarStatusTone.accentIcon, iconBg = CarStatusTone.iconBgBlue,
                     title = "上次加油",
-                    value = "${data.lastRefuelDate.ifBlank { "—" }} · ${data.lastRefuelGrade.ifBlank { "—" }} · ${trimNumber(data.lastRefuelLiters)} L",
+                    value = last?.let { "${it.date.ifBlank { "--" }} · ${it.grade.ifBlank { "--" }} · ${trimNumber(it.liters)} L" } ?: "--",
+                    valueMuted = last == null,
+                    pill = if (last == null) "记录" else "修改",
+                    onClick = { editRefuel = true },
                 )
                 Box(Modifier.fillMaxWidth().height(1.dp).background(CarStatusTone.divider))
+                val maintValue = when {
+                    view.maintenanceLive -> "还剩 ${formatKm(view.maintenanceRemainKm?.coerceAtLeast(0) ?: 0)} km（实时）"
+                    view.maintenanceRemainKm != null -> {
+                        val remain = view.maintenanceRemainKm
+                        if (remain >= 0) "还剩 ${formatKm(remain)} km（下次 ${formatKm(view.maintenanceNextKm ?: 0)} km）"
+                        else "已超 ${formatKm(-remain)} km"
+                    }
+                    else -> "--"
+                }
                 PosterCarRecordRow(
                     iconRes = R.drawable.ic_poster_shield, iconTint = CarStatusTone.green, iconBg = CarStatusTone.iconBgGreen,
                     title = "保养提醒",
-                    value = if (view.maintenanceLive) "还剩 ${formatKm(view.maintenanceRemainKm)} km（实时）"
-                            else "还差 ${formatKm(view.maintenanceRemainKm)} km（${formatKm(data.maintenanceNextKm)} km）",
+                    value = maintValue,
+                    valueMuted = view.maintenanceRemainKm == null && !view.maintenanceLive,
+                    pill = if (view.maintenanceLive) null else "设置",
+                    onClick = if (view.maintenanceLive) null else ({ editMaintenance = true }),
                 )
             }
         }
 
         Text(
-            when {
-                view.live != null -> "BLE 实时数据优先 · 未上报字段回退手动记录"
-                van.saved != null -> "车况数据为本机记录 · 点击右上角蓝牙连接车机获取实时数据"
-                else -> "车况数据为本机记录 · 点击右上角可更新"
-            },
+            carStatusFooter(view.updatedAt),
             color = CarStatusTone.inkMuted, fontSize = 8.8.sp, fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 10.dp),
         )
     }
 
-    if (editing) {
-        PosterCarStatusEditDialog(
-            initial = data,
-            live = view.live,
-            onDismiss = { editing = false },
-            onSave = { updated ->
-                CarStatusStore.save(context, updated)
-                data = updated
-                editing = false
+    if (editTotal) {
+        PosterCarNumberDialog(
+            title = "设置总里程",
+            label = "总里程 (km)",
+            initial = data.totalKm.takeIf { it > 0 }?.toString() ?: "",
+            onDismiss = { editTotal = false },
+            onSave = { text ->
+                text.toIntOrNull()?.let { value ->
+                    saveData(data.copy(totalKm = value, updatedAt = System.currentTimeMillis()))
+                    editTotal = false
+                }
             },
         )
     }
 
-    if (vanDialog) {
-        SymVanScanDialog(
-            van = van,
-            onRefresh = { beginVanScan() },
-            onConnect = { vanLink.connect(it) },
-            onDisconnect = { vanLink.disconnect() },
-            onRetry = { vanLink.retry() },
-            onDismiss = { vanDialog = false },
+    if (editMaintenance) {
+        PosterCarNumberDialog(
+            title = "设置下次保养里程",
+            label = "下次保养里程 (km)",
+            initial = data.maintenanceNextKm.takeIf { it > 0 }?.toString() ?: "",
+            onDismiss = { editMaintenance = false },
+            onSave = { text ->
+                text.toIntOrNull()?.let { value ->
+                    saveData(data.copy(maintenanceNextKm = value, updatedAt = System.currentTimeMillis()))
+                    editMaintenance = false
+                }
+            },
+        )
+    }
+
+    if (editTank) {
+        PosterCarNumberDialog(
+            title = "设置油箱容量",
+            label = "油箱容量 (L)",
+            initial = data.tankLiters.takeIf { it > 0f }?.let { trimNumber(it) } ?: "",
+            decimal = true,
+            onDismiss = { editTank = false },
+            onSave = { text ->
+                text.toFloatOrNull()?.let { value ->
+                    saveData(data.copy(tankLiters = value, updatedAt = System.currentTimeMillis()))
+                    editTank = false
+                }
+            },
+        )
+    }
+
+    if (editRefuel) {
+        val latest = data.lastRefuel
+        PosterCarRefuelDialog(
+            latest = latest,
+            defaultOdometer = view.totalKm ?: 0,
+            onDismiss = { editRefuel = false },
+            onDeleteLatest = if (latest != null) ({
+                saveData(data.copy(refuels = data.refuels.drop(1), updatedAt = System.currentTimeMillis()))
+                editRefuel = false
+            }) else null,
+            onSave = { record ->
+                val now = System.currentTimeMillis()
+                val updated = if (latest != null && latest.copy(
+                        date = record.date, grade = record.grade,
+                        liters = record.liters, odometerKm = record.odometerKm,
+                    ) == latest
+                ) data.copy(updatedAt = now)
+                else data.copy(refuels = (listOf(record) + data.refuels).take(10), updatedAt = now)
+                saveData(updated)
+                editRefuel = false
+            },
         )
     }
 }
 
+/** 页内连接状态条：圆点 + 短文案 + 右侧文字操作（重试 / 去授权 / 去设置）。 */
 @Composable
-private fun PosterRoundGlassButton(
-    onClick: () -> Unit,
-    fillColors: List<Color>? = null,
-    borderColor: Color? = null,
-    content: @Composable () -> Unit,
-) {
+private fun PosterVanBanner(text: String, actions: List<Pair<String, () -> Unit>>) {
+    Row(
+        Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(34.dp).clip(RoundedCornerShape(17.dp))
+            .background(CarStatusTone.warnBg).border(1.dp, CarStatusTone.warnBorder, RoundedCornerShape(17.dp))
+            .padding(start = 12.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(CarStatusTone.warnDot))
+        Text(
+            text, color = CarStatusTone.warnText, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        actions.forEach { (label, onClick) ->
+            Text(
+                label, color = CarStatusTone.accent, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.clip(RoundedCornerShape(9.dp)).clickable(onClick = onClick)
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PosterRoundGlassButton(onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
         Modifier.size(40.dp)
             .posterPressable(onClick = onClick)
             .shadow(8.dp, CircleShape, ambientColor = Color(0x1F1E2C50), spotColor = Color(0x1F1E2C50))
             .clip(CircleShape)
-            .background(
-                if (fillColors != null) Brush.verticalGradient(fillColors)
-                else Brush.linearGradient(listOf(CarStatusTone.circleTop, CarStatusTone.circleBottom))
-            )
-            .border(1.dp, borderColor ?: CarStatusTone.cardBorder, CircleShape),
+            .background(Brush.linearGradient(listOf(CarStatusTone.circleTop, CarStatusTone.circleBottom)))
+            .border(1.dp, CarStatusTone.cardBorder, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         content()
@@ -655,7 +791,7 @@ private fun PosterCarLiveItem(label: String, value: String, modifier: Modifier =
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Text(
-            value, color = if (warn) Color(0xFFE06A6A) else PosterColors.ink, fontSize = 11.sp,
+            value, color = if (warn) CarStatusTone.danger else PosterColors.ink, fontSize = 11.sp,
             fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 1.dp),
         )
@@ -663,19 +799,38 @@ private fun PosterCarLiveItem(label: String, value: String, modifier: Modifier =
 }
 
 @Composable
-private fun PosterCarStat(label: String, value: String, unit: String, sub: String, modifier: Modifier = Modifier) {
+private fun PosterCarStat(
+    label: String,
+    value: String,
+    unit: String,
+    sub: String,
+    modifier: Modifier = Modifier,
+    editable: Boolean = false,
+    showEditIcon: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(20.dp)
     Column(
-        modifier.height(74.dp).posterGlassCard(RoundedCornerShape(20.dp), elevation = 8.dp)
-            .padding(start = 11.dp, end = 10.dp, top = 11.dp),
+        modifier.height(82.dp)
+            .then(if (onClick != null) Modifier.posterPressable(onClick = onClick) else Modifier)
+            .shadow(
+                8.dp, shape,
+                ambientColor = if (editable) Color(0x332A74EC) else Color(0x1A1E2C50),
+                spotColor = if (editable) Color(0x332A74EC) else Color(0x1A1E2C50),
+            )
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(CarStatusTone.cardTop, CarStatusTone.cardBottom)))
+            .border(1.dp, if (editable) CarStatusTone.editableBorder else CarStatusTone.cardBorder, shape)
+            .padding(start = 11.dp, end = 10.dp, top = 8.dp),
     ) {
         Text(
             label, color = CarStatusTone.inkSecondary, fontSize = 8.8.sp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.Bottom) {
+        Row(Modifier.padding(top = 1.dp), verticalAlignment = Alignment.Bottom) {
             Text(
                 value, color = PosterColors.ink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.3).sp, lineHeight = 22.sp, maxLines = 1,
+                letterSpacing = (-0.3).sp, lineHeight = 20.sp, maxLines = 1,
             )
             Spacer(Modifier.width(2.dp))
             Text(
@@ -683,17 +838,38 @@ private fun PosterCarStat(label: String, value: String, unit: String, sub: Strin
                 maxLines = 1, modifier = Modifier.padding(bottom = 3.dp),
             )
         }
-        Text(
-            sub, color = CarStatusTone.inkMuted, fontSize = 8.2.sp, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                sub, color = if (editable) CarStatusTone.accent else CarStatusTone.inkMuted,
+                fontSize = 8.2.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+            )
+            if (showEditIcon) {
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    Icons.Outlined.Edit, contentDescription = null,
+                    tint = CarStatusTone.accent, modifier = Modifier.size(9.dp),
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun PosterCarRecordRow(iconRes: Int, iconTint: Color, iconBg: Color, title: String, value: String) {
+private fun PosterCarRecordRow(
+    iconRes: Int,
+    iconTint: Color,
+    iconBg: Color,
+    title: String,
+    value: String,
+    valueMuted: Boolean = false,
+    pill: String? = null,
+    pillTint: Color = CarStatusTone.accent,
+    onClick: (() -> Unit)? = null,
+) {
     Row(
-        Modifier.fillMaxWidth().height(35.dp),
+        Modifier.fillMaxWidth().height(37.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -701,81 +877,39 @@ private fun PosterCarRecordRow(iconRes: Int, iconTint: Color, iconBg: Color, tit
             Icon(painter = painterResource(iconRes), contentDescription = null, tint = iconTint, modifier = Modifier.size(13.dp))
         }
         Text(title, color = CarStatusTone.ink, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
-        Text(value, color = CarStatusTone.ink, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(
+            value, color = if (valueMuted) CarStatusTone.inkSecondary else PosterColors.ink,
+            fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1.6f, fill = false),
+        )
+        if (pill != null) {
+            Text(
+                pill, color = pillTint, fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                modifier = Modifier.border(1.dp, pillTint.copy(alpha = 0.45f), RoundedCornerShape(50))
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
+            )
+        }
     }
 }
 
-// MARK: - 车况编辑（本机手动记录）
+// MARK: - 小弹窗（总里程 / 保养里程 / 油箱容量 / 加油记录）
 
 @Composable
-private fun PosterCarStatusEditDialog(
-    initial: CarStatusData,
-    live: SymVanBleProtocol.SymVanReading? = null,
+private fun PosterCarDialogScaffold(
+    title: String,
     onDismiss: () -> Unit,
-    onSave: (CarStatusData) -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    val fuelLive = live?.oilPercent != null
-    val totalLive = live?.odometerKm != null && live.odometerKm > 0
-    val avgLive = live?.avgFuelL100 != null && live.avgFuelL100 > 0f
-    val maintenanceLive = live?.maintenanceRemainKm != null
-    var fuel by remember { mutableStateOf(trimNumber(initial.fuelLiters)) }
-    var tank by remember { mutableStateOf(trimNumber(initial.tankLiters)) }
-    var total by remember { mutableStateOf(initial.totalKm.toString()) }
-    var avg by remember { mutableStateOf(trimNumber(initial.avgConsumption)) }
-    var month by remember { mutableStateOf(initial.monthKm.toString()) }
-    var trips by remember { mutableStateOf(initial.monthTrips.toString()) }
-    var refuelDate by remember { mutableStateOf(initial.lastRefuelDate) }
-    var refuelGrade by remember { mutableStateOf(initial.lastRefuelGrade) }
-    var refuelLiters by remember { mutableStateOf(trimNumber(initial.lastRefuelLiters)) }
-    var maintenance by remember { mutableStateOf(initial.maintenanceNextKm.toString()) }
-    var dailyText by remember { mutableStateOf(initial.daily.joinToString(", ") { trimNumber(it) }) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    fun submit() {
-        val fuelV = fuel.toFloatOrNull()
-        val tankV = tank.toFloatOrNull()
-        val totalV = total.toIntOrNull()
-        val avgV = avg.toFloatOrNull()
-        val monthV = month.toIntOrNull()
-        val tripsV = trips.toIntOrNull()
-        val refuelV = refuelLiters.toFloatOrNull()
-        val maintenanceV = maintenance.toIntOrNull()
-        if (fuelV == null || tankV == null || tankV <= 0f || totalV == null || avgV == null ||
-            monthV == null || tripsV == null || refuelV == null || maintenanceV == null
-        ) {
-            error = "请检查数字格式：油量、里程、油耗、次数需为数字"
-            return
-        }
-        val days = dailyText.split(",", "，", " ", "、")
-            .mapNotNull { it.trim().toFloatOrNull() }
-            .filter { it >= 0f }
-        val daily = (days + List(7) { avgV }).take(7)
-        error = null
-        onSave(
-            CarStatusData(
-                fuelLiters = fuelV.coerceIn(0f, tankV),
-                tankLiters = tankV,
-                totalKm = totalV.coerceAtLeast(0),
-                avgConsumption = avgV.coerceAtLeast(0f),
-                monthKm = monthV.coerceAtLeast(0),
-                monthTrips = tripsV.coerceAtLeast(0),
-                daily = daily,
-                lastRefuelDate = refuelDate.ifBlank { "—" },
-                lastRefuelGrade = refuelGrade.ifBlank { "—" },
-                lastRefuelLiters = refuelV.coerceAtLeast(0f),
-                maintenanceNextKm = maintenanceV.coerceAtLeast(0),
-                updatedAt = System.currentTimeMillis(),
-            )
-        )
-    }
-
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
         Box(
             Modifier.fillMaxSize().background(Color(0x990C1018)).clickable(onClick = onDismiss),
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp).heightIn(max = 580.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp)
                     .shadow(26.dp, RoundedCornerShape(26.dp), ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
                     .clip(RoundedCornerShape(26.dp))
                     .background(CarStatusTone.dialogBg)
@@ -788,7 +922,7 @@ private fun PosterCarStatusEditDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "更新车况记录", color = PosterColors.ink, fontSize = 16.sp,
+                        title, color = PosterColors.ink, fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f),
                     )
                     Text(
@@ -797,69 +931,130 @@ private fun PosterCarStatusEditDialog(
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
-                Text(
-                    if (live != null) "本机手动记录；置灰项来自车辆实时数据（BLE）"
-                    else "本机手动记录，保存后「车况」页立即更新",
-                    color = CarStatusTone.inkSecondary,
-                    fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-                )
-                Column(
-                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
-                        .padding(bottom = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CarStatusField(
-                            if (fuelLive) "剩余油量 (L) · 来自车辆" else "剩余油量 (L)",
-                            fuel, Modifier.weight(1f), enabled = !fuelLive,
-                        ) { fuel = sanitizeDecimal(it) }
-                        CarStatusField("油箱容量 (L)", tank, Modifier.weight(1f)) { tank = sanitizeDecimal(it) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CarStatusField(
-                            if (totalLive) "总里程 (km) · 来自车辆" else "总里程 (km)",
-                            total, Modifier.weight(1f), enabled = !totalLive,
-                        ) { total = sanitizeInt(it) }
-                        CarStatusField(
-                            if (avgLive) "平均油耗 · 来自车辆" else "平均油耗 (L/100km)",
-                            avg, Modifier.weight(1f), enabled = !avgLive,
-                        ) { avg = sanitizeDecimal(it) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CarStatusField("本月里程 (km)", month, Modifier.weight(1f)) { month = sanitizeInt(it) }
-                        CarStatusField("本月骑行次数", trips, Modifier.weight(1f)) { trips = sanitizeInt(it) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CarStatusField("上次加油日期", refuelDate, Modifier.weight(1f), numeric = false) { refuelDate = it.take(12) }
-                        CarStatusField("油品", refuelGrade, Modifier.weight(1f), numeric = false) { refuelGrade = it.take(10) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CarStatusField("上次加油量 (L)", refuelLiters, Modifier.weight(1f)) { refuelLiters = sanitizeDecimal(it) }
-                        CarStatusField(
-                            if (maintenanceLive) "下次保养 · 来自车辆" else "下次保养里程 (km)",
-                            maintenance, Modifier.weight(1f), enabled = !maintenanceLive,
-                        ) { maintenance = sanitizeInt(it) }
-                    }
-                    CarStatusField("近 7 天油耗（周一至周日，逗号分隔）", dailyText, Modifier.fillMaxWidth(), numeric = false, decimalMode = false) {
-                        dailyText = it.take(72)
-                    }
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterCarPrimaryButton(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.padding(top = 12.dp).fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xFF4B7BF5), CarStatusTone.accent)))
+            .posterPressable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+@Composable
+private fun PosterCarNumberDialog(
+    title: String,
+    label: String,
+    initial: String,
+    onDismiss: () -> Unit,
+    decimal: Boolean = false,
+    onSave: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf(initial) }
+    var error by remember { mutableStateOf<String?>(null) }
+    PosterCarDialogScaffold(title = title, onDismiss = onDismiss) {
+        Text(
+            "仅保存在本机，用于车况展示",
+            color = CarStatusTone.inkSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+        )
+        if (decimal) {
+            CarStatusField(label, text, Modifier.fillMaxWidth()) { text = sanitizeDecimal(it) }
+        } else {
+            CarStatusField(label, text, Modifier.fillMaxWidth()) { text = sanitizeInt(it) }
+        }
+        error?.let {
+            Text(it, color = Color(0xFFD53B3B), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+        }
+        PosterCarPrimaryButton("保存") {
+            val ok = if (decimal) {
+                val v = text.toFloatOrNull()
+                if (v == null || v <= 0f) { error = "请输入大于 0 的数字"; false } else true
+            } else {
+                val v = text.toIntOrNull()
+                if (v == null || v < 0) { error = "请输入有效数字"; false } else true
+            }
+            if (ok) onSave(text.trim())
+        }
+    }
+}
+
+@Composable
+private fun PosterCarRefuelDialog(
+    latest: CarRefuelRecord?,
+    defaultOdometer: Int,
+    onDismiss: () -> Unit,
+    onDeleteLatest: (() -> Unit)?,
+    onSave: (CarRefuelRecord) -> Unit,
+) {
+    val today = remember { SimpleDateFormat("MM-dd", Locale.getDefault()).format(Date()) }
+    var date by remember { mutableStateOf(latest?.date?.takeIf { it.isNotBlank() } ?: today) }
+    var grade by remember { mutableStateOf(latest?.grade?.takeIf { it.isNotBlank() } ?: "92#") }
+    var liters by remember { mutableStateOf(latest?.liters?.takeIf { it > 0f }?.let { trimNumber(it) } ?: "") }
+    var odometer by remember {
+        mutableStateOf(
+            when {
+                latest != null && latest.odometerKm > 0 -> latest.odometerKm.toString()
+                defaultOdometer > 0 -> defaultOdometer.toString()
+                else -> ""
+            }
+        )
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    PosterCarDialogScaffold(title = "记录加油", onDismiss = onDismiss) {
+        Text(
+            "保存后记为最新一次加油（保留最近 10 条）；填了两次总里程即可计算平均油耗",
+            color = CarStatusTone.inkSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, lineHeight = 14.sp,
+            modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CarStatusField("加油日期 (MM-dd)", date, Modifier.weight(1f), numeric = false, decimalMode = false) {
+                    date = it.take(5)
                 }
-                error?.let {
-                    Text(
-                        it, color = Color(0xFFD53B3B), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Box(
-                    Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp))
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF4B7BF5), CarStatusTone.accent)))
-                        .posterPressable { submit() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("保存车况记录", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.ExtraBold)
+                CarStatusField("油品", grade, Modifier.weight(1f), numeric = false, decimalMode = false) {
+                    grade = it.take(6)
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CarStatusField("加油量 (L)", liters, Modifier.weight(1f)) { liters = sanitizeDecimal(it) }
+                CarStatusField("加油时总里程 (km)", odometer, Modifier.weight(1f)) { odometer = sanitizeInt(it) }
+            }
+        }
+        error?.let {
+            Text(it, color = Color(0xFFD53B3B), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+        }
+        if (onDeleteLatest != null) {
+            Text(
+                "删除上次加油记录", color = CarStatusTone.danger, fontSize = 10.5.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onDeleteLatest).padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+        }
+        PosterCarPrimaryButton("保存") {
+            val litersV = liters.toFloatOrNull()
+            if (date.isBlank()) {
+                error = "请填写加油日期"
+                return@PosterCarPrimaryButton
+            }
+            if (litersV == null || litersV <= 0f) {
+                error = "请填写加油量（L）"
+                return@PosterCarPrimaryButton
+            }
+            val odoV = if (odometer.isBlank()) 0 else odometer.toIntOrNull()
+            if (odoV == null || odoV < 0) {
+                error = "总里程需为数字"
+                return@PosterCarPrimaryButton
+            }
+            onSave(CarRefuelRecord(date.trim(), grade.trim().ifBlank { "—" }, litersV, odoV))
         }
     }
 }
@@ -879,13 +1074,11 @@ private fun CarStatusField(
     modifier: Modifier = Modifier,
     numeric: Boolean = true,
     decimalMode: Boolean = true,
-    enabled: Boolean = true,
     onChange: (String) -> Unit,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        enabled = enabled,
         label = { Text(label, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(
