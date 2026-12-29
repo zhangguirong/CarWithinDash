@@ -1351,7 +1351,7 @@ final class HomeThemePreviewCard: UIControl {
         isAccessibilityElement = true
         accessibilityLabel = "\(theme.title)，\(theme.summary.replacingOccurrences(of: "\n", with: "，"))"
         accessibilityTraits = .button
-        self.selected = selected
+        self.isSelected = selected
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }

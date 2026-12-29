@@ -374,7 +374,7 @@ final class CarStatusViewController: UIViewController {
                                                iconBg: UIColor.systemGreen.withAlphaComponent(0.16), title: CWL("保养提醒"))
     private let footerLabel = UILabel()
     private let van = SYMVanBLEConnection()
-    private var vanCancellable: AnyCancellable?
+    private var vanCancellable: Set<AnyCancellable> = []
 
     init(tankLiters: Double? = nil) {
         self.officialTankLiters = tankLiters
@@ -1158,7 +1158,7 @@ final class CarStatusViewController: UIViewController {
 final class SYMVanPickerController: UIViewController, UITableViewDataSource, UITableViewDelegate {
     private let connection: SYMVanBLEConnection
     private let ownsConnection: Bool
-    private var cancellable: AnyCancellable?
+    private var cancellable: Set<AnyCancellable> = []
     private let statusLabel = UILabel()
     private let hintLabel = UILabel()
     private let table = UITableView(frame: .zero, style: .insetGrouped)
