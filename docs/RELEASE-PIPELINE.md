@@ -78,6 +78,7 @@ REPO=zhangguirong/CarWithinDash
 - 构建 job（`ios` / `android`）失败：修代码 → 新 commit → 删旧 tag 重打（tag 指向新 commit）再推。
 - `publish-*` 失败（digest 不符 / tag 与版本不符）：删掉**该平台**的 Release+tag 重来（`DELETE /repos/$REPO/releases/<id>`、`DELETE /repos/$REPO/git/refs/tags/<tag>`），**build 不复用已公开发布值**；只删对应端，不要动另一端的 Release。
 - API 限流（匿名 60/h，认证 5000/h）：全部调用带 token 即可。
+- **macOS job「刚好 15 分钟被 cancelled、无日志无 artifact」≠ 代码/超时配置问题**：GitHub 托管 macOS runner（尤其 arm64 池）容量不足时，排队拿不到 runner 的 job 会在约 15 分钟被平台直接取消。判定特征：`conclusion=cancelled`、`jobs` API 里 `runner_name` 为空 / `steps: []`、耗时 15:00~15:05、当前分支无并发 run、workflow 的 `timeout-minutes` 远大于 15。**处理：等或重跑（rerun-failed-jobs / 重新 dispatch）**，不要改代码；对比优秀 run（拿到 runner 时 build-ios 约 5 分钟）即可排除构建变慢。来源：GitHub Community #212075、DigiMonk73/BTCTX-MCP #1101。
 - 清单入仓推送冲突：CI 内部已带 5 次 rebase 重试；仍失败时本地 `git pull --rebase` 后把对应 `dist/*.json` 复制进 `updates/` 提交。
 
 ## 5. 相关文档
