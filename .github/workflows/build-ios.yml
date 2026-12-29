@@ -68,6 +68,7 @@ jobs:
       - name: Build unsigned app
         run: |
           set -e
+          # 全量日志落盘：任务被取消时日志不会进 Actions 流，靠 artifact 带出来排查
           xcodebuild \
             -project TDSCarKit.xcodeproj -scheme TDSCarKit \
             -configuration Release -sdk iphoneos \
@@ -76,7 +77,22 @@ jobs:
             PRODUCT_BUNDLE_IDENTIFIER=com.hanlinzhou.SameDeviceCarPlayPoC \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" DEVELOPMENT_TEAM="" \
-            build
+            build > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || {
+              echo "=== xcodebuild FAILED, last 120 lines ==="
+              tail -120 "$RUNNER_TEMP/xcodebuild.log"
+              exit 1
+            }
+          echo "=== xcodebuild OK, last 30 lines ==="
+          tail -30 "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Upload xcodebuild log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Verify CarLink native integration
         run: |
