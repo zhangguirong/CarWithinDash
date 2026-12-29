@@ -797,7 +797,7 @@ internal class SymVanBleLink(
         logRing.addLast(line)
         while (logRing.size > 100) logRing.removeFirst()
         mutableState.value = state.value.copy(log = logRing.toList())
-        runCatching { log(line) }
+        runCatching { android.util.Log.d("SymVanBle", line) }
     }
 
     private fun hex(bytes: ByteArray): String = bytes.joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
