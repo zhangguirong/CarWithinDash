@@ -17,8 +17,8 @@ enum HomeTheme: String, CaseIterable {
 
     var summary: String {
         switch self {
-        case .classic: return CWL("现有首页") + "\n" + CWL("零改动")
-        case .poster: return CWL("参考图新主题") + "\n" + CWL("三态角标 + 动效")
+        case .classic: return CWL("经典卡片首页") + "\n" + CWL("跟随系统深浅色")
+        case .poster: return CWL("全幅车辆海报") + "\n" + CWL("多项状态 · 胶囊底栏")
         }
     }
 }
@@ -1062,6 +1062,9 @@ struct HomeThemePreviewData {
     let wifiOn: Bool
     let instrumentOn: Bool
     let displayedVideo: Bool
+    /// 真实页面实例缩放预览所需数据（与 Android 主题弹窗口径一致）
+    let posterState: PosterHomeViewV2.State
+    let classicSnapshot: UIImage?
 }
 
 /// 两套主题的轻量实时缩略预览（与真实首页共用同一批状态数据，非静态假图）。
@@ -1278,7 +1281,7 @@ final class ThemeMiniPreviewView: UIView {
 /// 主题预览卡片：实时缩略预览 + 名称 + 说明 + 选中描边/对勾。
 final class HomeThemePreviewCard: UIControl {
     let theme: HomeTheme
-    private let preview: ThemeMiniPreviewView
+    private let preview: HomeThemeRealPreviewView
     private let nameLabel = UILabel()
     private let descLabel = UILabel()
     private let checkBadge = UIView()
@@ -1286,7 +1289,7 @@ final class HomeThemePreviewCard: UIControl {
 
     init(theme: HomeTheme, data: HomeThemePreviewData, selected: Bool) {
         self.theme = theme
-        self.preview = ThemeMiniPreviewView(theme: theme, data: data)
+        self.preview = HomeThemeRealPreviewView(theme: theme, posterState: data.posterState, classicSnapshot: data.classicSnapshot)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         backgroundColor = .white
@@ -1330,7 +1333,7 @@ final class HomeThemePreviewCard: UIControl {
             preview.topAnchor.constraint(equalTo: topAnchor, constant: 9),
             preview.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 9),
             preview.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -9),
-            preview.heightAnchor.constraint(equalTo: preview.widthAnchor, multiplier: 2.05),
+            preview.heightAnchor.constraint(equalTo: preview.widthAnchor, multiplier: 640.0 / 360.0),
             nameLabel.topAnchor.constraint(equalTo: preview.bottomAnchor, constant: 9),
             nameLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
             nameLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
@@ -1630,7 +1633,10 @@ final class HomeSharePreviewViewController: UIViewController {
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .overFullScreen
         modalTransitionStyle = .crossDissolve
+        modalPresentationCapturesStatusBarAppearance = true
     }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 

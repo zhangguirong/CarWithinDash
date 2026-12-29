@@ -189,6 +189,7 @@ final class ConnectionDiagnosticsViewController: UIViewController {
     private let instrumentRow: DiagnosticsRowView
     private let copyButton = UIControl()
     private let closeButton = UIControl()
+    private weak var footerBar: UIView?
 
     private let stateLock = NSLock()
     private var runID = UUID()
@@ -206,14 +207,26 @@ final class ConnectionDiagnosticsViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 245 / 255, green: 246 / 255, blue: 248 / 255, alpha: 1)
-        gradient.colors = [UIColor(red: 245 / 255, green: 246 / 255, blue: 248 / 255, alpha: 1).cgColor,
-                           UIColor(red: 233 / 255, green: 236 / 255, blue: 241 / 255, alpha: 1).cgColor]
+        view.backgroundColor = DashboardPalette.backgroundBottom
         gradient.startPoint = CGPoint(x: 0.5, y: 0)
         gradient.endPoint = CGPoint(x: 0.5, y: 1)
         view.layer.insertSublayer(gradient, at: 0)
+        applyTraitColors()
         buildNav()
         buildBody()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        applyTraitColors()
+    }
+
+    private func applyTraitColors() {
+        let trait = traitCollection
+        gradient.colors = [DashboardPalette.backgroundTop.resolvedColor(with: trait).cgColor,
+                           DashboardPalette.backgroundBottom.resolvedColor(with: trait).cgColor]
+        navBar?.backgroundColor = DashboardPalette.cardTop.resolvedColor(with: trait)
+        footerBar?.backgroundColor = DashboardPalette.cardTop.resolvedColor(with: trait)
     }
 
     override func viewDidLayoutSubviews() {
@@ -222,9 +235,14 @@ final class ConnectionDiagnosticsViewController: UIViewController {
         bigGradient.frame = bigButton.bounds
     }
 
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        traitCollection.userInterfaceStyle == .dark ? .lightContent : .default
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: false)
+        setNeedsStatusBarAppearanceUpdate()
         startCheck()
     }
 
@@ -238,14 +256,14 @@ final class ConnectionDiagnosticsViewController: UIViewController {
     private func buildNav() {
         let nav = UIView()
         nav.translatesAutoresizingMaskIntoConstraints = false
-        nav.backgroundColor = UIColor(red: 244 / 255, green: 245 / 255, blue: 247 / 255, alpha: 1)
+        nav.backgroundColor = DashboardPalette.cardTop
         view.addSubview(nav)
 
         let back = UIButton(type: .system)
         back.translatesAutoresizingMaskIntoConstraints = false
         back.setImage(safeSymbol("chevron.left", fallback: "arrow.left",
                                  configuration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)), for: .normal)
-        back.tintColor = UIColor(red: 29 / 255, green: 31 / 255, blue: 34 / 255, alpha: 1)
+        back.tintColor = DashboardPalette.primaryText
         back.accessibilityLabel = CWL("返回")
         back.addAction(UIAction { [weak self] _ in self?.goBack() }, for: .touchUpInside)
         nav.addSubview(back)
@@ -254,14 +272,14 @@ final class ConnectionDiagnosticsViewController: UIViewController {
         title.translatesAutoresizingMaskIntoConstraints = false
         title.text = CWL("连接诊断")
         title.font = .systemFont(ofSize: 17, weight: .bold)
-        title.textColor = UIColor(red: 29 / 255, green: 31 / 255, blue: 34 / 255, alpha: 1)
+        title.textColor = DashboardPalette.primaryText
         title.textAlignment = .center
         nav.addSubview(title)
 
         let retry = UIButton(type: .system)
         retry.translatesAutoresizingMaskIntoConstraints = false
         retry.setTitle(CWL("重新检测"), for: .normal)
-        retry.setTitleColor(UIColor(red: 38 / 255, green: 82 / 255, blue: 224 / 255, alpha: 1), for: .normal)
+        retry.setTitleColor(DashboardPalette.accent, for: .normal)
         retry.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .semibold)
         retry.accessibilityLabel = CWL("重新检测")
         retry.addAction(UIAction { [weak self] _ in self?.startCheck() }, for: .touchUpInside)
@@ -269,7 +287,7 @@ final class ConnectionDiagnosticsViewController: UIViewController {
 
         let line = UIView()
         line.translatesAutoresizingMaskIntoConstraints = false
-        line.backgroundColor = UIColor(red: 0, green: 0, blue: 0, alpha: 0.06)
+        line.backgroundColor = DashboardPalette.cardBorder
         nav.addSubview(line)
 
         NSLayoutConstraint.activate([
@@ -298,15 +316,16 @@ final class ConnectionDiagnosticsViewController: UIViewController {
     private func buildBody() {
         let footer = UIView()
         footer.translatesAutoresizingMaskIntoConstraints = false
-        footer.backgroundColor = UIColor(red: 244 / 255, green: 245 / 255, blue: 247 / 255, alpha: 1)
+        footer.backgroundColor = DashboardPalette.cardTop
         view.addSubview(footer)
+        footerBar = footer
         let footLine = UIView()
         footLine.translatesAutoresizingMaskIntoConstraints = false
-        footLine.backgroundColor = UIColor(red: 224 / 255, green: 228 / 255, blue: 236 / 255, alpha: 1)
+        footLine.backgroundColor = DashboardPalette.cardBorder
         footer.addSubview(footLine)
 
-        configureFooterButton(copyButton, title: CWL("复制诊断信息"), background: UIColor(red: 227 / 255, green: 231 / 255, blue: 238 / 255, alpha: 1),
-                              titleColor: UIColor(red: 29 / 255, green: 31 / 255, blue: 34 / 255, alpha: 1))
+        configureFooterButton(copyButton, title: CWL("复制诊断信息"), background: DashboardPalette.pillBackground,
+                              titleColor: DashboardPalette.primaryText)
         copyButton.addAction(UIAction { [weak self] _ in self?.copyReport() }, for: .touchUpInside)
         configureFooterButton(closeButton, title: CWL("返回首页"), background: UIColor(red: 38 / 255, green: 82 / 255, blue: 224 / 255, alpha: 1),
                               titleColor: .white)
@@ -336,11 +355,11 @@ final class ConnectionDiagnosticsViewController: UIViewController {
         content.translatesAutoresizingMaskIntoConstraints = false
         content.axis = .vertical
         content.alignment = .fill
-        content.spacing = 12
+        content.spacing = 9
         view.addSubview(content)
 
         hintLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
-        hintLabel.textColor = UIColor(red: 107 / 255, green: 114 / 255, blue: 128 / 255, alpha: 1)
+        hintLabel.textColor = DashboardPalette.secondaryText
         hintLabel.textAlignment = .center
         hintLabel.numberOfLines = 0
         hintLabel.text = CWL("依次检测车机热点（AP）、本机 Wi‑Fi 与仪表握手；投屏运行中跳过仪表握手。")
@@ -354,15 +373,15 @@ final class ConnectionDiagnosticsViewController: UIViewController {
             bigButton.centerXAnchor.constraint(equalTo: buttonWrap.centerXAnchor),
             bigButton.topAnchor.constraint(equalTo: buttonWrap.topAnchor, constant: 2),
             bigButton.bottomAnchor.constraint(equalTo: buttonWrap.bottomAnchor, constant: -2),
-            bigButton.widthAnchor.constraint(equalToConstant: 168),
-            bigButton.heightAnchor.constraint(equalToConstant: 168)
+            bigButton.widthAnchor.constraint(equalToConstant: 180),
+            bigButton.heightAnchor.constraint(equalToConstant: 180)
         ])
         content.addArrangedSubview(buttonWrap)
 
         content.addArrangedSubview(apRow)
         content.addArrangedSubview(wifiRow)
         content.addArrangedSubview(instrumentRow)
-        content.setCustomSpacing(10, after: buttonWrap)
+        content.setCustomSpacing(8, after: buttonWrap)
 
         NSLayoutConstraint.activate([
             content.topAnchor.constraint(equalTo: navBar!.bottomAnchor, constant: 12),
@@ -398,7 +417,7 @@ final class ConnectionDiagnosticsViewController: UIViewController {
 
     private func buildBigButton() {
         bigButton.translatesAutoresizingMaskIntoConstraints = false
-        bigButton.layer.cornerRadius = 84
+        bigButton.layer.cornerRadius = 90
         bigButton.layer.cornerCurve = .continuous
         bigButton.layer.borderWidth = 3
         bigButton.layer.borderColor = UIColor(red: 26 / 255, green: 173 / 255, blue: 102 / 255, alpha: 1).cgColor
@@ -612,27 +631,27 @@ private final class DiagnosticsRowView: UIView {
     init(title: String) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        backgroundColor = .white
-        layer.cornerRadius = 15
+        backgroundColor = DashboardPalette.cardTop
+        layer.cornerRadius = 14
         layer.cornerCurve = .continuous
         layer.borderWidth = 1
-        layer.borderColor = UIColor(red: 226 / 255, green: 230 / 255, blue: 238 / 255, alpha: 1).cgColor
+        layer.borderColor = DashboardPalette.cardBorder.resolvedColor(with: traitCollection).cgColor
 
         dot.translatesAutoresizingMaskIntoConstraints = false
-        dot.layer.cornerRadius = 6
-        dot.backgroundColor = UIColor(red: 197 / 255, green: 203 / 255, blue: 214 / 255, alpha: 1)
-        dot.widthAnchor.constraint(equalToConstant: 12).isActive = true
-        dot.heightAnchor.constraint(equalToConstant: 12).isActive = true
+        dot.layer.cornerRadius = 5
+        dot.backgroundColor = DashboardPalette.tertiaryText
+        dot.widthAnchor.constraint(equalToConstant: 10).isActive = true
+        dot.heightAnchor.constraint(equalToConstant: 10).isActive = true
 
-        titleLabel.font = .systemFont(ofSize: 14, weight: .bold)
-        titleLabel.textColor = UIColor(red: 29 / 255, green: 31 / 255, blue: 34 / 255, alpha: 1)
+        titleLabel.font = .systemFont(ofSize: 13, weight: .bold)
+        titleLabel.textColor = DashboardPalette.primaryText
         titleLabel.text = title
         titleLabel.numberOfLines = 1
         titleLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
-        resultLabel.font = .systemFont(ofSize: 11.5, weight: .heavy)
+        resultLabel.font = .systemFont(ofSize: 11, weight: .heavy)
         resultLabel.textAlignment = .right
-        resultLabel.textColor = UIColor(red: 154 / 255, green: 163 / 255, blue: 178 / 255, alpha: 1)
+        resultLabel.textColor = DashboardPalette.tertiaryText
         resultLabel.numberOfLines = 1
         resultLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         resultLabel.setContentHuggingPriority(.required, for: .horizontal)
@@ -641,29 +660,36 @@ private final class DiagnosticsRowView: UIView {
         topRow.translatesAutoresizingMaskIntoConstraints = false
         topRow.axis = .horizontal
         topRow.alignment = .center
-        topRow.spacing = 10
+        topRow.spacing = 8
 
-        detailLabel.font = .systemFont(ofSize: 11, weight: .medium)
+        detailLabel.font = .systemFont(ofSize: 10.5, weight: .medium)
         detailLabel.numberOfLines = 0
-        detailLabel.textColor = UIColor(red: 107 / 255, green: 114 / 255, blue: 128 / 255, alpha: 1)
+        detailLabel.textColor = DashboardPalette.secondaryText
         detailLabel.isHidden = true
 
         let stack = UIStackView(arrangedSubviews: [topRow, detailLabel])
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.axis = .vertical
         stack.alignment = .fill
-        stack.spacing = 7
+        stack.spacing = 5
         addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 13),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
-            topRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 18)
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 11),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -11),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
+            topRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 16)
         ])
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        backgroundColor = DashboardPalette.cardTop.resolvedColor(with: traitCollection)
+        layer.borderColor = DashboardPalette.cardBorder.resolvedColor(with: traitCollection).cgColor
+        titleLabel.textColor = DashboardPalette.primaryText.resolvedColor(with: traitCollection)
+    }
 
     var stateText: String {
         let result = resultLabel.text ?? ""
@@ -675,8 +701,8 @@ private final class DiagnosticsRowView: UIView {
         resultLabel.text = check.summary
         switch check.level {
         case .idle:
-            dot.backgroundColor = UIColor(red: 197 / 255, green: 203 / 255, blue: 214 / 255, alpha: 1)
-            resultLabel.textColor = UIColor(red: 154 / 255, green: 163 / 255, blue: 178 / 255, alpha: 1)
+            dot.backgroundColor = DashboardPalette.tertiaryText.resolvedColor(with: traitCollection)
+            resultLabel.textColor = DashboardPalette.tertiaryText.resolvedColor(with: traitCollection)
         case .running:
             dot.backgroundColor = UIColor(red: 56 / 255, green: 102 / 255, blue: 242 / 255, alpha: 1)
             resultLabel.textColor = UIColor(red: 56 / 255, green: 102 / 255, blue: 242 / 255, alpha: 1)
@@ -696,7 +722,7 @@ private final class DiagnosticsRowView: UIView {
         case .warn:
             detailLabel.textColor = UIColor(red: 156 / 255, green: 105 / 255, blue: 19 / 255, alpha: 1)
         default:
-            detailLabel.textColor = UIColor(red: 107 / 255, green: 114 / 255, blue: 128 / 255, alpha: 1)
+            detailLabel.textColor = DashboardPalette.secondaryText.resolvedColor(with: traitCollection)
         }
         detailLabel.text = detailText
         detailLabel.isHidden = detailText.isEmpty

@@ -538,12 +538,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     // MARK: 首页主题（poster 车辆海报 / classic 经典首页零改动）
     private var homeTheme: HomeTheme = HomeThemeStore.current
-    private lazy var posterHomeView: PosterHomeView = makePosterHomeView()
+    private lazy var posterHomeView: PosterHomeViewV2 = makePosterHomeView()
     private let posterLiveHeaderHost = PosterLiveHeaderHost()
+    private lazy var posterDockTabBar = PosterDockBar()
     private weak var classicHeaderView: UIView?
     private weak var classicVehicleCard: UIView?
     private weak var classicQuickConnectCard: UIView?
     private var posterLaunchBusy = false
+    private var posterCastStartedAt: Date?
     private var importingVehicleHeroImage = false
     private static let headerDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -883,7 +885,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
     private let versionNotice = UIButton(type: .system)
     private var running = false {
-        didSet { TelemetryReporter.setProjecting(running) }
+        didSet {
+            TelemetryReporter.setProjecting(running)
+            if running {
+                if posterCastStartedAt == nil { posterCastStartedAt = Date() }
+            } else {
+                posterCastStartedAt = nil
+            }
+        }
     }
     private var checkingForUpdates = false
     private var updateCheckTask: Task<Void, Never>?
@@ -1889,6 +1898,16 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             dashboardTabBar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -18),
             dashboardTabBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8)
         ])
+        posterDockTabBar.translatesAutoresizingMaskIntoConstraints = false
+        posterDockTabBar.isHidden = true
+        bindPosterDock(posterDockTabBar)
+        view.addSubview(posterDockTabBar)
+        NSLayoutConstraint.activate([
+            posterDockTabBar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 18),
+            posterDockTabBar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -18),
+            posterDockTabBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+            posterDockTabBar.heightAnchor.constraint(equalTo: posterDockTabBar.widthAnchor, multiplier: 64.0 / 324.0)
+        ])
         dashboardReady = true
         selectTab(0)
         refreshHomeUI()
@@ -2766,30 +2785,33 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     // MARK: - 首页主题（poster 车辆海报 / classic 经典卡片）
 
-    private func makePosterHomeView() -> PosterHomeView {
-        let view = PosterHomeView()
+    private func bindPosterDock(_ dock: PosterDockBar) {
+        dock.onHome = { [weak self] in self?.selectTab(0) }
+        dock.onWifi = { [weak self] in self?.selectTab(1) }
+        dock.onDiagnostics = { [weak self] in self?.openConnectionDiagnostics() }
+        dock.onSettings = { [weak self] in self?.selectTab(2) }
+        dock.onLaunch = { [weak self] in self?.posterLaunchTapped() }
+    }
+
+    private func makePosterHomeView() -> PosterHomeViewV2 {
+        let view = PosterHomeViewV2()
         view.translatesAutoresizingMaskIntoConstraints = false
-        view.onMenu = { [weak self] in self?.selectTab(2) }
-        view.onDisplayedTap = { [weak self] in
+        bindPosterDock(view.dockBar)
+        view.onCastClick = { [weak self] in
             guard let self, self.displayedVideo else { return }
             self.pendingScrollToVideo = false
             self.scrollToVideoPreview(animated: true)
         }
         view.onChangeVehicle = { [weak self] in self?.openPosterVehicleCatalog() }
+        view.onCarStatus = { [weak self] in self?.openPosterCarStatus() }
         view.onDiagnostics = { [weak self] in self?.openConnectionDiagnostics() }
         view.onShare = { [weak self] in self?.sharePosterPage() }
         view.onLaunch = { [weak self] in self?.posterLaunchTapped() }
-        view.onDisplaySettings = { [weak self] in
-            guard let self else { return }
-            self.openSettingsPage { [weak self] in
-                guard let self else { return UIViewController() }
-                return self.posterDisplayLaunchPage()
-            }
-        }
         return view
     }
 
-    /// 主题 + 投屏态统一决定首页可见性：poster 待机显示海报首页，poster 已投屏复用经典首页的视频区与两卡（隐藏 3 Tab）。
+    /// 主题 + 投屏态统一决定首页可见性：poster 待机显示海报首页，poster 已投屏复用经典首页的视频区与两卡；
+    /// poster 主题下 B 版深色胶囊底栏贯穿首页 / WiFi / 设置 / 投屏页，经典主题沿用原 3 Tab。
     private func applyHomeThemeVisibility() {
         guard isViewLoaded else { return }
         let poster = homeTheme == .poster
@@ -2803,15 +2825,16 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         homeScroll.isHidden = !homeTab || (poster && !displayedVideo)
         wifiScroll.isHidden = selectedTabIndex != 1
         settingsContainer.isHidden = selectedTabIndex != 2
-        dashboardTabBar.isHidden = posterLive && homeTab
-        dashboardBackground.isHidden = poster && !displayedVideo && homeTab
-        if poster {
-            view.backgroundColor = displayedVideo
-                ? DashboardPalette.backgroundBottom
-                : UIColor(red: 238 / 255, green: 240 / 255, blue: 243 / 255, alpha: 1)
-        } else {
-            view.backgroundColor = DashboardPalette.backgroundBottom
+        dashboardTabBar.isHidden = poster
+        posterDockTabBar.isHidden = !(poster && (!homeTab || displayedVideo))
+        if !posterDockTabBar.isHidden {
+            posterDockTabBar.selected = selectedTabIndex
+            posterDockTabBar.stopping = posterLaunchTitle().hasPrefix(CWL("停止"))
+            posterDockTabBar.launchBusy = posterLaunchBusy
+            posterDockTabBar.launchTitle = posterLaunchTitle()
         }
+        dashboardBackground.isHidden = poster && !displayedVideo && homeTab
+        view.backgroundColor = DashboardPalette.backgroundBottom
     }
 
     private func posterVehicleText() -> (brand: String, model: String, full: String) {
@@ -2841,52 +2864,80 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         return CWL("车型库")
     }
 
-    private func refreshPosterHome() {
-        guard dashboardReady, homeTheme == .poster else { return }
+    /// 已保存的仪表蓝牙名（「输出设置」中选择），作为多项状态中蓝牙项的比对基准。
+    private var posterBluetoothName: String? {
+        guard outputMode.motorcycleProfile?.transport == .thinkerRide else { return nil }
+        return UserDefaults.standard.string(forKey: motorcycleBluetoothKey + "-name")
+    }
+
+    /// 蓝牙状态：App 自身 BLE 连接状态（motorcycleStatus 由 BLE 回调驱动）+ 已保存的仪表蓝牙名。
+    private var posterBluetoothConnected: Bool {
+        guard running, let name = posterBluetoothName, !name.isEmpty,
+              UserDefaults.standard.string(forKey: motorcycleBluetoothKey) != nil else { return false }
+        let status = motorcycleStatus.text ?? ""
+        return displayedVideo || status.contains(CWL("仪表已连接"))
+    }
+
+    private func posterLaunchTitle() -> String {
+        waitingForNetwork ? CWL("取消连接") : (running ? CWL("停止投屏") : CWL("启动投屏"))
+    }
+
+    private func posterVehicleColorDot(_ color: String) -> UIColor {
+        switch true {
+        case color.contains(CWL("紫")): return UIColor(red: 110 / 255, green: 90 / 255, blue: 156 / 255, alpha: 1)
+        case color.contains(CWL("蓝")): return UIColor(red: 47 / 255, green: 99 / 255, blue: 232 / 255, alpha: 1)
+        case color.contains(CWL("红")): return UIColor(red: 222 / 255, green: 62 / 255, blue: 82 / 255, alpha: 1)
+        case color.contains(CWL("绿")): return UIColor(red: 26 / 255, green: 173 / 255, blue: 102 / 255, alpha: 1)
+        case color.contains(CWL("黑")): return UIColor(red: 47 / 255, green: 49 / 255, blue: 56 / 255, alpha: 1)
+        case color.contains(CWL("白")): return UIColor(red: 207 / 255, green: 213 / 255, blue: 222 / 255, alpha: 1)
+        case color.contains(CWL("灰")): return UIColor(red: 139 / 255, green: 147 / 255, blue: 162 / 255, alpha: 1)
+        case color.contains(CWL("黄")) || color.contains(CWL("金")): return UIColor(red: 229 / 255, green: 160 / 255, blue: 36 / 255, alpha: 1)
+        default: return UIColor(red: 107 / 255, green: 118 / 255, blue: 142 / 255, alpha: 1)
+        }
+    }
+
+    private func makePosterHomeState() -> PosterHomeViewV2.State {
+        let profile = DashboardVehicleStore.profile(defaults: defaultVehicleProfile)
         let vehicle = posterVehicleText()
         let hero = posterHeroImages()
         let hasImage = hero.real != nil || hero.still != nil
         let localIP = ReceiverConfiguration.wifiIPv4Address()
-        let preset = WiFiPresetStore.selected()
         let usesInstrument = outputMode.usesInstrumentWiFi
         let instrumentConnected = instrumentStatusValueLabel.text == CWL("已连接")
         let plan = planDisplay(for: targetScreen)
         let title = vehicle.model.isEmpty ? CWL("车辆") : vehicle.model
+        let subtitleParts = [profile.year, profile.color, posterProtocolTag(hasImage: hasImage)].filter { !$0.isEmpty }
 
-        var state = PosterHomeView.State()
+        var state = PosterHomeViewV2.State()
         state.title = title
-        state.wifiOn = localIP != nil
-        state.wifiConnecting = waitingForNetwork
-        state.instrumentOn = usesInstrument && instrumentConnected && running
-        state.instrumentConnecting = usesInstrument && running && !displayedVideo
-        state.displayedVideo = displayedVideo
-        state.realHero = hero.real
-        state.stillHero = hero.still
-        state.brandTag = posterProtocolTag(hasImage: hasImage)
+        state.subtitle = subtitleParts.isEmpty ? CWL("当前车辆") : subtitleParts.joined(separator: " · ")
+        state.subtitleDot = posterVehicleColorDot(profile.color)
+        state.status.wifiOn = localIP != nil
+        state.status.wifiConnecting = waitingForNetwork
+        state.status.wifiSsid = WiFiPresetStore.selected()?.ssid
+        state.status.wifiIp = localIP
+        state.status.bluetoothOn = posterBluetoothConnected
+        state.status.bluetoothName = posterBluetoothName
+        state.status.instrumentOn = usesInstrument && instrumentConnected && running
+        state.status.instrumentConnecting = usesInstrument && running && !displayedVideo
+        state.status.instrumentDetail = outputMode.motorcycleProfile?.title ?? headUnitOutput.selectedTitle
+        state.status.displayed = displayedVideo
+        state.status.castStartedAt = posterCastStartedAt
+        state.status.specPrimary = "\(plan.width)×\(plan.height)"
+        state.status.specRest = CWL("目标 {1} FPS", [String(plan.fps)])
+        state.hero = hero.real ?? hero.still
         state.launchBusy = posterLaunchBusy
-        state.launchTitle = waitingForNetwork ? CWL("取消连接") : (running ? CWL("停止 CarPlay") : CWL("启动 CarPlay"))
-        state.progress = displayedVideo ? 1 : (running ? 0.65 : (waitingForNetwork ? 0.35 : 0))
+        state.launchTitle = posterLaunchTitle()
+        state.dockSelected = selectedTabIndex
+        return state
+    }
 
-        if !hasImage {
-            state.captionPrimary = CWL("点击右侧「换车型」选择官方车型")
-            state.captionSecondary = CWL("图片加载失败自动使用 SYM logo")
-        } else {
-            var parts: [String] = []
-            if !vehicle.full.isEmpty { parts.append(vehicle.full) }
-            if let preset, !preset.ssid.isEmpty { parts.append(CWL("热点 {1}", [preset.ssid])) }
-            if let localIP, !localIP.isEmpty { parts.append(localIP) }
-            state.captionPrimary = parts.joined(separator: " · ")
-            let wifiText = localIP == nil ? CWL("Wi-Fi 未连接") : CWL("Wi-Fi 已连接")
-            let playback: String
-            if displayedVideo { playback = CWL("正在投屏") }
-            else if running { playback = CWL("投屏连接中") }
-            else if waitingForNetwork { playback = CWL("等待网络") }
-            else { playback = CWL("投屏未启动") }
-            state.captionSecondary = [wifiText, playback, CWL("目标 {1} FPS", [String(plan.fps)])].joined(separator: " · ")
-        }
-        posterHomeView.update(state)
+    private func refreshPosterHome() {
+        guard dashboardReady, homeTheme == .poster else { return }
+        posterHomeView.update(makePosterHomeState())
         if displayedVideo {
-            posterLiveHeaderHost.topBar.titleLabel.text = title
+            posterLiveHeaderHost.topBar.titleLabel.text = posterVehicleText().model.isEmpty
+                ? CWL("车辆") : posterVehicleText().model
         }
     }
 
@@ -2935,6 +2986,20 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 picker?.dismiss(animated: true)
             })
             present(UINavigationController(rootViewController: picker), animated: true)
+        }
+    }
+
+    /// poster 右侧「车况」竖签：本机手动记录的车况页（油量环 / 总里程 / 平均油耗 / 本月里程 / 近 7 天油耗）。
+    private func openPosterCarStatus() {
+        let controller = CarStatusViewController()
+        if let nav = navigationController {
+            nav.setNavigationBarHidden(true, animated: false)
+            nav.pushViewController(controller, animated: true)
+        } else {
+            let wrap = UINavigationController(rootViewController: controller)
+            wrap.setNavigationBarHidden(true, animated: false)
+            wrap.modalPresentationStyle = .overFullScreen
+            present(wrap, animated: true)
         }
     }
 
@@ -3064,7 +3129,9 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             captionSecondary: [wifiText, playback, CWL("目标 {1} FPS", [String(plan.fps)])].joined(separator: " · "),
             wifiOn: localIP != nil,
             instrumentOn: usesInstrumentConnected,
-            displayedVideo: displayedVideo
+            displayedVideo: displayedVideo,
+            posterState: makePosterHomeState(),
+            classicSnapshot: nil
         )
     }
 
@@ -3506,9 +3573,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         UserDefaults.standard.set(appearanceControl.selectedSegmentIndex, forKey: "carPlayAppearance")
         applyAppearance()
     }
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        traitCollection.userInterfaceStyle == .dark ? .lightContent : .default
+    }
+
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if #unavailable(iOS 17.0) { applyAppearance() }
+        setNeedsStatusBarAppearanceUpdate()
     }
     /// Sends the wanted day/night state; the receiver keeps it for the next session too.
     private func applyAppearance() {
@@ -6350,7 +6422,7 @@ extension ReceiverViewController {
                 connection.append(.page(CWL("HTTPS 设置"), icon: ("lock.shield", .systemBlue)) { [unowned self] in self.httpsSettingsPage() })
             }
             var sections = [
-                SettingsSection(CWL("首页外观"), footer: CWL("「经典卡片」保持现有首页零改动；「车辆海报」为车辆海报主题，确认后以圆形展开动画切换。"), [
+                SettingsSection(CWL("首页外观"), footer: CWL("深浅色跟随系统设置；「经典卡片」保持现有首页，「车辆海报」提供全幅车图、多项状态汇总与胶囊底栏。"), [
                     .page(CWL("首页主题"), icon: ("rectangle.3.group.fill", .systemIndigo), detail: { [unowned self] in
                         self.homeTheme.title
                     }) { [unowned self] in self.openHomeThemePicker() }
