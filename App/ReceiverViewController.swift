@@ -6414,6 +6414,12 @@ extension ReceiverViewController {
                 }) { [unowned self] in self.ninebotVehiclePage() })
             }
             connection.append(.page(CWL("车型预设"), icon: ("shippingbox", .systemBlue)) { [unowned self] in self.vehiclePresetsPage() })
+            connection.append(.page(CWL("车辆蓝牙 · 车况"), icon: ("waveform.path.ecg", .systemTeal), detail: {
+                SYMVanBLEConnection.savedDeviceName() ?? CWL("未连接")
+            }) { [unowned self] in
+                self.navigationController?.setNavigationBarHidden(true, animated: false)
+                return CarStatusViewController()
+            })
             connection.append(.page(CWL("输出设置"), icon: ("slider.horizontal.3", .systemGray)) { [unowned self] in self.headUnitPage() })
             if supportsInstrumentAutoStart {
                 connection.append(.control(CWL("检测到车机自动启动"), icon: ("bolt.car.fill", .systemOrange), rootAutoStartSwitch))

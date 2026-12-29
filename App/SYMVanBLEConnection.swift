@@ -1,0 +1,657 @@
+import Combine
+import CoreBluetooth
+import Foundation
+
+/// 三阳 VAN 车机 BLE 只读连接（扫描 / 连接 / 订阅通知 / 下发 0x31 / 接收 0x32·0x33）。
+/// 串行队列持有 CoreBluetooth 状态，对外通过主线程更新的 `state` 暴露。
+final class SYMVanBLEConnection: NSObject, ObservableObject {
+    struct Device: Equatable, Identifiable {
+        let id: UUID
+        let name: String
+    }
+
+    enum Phase {
+        case idle, scan, connect, discover, streaming, reconnect, failed
+    }
+
+    struct State {
+        var enabled = false
+        var saved: Device?
+        var devices: [Device] = []
+        var phase: Phase = .idle
+        var status = CWL("未连接")
+        var reading: SYMVanReading?
+        var fresh = false
+        var updatedAt: Date?
+    }
+
+    private static let deviceIDKey = "symVanDeviceID"
+    private static let deviceNameKey = "symVanDeviceName"
+    private static let enabledKey = "symVanEnabled"
+    private static let snapshotKey = "symVanSnapshot"
+
+    @Published private(set) var state = State()
+
+    private let queue = DispatchQueue(label: "CarWithin.symVan.ble")
+    private let defaults = UserDefaults.standard
+    private var central: CBCentralManager!
+    private var peripheral: CBPeripheral?
+    private var writeCharacteristic: CBCharacteristic?
+    private var discovered: [UUID: CBPeripheral] = [:]
+    private var pendingConnectID: UUID?
+    private var _state = State()
+    private var assembler = SYMVanProtocol.StreamAssembler()
+    private var target: Device?
+
+    private var generation = 0
+    private var userStopped = true
+    private var scanRequested = false
+    private var requestStarted = false
+    private var got33 = false
+    private var reconnectAttempts = 0
+    private var usingNoResponse = false
+    private var pendingWrites: [Data] = []
+    private var writing = false
+    private var writingData: Data?
+
+    private var connectWork: DispatchWorkItem?
+    private var scanWork: DispatchWorkItem?
+    private var f2Work: DispatchWorkItem?
+    private var requestTimer: DispatchSourceTimer?
+    private var freshTimer: DispatchSourceTimer?
+    private var logRing: [String] = []
+
+    override init() {
+        super.init()
+        _state.enabled = defaults.bool(forKey: Self.enabledKey)
+        if let idString = defaults.string(forKey: Self.deviceIDKey), let id = UUID(uuidString: idString) {
+            let name = defaults.string(forKey: Self.deviceNameKey) ?? "车机"
+            _state.saved = Device(id: id, name: name)
+        }
+        if let snapshot = Self.loadSnapshot() {
+            _state.reading = snapshot.reading
+            _state.updatedAt = snapshot.updatedAt
+        }
+        _state.status = _state.saved != nil ? CWL("未连接 · 点击蓝牙图标连接车机") : CWL("未连接")
+        state = _state
+        central = CBCentralManager(delegate: self, queue: queue)
+    }
+
+    deinit {
+        freshTimer?.cancel()
+        requestTimer?.cancel()
+        connectWork?.cancel()
+        scanWork?.cancel()
+        f2Work?.cancel()
+    }
+
+    /// 设置页展示用：已保存车机名称。
+    static func savedDeviceName() -> String? {
+        UserDefaults.standard.string(forKey: deviceNameKey)
+    }
+
+    // MARK: 对外操作
+
+    func startIfSaved() {
+        queue.async {
+            guard self._state.enabled, let saved = self._state.saved else { return }
+            guard self._state.phase == .idle || self._state.phase == .failed else { return }
+            self.connectInternal(saved)
+        }
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        queue.async {
+            self.defaults.set(enabled, forKey: Self.enabledKey)
+            self._state.enabled = enabled
+            if !enabled { self.stopInternal(status: CWL("已关闭自动连接")) }
+            self.publish()
+        }
+    }
+
+    func scan() {
+        queue.async {
+            self.userStopped = false
+            self.scanRequested = true
+            self.cancelRetry()
+            self.closeLink()
+            guard self.checkReady(scan: true) else { return }
+            self.beginScan()
+        }
+    }
+
+    func connect(_ device: Device) {
+        queue.async {
+            self.userStopped = false
+            self.scanRequested = false
+            self.reconnectAttempts = 0
+            self.saveDevice(device)
+            self._state.saved = device
+            self._state.enabled = true
+            self.central.stopScan()
+            self.scanWork = Self.cancelled(self.scanWork)
+            self.connectInternal(device)
+        }
+    }
+
+    func retry() {
+        queue.async {
+            guard let saved = self._state.saved else { return }
+            self.reconnectAttempts = 0
+            self.userStopped = false
+            self.connectInternal(saved)
+        }
+    }
+
+    func disconnect() {
+        queue.async {
+            self.stopInternal(status: self._state.saved != nil ? CWL("未连接 · 点击蓝牙图标连接车机") : CWL("未连接"))
+            self.publish()
+        }
+    }
+
+    func stop() {
+        queue.async {
+            self.stopInternal(status: CWL("未连接"))
+            self.publish()
+        }
+    }
+
+    // MARK: 连接状态机
+
+    private func checkReady(scan: Bool) -> Bool {
+        guard central.state == .poweredOn else {
+            if central.state != .unknown && central.state != .resetting {
+                _state.phase = .failed
+                _state.status = CWL("请开启蓝牙并允许 CarWithin 使用蓝牙")
+                publish()
+            }
+            return false
+        }
+        return true
+    }
+
+    private func beginScan() {
+        guard scanRequested, !userStopped else { return }
+        guard central.state == .poweredOn else {
+            if central.state != .unknown && central.state != .resetting {
+                _state.phase = .failed
+                _state.status = CWL("请开启蓝牙并允许 CarWithin 使用蓝牙")
+                publish()
+            }
+            return
+        }
+        central.stopScan()
+        _state.devices = []
+        _state.phase = .scan
+        _state.status = CWL("正在扫描车辆蓝牙…请先退出手机上的 MotoFUN")
+        publish()
+        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+        let token = generation
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, token == self.generation else { return }
+            self.central.stopScan()
+            if self._state.phase == .scan {
+                self._state.phase = .idle
+                self._state.status = CWL("扫描结束，请选择车辆")
+                self.publish()
+            }
+        }
+        scanWork = Self.cancelled(scanWork)
+        scanWork = work
+        queue.asyncAfter(deadline: .now() + 7, execute: work)
+    }
+
+    private func connectInternal(_ device: Device) {
+        userStopped = false
+        scanRequested = false
+        closeLink()
+        generation += 1
+        let token = generation
+        target = device
+        pendingConnectID = nil
+        _state.devices = []
+        _state.phase = .connect
+        _state.status = CWL("正在连接 ") + device.name + "…"
+        publish()
+        if let known = discovered[device.id] ?? central.retrievePeripherals(withIdentifiers: [device.id]).first {
+            attachAndConnect(known)
+        } else {
+            pendingConnectID = device.id
+            // 车机未在系统缓存中：先扫描再按标识连接
+            scanRequested = true
+            if central.state == .poweredOn {
+                central.scanForPeripherals(withServices: nil, options: nil)
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, token == self.generation, self.peripheral == nil else { return }
+                    self.fail(CWL("未找到车机，请确认车机已通电并重新扫描"))
+                }
+                connectWork = Self.cancelled(connectWork)
+                connectWork = work
+                queue.asyncAfter(deadline: .now() + 15, execute: work)
+            }
+        }
+    }
+
+    private func attachAndConnect(_ p: CBPeripheral) {
+        peripheral = p
+        p.delegate = self
+        central.connect(p, options: nil)
+        let token = generation
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, token == self.generation, self.peripheral === p else { return }
+            if self._state.phase == .connect || self._state.phase == .discover {
+                self.scheduleReconnectOrFail(CWL("连接车机超时，请确认车机已通电并退出 MotoFUN"))
+            }
+        }
+        connectWork = Self.cancelled(connectWork)
+        connectWork = work
+        queue.asyncAfter(deadline: .now() + 15, execute: work)
+    }
+
+    private func beginRequest() {
+        guard !requestStarted, let p = peripheral, writeCharacteristic != nil else { return }
+        requestStarted = true
+        _state.phase = .discover
+        _state.status = CWL("正在请求车况数据…")
+        publish()
+        enqueue(Data(SYMVanProtocol.supportFrame(SYMVanProtocol.supportKeysF1)), peripheral: p)
+        let token = generation
+        let f2 = DispatchWorkItem { [weak self] in
+            guard let self, token == self.generation, !self.got33, self.peripheral === p else { return }
+            self.enqueue(Data(SYMVanProtocol.supportFrame(SYMVanProtocol.supportKeysF2)), peripheral: p)
+            self.startF2Timer(token: token, peripheral: p)
+        }
+        f2Work = Self.cancelled(f2Work)
+        f2Work = f2
+        queue.asyncAfter(deadline: .now() + 1, execute: f2)
+        startFreshMonitor(token: token, peripheral: p)
+    }
+
+    private func startF2Timer(token: Int, peripheral p: CBPeripheral) {
+        requestTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 15, repeating: 15)
+        timer.setEventHandler { [weak self] in
+            guard let self, token == self.generation, !self.got33, self.peripheral === p else { return }
+            self.enqueue(Data(SYMVanProtocol.supportFrame(SYMVanProtocol.supportKeysF2)), peripheral: p)
+        }
+        requestTimer = timer
+        timer.resume()
+    }
+
+    private func startFreshMonitor(token: Int, peripheral p: CBPeripheral) {
+        freshTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 5, repeating: 5)
+        timer.setEventHandler { [weak self] in
+            guard let self, token == self.generation, self.peripheral === p else { return }
+            guard self._state.phase == .streaming, self._state.fresh, let updated = self._state.updatedAt else { return }
+            if Date().timeIntervalSince(updated) > 30 {
+                self._state.fresh = false
+                self._state.status = CWL("数据已过期 · 仍显示上次读数")
+                self.log(CWL("超过 30s 未收到 0x32/0x33，判定数据过期"))
+                self.publish()
+            }
+        }
+        freshTimer = timer
+        timer.resume()
+    }
+
+    // MARK: 写入队列
+
+    private func enqueue(_ data: Data, peripheral p: CBPeripheral) {
+        pendingWrites.append(data)
+        pump(p)
+    }
+
+    private func pump(_ p: CBPeripheral) {
+        guard !writing, !pendingWrites.isEmpty, let ch = writeCharacteristic else { return }
+        let data = pendingWrites.removeFirst()
+        let canWriteWithResponse = ch.properties.contains(.write)
+        if usingNoResponse || !canWriteWithResponse {
+            guard ch.properties.contains(.writeWithoutResponse), p.canSendWriteWithoutResponse else {
+                pendingWrites.insert(data, at: 0)
+                return
+            }
+            p.writeValue(data, for: ch, type: .withoutResponse)
+            queue.asyncAfter(deadline: .now() + 0.08) { [weak self] in self?.pump(p) }
+        } else {
+            writing = true
+            writingData = data
+            p.writeValue(data, for: ch, type: .withResponse)
+        }
+    }
+
+    // MARK: 数据处理
+
+    private func handle(_ frame: SYMVanProtocol.Frame) {
+        switch frame.cmd {
+        case SYMVanCommand.handshake:
+            log(CWL("0x30 握手/型号：") + (String(data: Data(frame.payload), encoding: .utf8) ?? ""))
+        case SYMVanCommand.support:
+            log(CWL("设备支持列表 0x31：") + frame.payload.map { String(format: "%02X", $0) }.joined(separator: " "))
+        case SYMVanCommand.realtime, SYMVanCommand.nonRealtime:
+            let result = SYMVanProtocol.parseTLV(frame.payload)
+            if let unknown = result.unknownKey {
+                log(CWL("未知 key 0x") + String(format: "%02X", unknown) + CWL("，停止解析本帧"))
+            }
+            guard result.reading.hasAny else { return }
+            let merged = _state.reading?.merge(result.reading) ?? result.reading
+            _state.reading = merged
+            _state.fresh = true
+            _state.updatedAt = Date()
+            _state.phase = .streaming
+            _state.status = CWL("已连接 · 车况实时")
+            if frame.cmd == SYMVanCommand.nonRealtime { got33 = true }
+            reconnectAttempts = 0
+            if got33 {
+                f2Work = Self.cancelled(f2Work)
+                requestTimer?.cancel()
+                requestTimer = nil
+            }
+            Self.saveSnapshot(merged, at: Date())
+            publish()
+        case SYMVanCommand.oilHistory:
+            log(CWL("收到 0x35 油耗历史（本期未使用）"))
+        default:
+            log(CWL("未处理命令 0x") + String(format: "%02X", frame.cmd))
+        }
+    }
+
+    // MARK: 重连与清理
+
+    private func scheduleReconnectOrFail(_ reason: String) {
+        let device = target
+        closePeripheralOnly()
+        guard !userStopped, let device else {
+            _state.phase = .failed
+            _state.status = reason
+            publish()
+            return
+        }
+        reconnectAttempts += 1
+        if reconnectAttempts > 3 {
+            _state.phase = .failed
+            _state.status = CWL("重连失败，点击重试")
+            log(CWL("重连失败：") + reason)
+            publish()
+            return
+        }
+        let delay: TimeInterval = reconnectAttempts == 1 ? 2 : (reconnectAttempts == 2 ? 4 : 8)
+        _state.phase = .reconnect
+        _state.status = reason + CWL("，") + String(format: "%.0f", delay) + CWL(" 秒后重连…")
+        publish()
+        let token = generation
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, token == self.generation, !self.userStopped, self.target == device else { return }
+            self.connectInternal(device)
+        }
+    }
+
+    private func fail(_ message: String) {
+        closePeripheralOnly()
+        _state.phase = .failed
+        _state.status = message
+        log(message)
+        publish()
+    }
+
+    private func stopInternal(status: String) {
+        userStopped = true
+        scanRequested = false
+        pendingConnectID = nil
+        cancelRetry()
+        closeLink()
+        _state.phase = .idle
+        _state.status = status
+        _state.fresh = false
+        _state.devices = []
+    }
+
+    private func cancelRetry() {
+        connectWork = Self.cancelled(connectWork)
+        scanWork = Self.cancelled(scanWork)
+    }
+
+    private static func cancelled(_ work: DispatchWorkItem?) -> DispatchWorkItem? {
+        work?.cancel()
+        return nil
+    }
+
+    private func closePeripheralOnly() {
+        connectWork = Self.cancelled(connectWork)
+        f2Work = Self.cancelled(f2Work)
+        requestTimer?.cancel(); requestTimer = nil
+        freshTimer?.cancel(); freshTimer = nil
+        pendingWrites.removeAll()
+        writing = false
+        writingData = nil
+        requestStarted = false
+        usingNoResponse = false
+        got33 = false
+        writeCharacteristic = nil
+        assembler.reset()
+        if let p = peripheral {
+            p.delegate = nil
+            central.cancelPeripheralConnection(p)
+        }
+        peripheral = nil
+    }
+
+    private func closeLink() {
+        generation += 1
+        central.stopScan()
+        closePeripheralOnly()
+    }
+
+    // MARK: 存储与发布
+
+    private func saveDevice(_ device: Device) {
+        defaults.set(device.id.uuidString, forKey: Self.deviceIDKey)
+        defaults.set(device.name, forKey: Self.deviceNameKey)
+        defaults.set(true, forKey: Self.enabledKey)
+    }
+
+    private static func saveSnapshot(_ reading: SYMVanReading, at date: Date) {
+        var obj: [String: Any] = ["updatedAt": date.timeIntervalSince1970]
+        if let v = reading.oilPercent { obj["oilPercent"] = v }
+        if let v = reading.coolantC { obj["coolantC"] = v }
+        if let v = reading.gear { obj["gear"] = v }
+        if let v = reading.oilTempC { obj["oilTempC"] = v }
+        if let v = reading.tirePressureKpa { obj["tirePressureKpa"] = [v.0, v.1] }
+        if let v = reading.tireTempC { obj["tireTempC"] = [v.0, v.1] }
+        if let v = reading.rangeKm { obj["rangeKm"] = v }
+        if let v = reading.tripKm { obj["tripKm"] = v }
+        if let v = reading.odometerKm { obj["odometerKm"] = v }
+        if let v = reading.avgFuelL100 { obj["avgFuelL100"] = v }
+        if let v = reading.voltageV { obj["voltageV"] = v }
+        if let v = reading.maxSpeedKph { obj["maxSpeedKph"] = v }
+        if let v = reading.maintenanceRemainKm { obj["maintenanceRemainKm"] = v }
+        if let v = reading.fault { obj["fault"] = v }
+        if let v = reading.speedKph { obj["speedKph"] = v }
+        if let v = reading.rpm { obj["rpm"] = v }
+        if let data = try? JSONSerialization.data(withJSONObject: obj),
+           let raw = String(data: data, encoding: .utf8) {
+            UserDefaults.standard.set(raw, forKey: snapshotKey)
+        }
+    }
+
+    private static func loadSnapshot() -> (reading: SYMVanReading, updatedAt: Date)? {
+        guard let raw = UserDefaults.standard.string(forKey: snapshotKey),
+              let data = raw.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        var r = SYMVanReading()
+        r.oilPercent = (obj["oilPercent"] as? NSNumber)?.intValue
+        r.coolantC = (obj["coolantC"] as? NSNumber)?.intValue
+        r.gear = (obj["gear"] as? NSNumber)?.intValue
+        r.oilTempC = (obj["oilTempC"] as? NSNumber)?.intValue
+        if let a = obj["tirePressureKpa"] as? [NSNumber], a.count == 2 { r.tirePressureKpa = (a[0].intValue, a[1].intValue) }
+        if let a = obj["tireTempC"] as? [NSNumber], a.count == 2 { r.tireTempC = (a[0].intValue, a[1].intValue) }
+        r.rangeKm = (obj["rangeKm"] as? NSNumber)?.intValue
+        r.tripKm = (obj["tripKm"] as? NSNumber)?.intValue
+        r.odometerKm = (obj["odometerKm"] as? NSNumber)?.intValue
+        r.avgFuelL100 = (obj["avgFuelL100"] as? NSNumber)?.floatValue
+        r.voltageV = (obj["voltageV"] as? NSNumber)?.floatValue
+        r.maxSpeedKph = (obj["maxSpeedKph"] as? NSNumber)?.floatValue
+        r.maintenanceRemainKm = (obj["maintenanceRemainKm"] as? NSNumber)?.intValue
+        r.fault = (obj["fault"] as? NSNumber)?.intValue
+        r.speedKph = (obj["speedKph"] as? NSNumber)?.intValue
+        r.rpm = (obj["rpm"] as? NSNumber)?.intValue
+        let ts = (obj["updatedAt"] as? NSNumber)?.doubleValue ?? 0
+        return (r, Date(timeIntervalSince1970: ts))
+    }
+
+    private func publish() {
+        let snapshot = _state
+        DispatchQueue.main.async { [weak self] in
+            self?.state = snapshot
+        }
+    }
+
+    private func log(_ message: String) {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "HH:mm:ss"
+        logRing.append(df.string(from: Date()) + " " + message)
+        if logRing.count > 100 { logRing.removeFirst(logRing.count - 100) }
+    }
+}
+
+// MARK: - CoreBluetooth
+
+extension SYMVanBLEConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        if central.state == .poweredOn {
+            if let pending = pendingConnectID, _state.phase == .connect {
+                if let p = discovered[pending] ?? central.retrievePeripherals(withIdentifiers: [pending]).first {
+                    attachAndConnect(p)
+                } else {
+                    central.scanForPeripherals(withServices: nil, options: nil)
+                }
+            } else if scanRequested && !userStopped {
+                beginScan()
+            }
+        } else if central.state != .unknown && central.state != .resetting {
+            if _state.phase != .idle {
+                _state.phase = .failed
+                _state.status = CWL("请开启蓝牙并允许 CarWithin 使用蓝牙")
+                publish()
+            }
+        }
+    }
+
+    func centralManager(_ central: CBCentralManager, didDiscover p: CBPeripheral,
+                        advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        let name = p.name ?? (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? CWL("未知设备")
+        discovered[p.identifier] = p
+        var devices = _state.devices
+        if let index = devices.firstIndex(where: { $0.id == p.identifier }) {
+            let updated = Device(id: p.identifier, name: name)
+            if devices[index] != updated {
+                devices[index] = updated
+                _state.devices = devices
+                publish()
+            }
+        } else if devices.count < 120 {
+            devices.append(Device(id: p.identifier, name: name))
+            _state.devices = devices
+            publish()
+        }
+        if pendingConnectID == p.identifier && peripheral == nil {
+            pendingConnectID = nil
+            central.stopScan()
+            attachAndConnect(p)
+        } else if let saved = _state.saved, saved.id == p.identifier, _state.phase == .connect, peripheral == nil,
+                  pendingConnectID == nil {
+            attachAndConnect(p)
+        }
+    }
+
+    func centralManager(_ central: CBCentralManager, didConnect p: CBPeripheral) {
+        guard p === peripheral else { return }
+        connectWork = Self.cancelled(connectWork)
+        p.discoverServices([CBUUID(string: SYMVanProtocol.serviceUUID)])
+    }
+
+    func centralManager(_ central: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
+        guard p === peripheral else { return }
+        if !userStopped { scheduleReconnectOrFail(CWL("车机蓝牙连接失败")) }
+    }
+
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+        guard p === peripheral else { return }
+        if !userStopped { scheduleReconnectOrFail(CWL("车机蓝牙连接已断开")) }
+    }
+
+    func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        guard p === peripheral else { return }
+        guard error == nil,
+              let service = p.services?.first(where: { $0.uuid == CBUUID(string: SYMVanProtocol.serviceUUID) }) else {
+            fail(CWL("该设备没有 VAN 服务"))
+            return
+        }
+        p.discoverCharacteristics(nil, for: service)
+    }
+
+    func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        guard p === peripheral else { return }
+        guard error == nil else {
+            fail(CWL("无法发现 VAN 服务特征"))
+            return
+        }
+        let chars = service.characteristics ?? []
+        let notifyUUIDs = SYMVanProtocol.notifyUUIDs.map { CBUUID(string: $0) }
+        let notifies = chars.filter { c in
+            notifyUUIDs.contains(c.uuid) && (c.properties.contains(.notify) || c.properties.contains(.indicate))
+        }
+        let writable = chars.first(where: {
+            $0.uuid == CBUUID(string: SYMVanProtocol.writeUUID) &&
+                ($0.properties.contains(.write) || $0.properties.contains(.writeWithoutResponse))
+        }) ?? chars.first(where: { $0.properties.contains(.write) || $0.properties.contains(.writeWithoutResponse) })
+        guard !notifies.isEmpty, let write = writable else {
+            fail(CWL("该设备没有 VAN 通知通道"))
+            return
+        }
+        writeCharacteristic = write
+        _state.phase = .discover
+        _state.status = CWL("已找到 VAN 服务，正在订阅通知…")
+        publish()
+        for c in notifies { p.setNotifyValue(true, for: c) }
+    }
+
+    func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        guard p === peripheral else { return }
+        if let error {
+            log(CWL("订阅通知失败：") + error.localizedDescription)
+            return
+        }
+        guard characteristic.isNotifying, !requestStarted else { return }
+        beginRequest()
+    }
+
+    func peripheral(_ p: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard p === peripheral, error == nil, let data = characteristic.value else { return }
+        let bytes = [UInt8](data)
+        for frame in assembler.feed(bytes) { handle(frame) }
+    }
+
+    func peripheral(_ p: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard p === peripheral, writing else { return }
+        writing = false
+        let sent = writingData
+        writingData = nil
+        if let error, !usingNoResponse {
+            // 有响应写入被拒绝：降级为无响应重试一次
+            log(CWL("写入失败，降级为无响应写入：") + error.localizedDescription)
+            usingNoResponse = true
+            if let sent { pendingWrites.insert(sent, at: 0) }
+        }
+        pump(p)
+    }
+
+    func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+        guard peripheral === self.peripheral else { return }
+        pump(peripheral)
+    }
+}

@@ -1,4 +1,8 @@
+import Combine
 import UIKit
+#if SWIFT_PACKAGE
+import TDSCarKitCore
+#endif
 
 // MARK: - 车况数据（本机手动记录，默认示例值，与 Android CarStatusStore 口径一致）
 
@@ -91,7 +95,15 @@ final class CarStatusViewController: UIViewController {
     private let fuelValueLabel = UILabel()
     private let rangeLabel = UILabel()
     private let updatedLabel = UILabel()
+    private let sourceLabel = UILabel()
     private var chartBars: [UIView] = []
+    private weak var statsCard: UIView?
+    private weak var recordDetailLabel: UILabel?
+    private let van = SYMVanBLEConnection()
+    private var vanCancellable: AnyCancellable?
+    private var vanButton: UIButton?
+    private let liveCard = UIView()
+    private var liveValueLabels: [UILabel] = []
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -102,7 +114,24 @@ final class CarStatusViewController: UIViewController {
         buildNav()
         buildBody()
         applyTraitColors()
+        van.$state
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.render() }
+            .store(in: &vanCancellable)
         render()
+        van.startIfSaved()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.setNavigationBarHidden(true, animated: false)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isMovingFromParent || navigationController?.isBeingDismissed == true {
+            van.stop()
+        }
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
@@ -135,7 +164,7 @@ final class CarStatusViewController: UIViewController {
         gradient.colors = [DashboardPalette.backgroundTop.resolvedColor(with: trait).cgColor,
                            DashboardPalette.backgroundBottom.resolvedColor(with: trait).cgColor]
         nav.backgroundColor = DashboardPalette.cardTop.resolvedColor(with: trait)
-        for card in stack.arrangedSubviews {
+        for card in stack.arrangedSubviews where card !== sourceLabel {
             card.backgroundColor = DashboardPalette.cardTop.resolvedColor(with: trait)
             card.layer.borderColor = DashboardPalette.cardBorder.resolvedColor(with: trait).cgColor
         }
@@ -143,8 +172,14 @@ final class CarStatusViewController: UIViewController {
         fuelValueLabel.textColor = DashboardPalette.secondaryText.resolvedColor(with: trait)
         rangeLabel.textColor = DashboardPalette.accent.resolvedColor(with: trait)
         updatedLabel.textColor = DashboardPalette.tertiaryText.resolvedColor(with: trait)
+        sourceLabel.textColor = DashboardPalette.secondaryText.resolvedColor(with: trait)
         ringTrack.strokeColor = DashboardPalette.pillBackground.resolvedColor(with: trait).cgColor
         ringFill.strokeColor = DashboardPalette.statusGreen.resolvedColor(with: trait).cgColor
+        for (i, label) in liveValueLabels.enumerated() {
+            label.textColor = (i == 3 && van.state.fresh && (van.state.reading?.fault ?? 0) > 0)
+                ? UIColor.systemRed
+                : DashboardPalette.primaryText.resolvedColor(with: trait)
+        }
     }
 
     private func buildNav() {
@@ -167,6 +202,16 @@ final class CarStatusViewController: UIViewController {
         title.textAlignment = .center
         nav.addSubview(title)
 
+        let vanBtn = UIButton(type: .system)
+        vanBtn.translatesAutoresizingMaskIntoConstraints = false
+        vanBtn.setImage(safeSymbol("dot.radiowaves.left.and.right", fallback: "antenna.radiowaves.left.and.right",
+                                    configuration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)), for: .normal)
+        vanBtn.tintColor = DashboardPalette.accent
+        vanBtn.accessibilityLabel = CWL("车辆蓝牙")
+        vanBtn.addAction(UIAction { [weak self] _ in self?.openVanSheet() }, for: .touchUpInside)
+        nav.addSubview(vanBtn)
+        vanButton = vanBtn
+
         let edit = UIButton(type: .system)
         edit.translatesAutoresizingMaskIntoConstraints = false
         edit.setTitle(CWL("编辑"), for: .normal)
@@ -187,7 +232,11 @@ final class CarStatusViewController: UIViewController {
             title.centerXAnchor.constraint(equalTo: nav.centerXAnchor),
             title.centerYAnchor.constraint(equalTo: nav.centerYAnchor),
             edit.trailingAnchor.constraint(equalTo: nav.trailingAnchor, constant: -14),
-            edit.centerYAnchor.constraint(equalTo: nav.centerYAnchor)
+            edit.centerYAnchor.constraint(equalTo: nav.centerYAnchor),
+            vanBtn.trailingAnchor.constraint(equalTo: edit.leadingAnchor, constant: -8),
+            vanBtn.centerYAnchor.constraint(equalTo: nav.centerYAnchor),
+            vanBtn.widthAnchor.constraint(equalToConstant: 38),
+            vanBtn.heightAnchor.constraint(equalToConstant: 38)
         ])
     }
 
@@ -221,6 +270,13 @@ final class CarStatusViewController: UIViewController {
             stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -24),
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32)
         ])
+
+        sourceLabel.translatesAutoresizingMaskIntoConstraints = false
+        sourceLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        sourceLabel.textColor = DashboardPalette.secondaryText
+        sourceLabel.numberOfLines = 1
+        stack.addArrangedSubview(sourceLabel)
+        stack.setCustomSpacing(8, after: sourceLabel)
 
         // 油量主卡（环形进度 + 剩余油量 + 预估续航）
         let fuel = makeCard(height: 224)
@@ -301,7 +357,10 @@ final class CarStatusViewController: UIViewController {
             row.trailingAnchor.constraint(equalTo: stats.trailingAnchor, constant: -8),
             row.centerYAnchor.constraint(equalTo: stats.centerYAnchor)
         ])
+        statsCard = stats
         stack.addArrangedSubview(stats)
+
+        buildLiveCard()
 
         // 近 7 天油耗柱状图
         let chart = makeCard(height: 158)
@@ -364,6 +423,7 @@ final class CarStatusViewController: UIViewController {
         recDetail.textColor = DashboardPalette.secondaryText
         recDetail.numberOfLines = 2
         record.addSubview(recDetail)
+        recordDetailLabel = recDetail
         updatedLabel.translatesAutoresizingMaskIntoConstraints = false
         updatedLabel.font = .systemFont(ofSize: 10, weight: .medium)
         record.addSubview(updatedLabel)
@@ -379,22 +439,115 @@ final class CarStatusViewController: UIViewController {
         stack.addArrangedSubview(record)
     }
 
+    /// 实时车况小卡：水温 / 电压 / 小计里程 / 故障 / 胎压，仅 BLE fresh 时显示。
+    private func buildLiveCard() {
+        liveCard.translatesAutoresizingMaskIntoConstraints = false
+        liveCard.backgroundColor = DashboardPalette.cardTop
+        liveCard.layer.cornerRadius = 18
+        liveCard.layer.cornerCurve = .continuous
+        liveCard.layer.borderWidth = 1
+        liveCard.layer.borderColor = DashboardPalette.cardBorder.resolvedColor(with: traitCollection).cgColor
+        liveCard.heightAnchor.constraint(equalToConstant: 88).isActive = true
+        liveCard.isHidden = true
+
+        let title = UILabel()
+        title.translatesAutoresizingMaskIntoConstraints = false
+        title.text = CWL("实时车况")
+        title.font = .systemFont(ofSize: 12, weight: .heavy)
+        title.textColor = DashboardPalette.primaryText
+        liveCard.addSubview(title)
+
+        let badge = UILabel()
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        badge.text = "BLE 实时"
+        badge.font = .systemFont(ofSize: 9, weight: .heavy)
+        badge.textColor = DashboardPalette.statusGreen
+        badge.backgroundColor = DashboardPalette.statusGreen.withAlphaComponent(0.14)
+        badge.textAlignment = .center
+        badge.layer.cornerRadius = 8
+        badge.layer.masksToBounds = true
+        liveCard.addSubview(badge)
+
+        let row = UIStackView()
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.axis = .horizontal
+        row.distribution = .fillEqually
+        row.alignment = .top
+        let titles = [CWL("水温"), CWL("电压"), CWL("小计里程"), CWL("故障"), CWL("胎压")]
+        for t in titles {
+            let col = UIStackView()
+            col.axis = .vertical
+            col.alignment = .leading
+            col.spacing = 3
+            let cap = UILabel()
+            cap.text = t
+            cap.font = .systemFont(ofSize: 9.5, weight: .semibold)
+            cap.textColor = DashboardPalette.secondaryText
+            let val = UILabel()
+            val.text = "—"
+            val.font = .systemFont(ofSize: 12.5, weight: .heavy)
+            val.textColor = DashboardPalette.primaryText
+            val.adjustsFontSizeToFitWidth = true
+            val.minimumScaleFactor = 0.65
+            liveValueLabels.append(val)
+            col.addArrangedSubview(cap)
+            col.addArrangedSubview(val)
+            row.addArrangedSubview(col)
+        }
+        liveCard.addSubview(row)
+        NSLayoutConstraint.activate([
+            title.topAnchor.constraint(equalTo: liveCard.topAnchor, constant: 12),
+            title.leadingAnchor.constraint(equalTo: liveCard.leadingAnchor, constant: 16),
+            badge.centerYAnchor.constraint(equalTo: title.centerYAnchor),
+            badge.trailingAnchor.constraint(equalTo: liveCard.trailingAnchor, constant: -16),
+            badge.widthAnchor.constraint(equalToConstant: 54),
+            badge.heightAnchor.constraint(equalToConstant: 16),
+            row.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 10),
+            row.leadingAnchor.constraint(equalTo: liveCard.leadingAnchor, constant: 16),
+            row.trailingAnchor.constraint(equalTo: liveCard.trailingAnchor, constant: -14)
+        ])
+        stack.addArrangedSubview(liveCard)
+    }
+
     private func render() {
-        let pct = data.fuelPercent
+        let vanState = van.state
+        let live = vanState.fresh ? vanState.reading : nil
+        let liveOil = live?.oilPercent
+        let pct = min(100, max(0, liveOil ?? data.fuelPercent))
+        let fuelLiters = liveOil != nil ? data.tankLiters * Double(pct) / 100 : data.fuelLiters
+        let liveAvg = (live?.avgFuelL100).flatMap { $0 > 0 ? Double($0) : nil }
+        let avg = liveAvg ?? data.avgConsumption
+        let liveTotal = (live?.odometerKm).flatMap { $0 > 0 ? $0 : nil }
+        let total = liveTotal ?? data.totalKm
+        let liveMaint = live?.maintenanceRemainKm
+        let maint = liveMaint ?? data.maintenanceRemainKm
+        let estimate = avg > 0 ? max(0, Int(((fuelLiters / avg) * 100).rounded())) : 0
+        let timeText = { (date: Date) -> String in
+            let df = DateFormatter()
+            df.dateFormat = "HH:mm"
+            return df.string(from: date)
+        }
+
         fuelPercentLabel.text = "\(pct)%"
-        fuelValueLabel.text = CWL("剩余 {1} L / 油箱 {2} L", [CarStatusData.trimNumber(data.fuelLiters), CarStatusData.trimNumber(data.tankLiters)])
-        rangeLabel.text = CWL("预估续航 {1} km", [String(data.estimatedRangeKm)])
+        fuelValueLabel.text = CWL("剩余 {1} L / 油箱 {2} L",
+                                  [CarStatusData.trimNumber(fuelLiters), CarStatusData.trimNumber(data.tankLiters)])
+        if let range = live?.rangeKm {
+            rangeLabel.text = CWL("实时续航 {1} km", [String(range)])
+        } else {
+            rangeLabel.text = CWL("预估续航 {1} km", ["≈ " + String(estimate)])
+        }
         ringFill.strokeEnd = CGFloat(pct) / 100
 
-        let stats = stack.arrangedSubviews[1]
-        let km = String(format: "%,d", locale: Locale(identifier: "en_US_POSIX"), data.totalKm)
-        let avg = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), data.avgConsumption)
-        (stats.viewWithTag(100) as? UILabel)?.text = km
-        (stats.viewWithTag(200) as? UILabel)?.text = "km · " + CWL("累计骑行")
-        (stats.viewWithTag(101) as? UILabel)?.text = avg
-        (stats.viewWithTag(201) as? UILabel)?.text = "L/100km · " + CWL("近 500 km")
-        (stats.viewWithTag(102) as? UILabel)?.text = "\(data.monthKm)"
-        (stats.viewWithTag(202) as? UILabel)?.text = "km · " + CWL("共 {1} 次骑行", [String(data.monthTrips)])
+        let km = String(format: "%,d", locale: Locale(identifier: "en_US_POSIX"), total)
+        let avgText = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), avg)
+        if let stats = statsCard {
+            (stats.viewWithTag(100) as? UILabel)?.text = km
+            (stats.viewWithTag(200) as? UILabel)?.text = "km · " + CWL("累计骑行") + " · " + (liveTotal != nil ? CWL("实时") : CWL("手动"))
+            (stats.viewWithTag(101) as? UILabel)?.text = avgText
+            (stats.viewWithTag(201) as? UILabel)?.text = "L/100km · " + CWL("近 500 km") + " · " + (liveAvg != nil ? CWL("实时") : CWL("手动"))
+            (stats.viewWithTag(102) as? UILabel)?.text = "\(data.monthKm)"
+            (stats.viewWithTag(202) as? UILabel)?.text = "km · " + CWL("共 {1} 次骑行", [String(data.monthTrips)])
+        }
 
         let maxDaily = max(0.1, data.daily.max() ?? 0.1)
         for (i, bar) in chartBars.enumerated() {
@@ -402,34 +555,93 @@ final class CarStatusViewController: UIViewController {
             let ratio = max(0.08, min(1, CGFloat(value / maxDaily)))
             bar.constraints.filter { $0.firstAttribute == .height }.forEach { $0.constant = 88 * ratio }
         }
-        let record = stack.arrangedSubviews[3]
-        (record.viewWithTag(300) as? UILabel)?.text =
+        let maintenanceText = liveMaint != nil
+            ? CWL("还剩 {1} km（实时）", [String(maint)])
+            : CWL("距离下次保养还有 {1} km", [String(maint)])
+        recordDetailLabel?.text =
             CWL("上次加油 {1} · {2} · {3} L", [data.lastRefuelDate, data.lastRefuelGrade, CarStatusData.trimNumber(data.lastRefuelLiters)])
-            + "\n" + CWL("距离下次保养还有 {1} km", [String(data.maintenanceRemainKm)])
-        if data.updatedAt > 0 {
-            let df = DateFormatter()
-            df.dateFormat = "HH:mm"
-            updatedLabel.text = CWL("更新于 {1}", [df.string(from: Date(timeIntervalSince1970: data.updatedAt))])
+            + "\n" + maintenanceText
+
+        let source: String
+        if live != nil, let updated = vanState.updatedAt {
+            source = CWL("BLE 实时 · 更新于 {1}", [timeText(updated)])
+        } else if data.updatedAt > 0 {
+            source = CWL("手动记录 · 更新于 {1}", [timeText(Date(timeIntervalSince1970: data.updatedAt))])
         } else {
-            updatedLabel.text = CWL("示例数据 · 点右上角更新")
+            source = CWL("示例数据")
+        }
+        sourceLabel.text = source
+        updatedLabel.text = source
+
+        // 蓝牙连接按钮状态：实时连接绿色实心，失败红色，其余主题蓝
+        if let btn = vanButton {
+            let connected = vanState.phase == .streaming && vanState.fresh
+            let image = connected
+                ? safeSymbol("dot.radiowaves.left.and.right", fallback: "antenna.radiowaves.left.and.right",
+                             configuration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold))
+                : safeSymbol("dot.radiowaves.left.and.right", fallback: "antenna.radiowaves.left.and.right",
+                             configuration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold))
+            btn.setImage(image, for: .normal)
+            btn.tintColor = connected ? DashboardPalette.statusGreen
+                : (vanState.phase == .failed ? .systemRed : DashboardPalette.accent)
+            btn.accessibilityValue = vanState.status
+        }
+
+        // 实时车况小卡
+        if let live {
+            liveCard.isHidden = false
+            liveValueLabels[0].text = live.coolantC.map { "\($0)℃" } ?? "—"
+            liveValueLabels[1].text = live.voltageV.map { String(format: "%.1f V", locale: Locale(identifier: "en_US_POSIX"), $0) } ?? "—"
+            liveValueLabels[2].text = live.tripKm.map { String(format: "%,d km", locale: Locale(identifier: "en_US_POSIX"), $0) } ?? "—"
+            if let fault = live.fault {
+                liveValueLabels[3].text = fault == 0 ? CWL("正常") : CWL("故障 {1}", [String(fault)])
+                liveValueLabels[3].textColor = fault > 0 ? .systemRed : DashboardPalette.primaryText.resolvedColor(with: traitCollection)
+            } else {
+                liveValueLabels[3].text = "—"
+            }
+            if let tp = live.tirePressureKpa, tp.0 != 0 || tp.1 != 0 {
+                liveValueLabels[4].text = "\(tp.0)/\(tp.1) kPa"
+            } else {
+                liveValueLabels[4].text = "—"
+            }
+        } else {
+            liveCard.isHidden = true
+        }
+    }
+
+    private func openVanSheet() {
+        let picker = SYMVanPickerController(connection: van)
+        let wrap = UINavigationController(rootViewController: picker)
+        wrap.modalPresentationStyle = .pageSheet
+        if let sheet = wrap.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+        }
+        present(wrap, animated: true)
+        if van.state.phase == .idle || van.state.phase == .failed {
+            van.scan()
         }
     }
 
     private func openEditor() {
-        let alert = UIAlertController(title: CWL("更新车况记录"), message: CWL("数据仅保存在本机，用于车况展示。"), preferredStyle: .alert)
+        let alert = UIAlertController(title: CWL("更新车况记录"),
+                                      message: van.state.fresh ? CWL("置灰项来自车辆实时数据（BLE）") : CWL("数据仅保存在本机，用于车况展示。"),
+                                      preferredStyle: .alert)
+        let live = van.state.fresh ? van.state.reading : nil
         let dailyText = data.daily.map { CarStatusData.trimNumber($0) }.joined(separator: ",")
-        let fields: [(String, String)] = [
-            (CWL("剩余油量 (L)"), CarStatusData.trimNumber(data.fuelLiters)),
-            (CWL("总里程 (km)"), String(data.totalKm)),
-            (CWL("平均油耗 (L/100km)"), CarStatusData.trimNumber(data.avgConsumption)),
-            (CWL("本月里程 (km)"), String(data.monthKm)),
-            (CWL("下次保养里程 (km)"), String(data.maintenanceNextKm)),
-            (CWL("近 7 天油耗，逗号分隔"), dailyText)
+        let fields: [(String, String, Bool)] = [
+            (CWL("剩余油量 (L)"), live?.oilPercent != nil ? CWL("来自车辆") : CarStatusData.trimNumber(data.fuelLiters), live?.oilPercent != nil),
+            (CWL("总里程 (km)"), (live?.odometerKm ?? 0) > 0 ? CWL("来自车辆") : String(data.totalKm), (live?.odometerKm ?? 0) > 0),
+            (CWL("平均油耗 (L/100km)"), (live?.avgFuelL100 ?? 0) > 0 ? CWL("来自车辆") : CarStatusData.trimNumber(data.avgConsumption), (live?.avgFuelL100 ?? 0) > 0),
+            (CWL("本月里程 (km)"), String(data.monthKm), false),
+            (CWL("下次保养里程 (km)"), live?.maintenanceRemainKm != nil ? CWL("来自车辆") : String(data.maintenanceNextKm), live?.maintenanceRemainKm != nil),
+            (CWL("近 7 天油耗，逗号分隔"), dailyText, false)
         ]
-        for (title, value) in fields {
+        for (title, value, locked) in fields {
             alert.addTextField { tf in
-                tf.placeholder = title
+                tf.placeholder = locked ? title + CWL("（来自车辆）") : title
                 tf.text = value
+                tf.isEnabled = !locked
                 tf.keyboardType = .decimalPad
             }
         }
@@ -440,11 +652,11 @@ final class CarStatusViewController: UIViewController {
                 Double(texts[idx].text?.replacingOccurrences(of: "，", with: ",").trimmingCharacters(in: .whitespaces) ?? "") ?? fallback
             }
             var updated = self.data
-            updated.fuelLiters = max(0, num(0, fallback: updated.fuelLiters))
-            updated.totalKm = max(0, Int(num(1, fallback: Double(updated.totalKm))))
-            updated.avgConsumption = max(0, num(2, fallback: updated.avgConsumption))
+            if live?.oilPercent == nil { updated.fuelLiters = max(0, num(0, fallback: updated.fuelLiters)) }
+            if (live?.odometerKm ?? 0) <= 0 { updated.totalKm = max(0, Int(num(1, fallback: Double(updated.totalKm)))) }
+            if (live?.avgFuelL100 ?? 0) <= 0 { updated.avgConsumption = max(0, num(2, fallback: updated.avgConsumption)) }
             updated.monthKm = max(0, Int(num(3, fallback: Double(updated.monthKm))))
-            updated.maintenanceNextKm = max(0, Int(num(4, fallback: Double(updated.maintenanceNextKm))))
+            if live?.maintenanceRemainKm == nil { updated.maintenanceNextKm = max(0, Int(num(4, fallback: Double(updated.maintenanceNextKm)))) }
             let parts = (texts[5].text ?? "").split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
             if parts.count == 7 { updated.daily = parts }
             updated.updatedAt = Date().timeIntervalSince1970
@@ -456,7 +668,159 @@ final class CarStatusViewController: UIViewController {
     }
 
     private func goBack() {
+        van.stop()
         if let nav = navigationController { nav.popViewController(animated: true) }
         else { dismiss(animated: true) }
+    }
+}
+
+// MARK: - 车辆蓝牙（VAN）设备选择弹窗
+
+private final class SYMVanPickerController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+    private let connection: SYMVanBLEConnection
+    private var cancellable: AnyCancellable?
+    private let statusLabel = UILabel()
+    private let hintLabel = UILabel()
+    private let table = UITableView(frame: .zero, style: .insetGrouped)
+    private let refreshButton = UIButton(type: .system)
+    private let actionButton = UIButton(type: .system)
+
+    init(connection: SYMVanBLEConnection) {
+        self.connection = connection
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = CWL("车辆蓝牙 · 车况")
+        view.backgroundColor = .systemGroupedBackground
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: CWL("完成"), style: .done, target: self, action: #selector(close))
+        let refresh = UIBarButtonItem(title: CWL("重新扫描"), style: .plain, target: self, action: #selector(rescan))
+        navigationItem.leftBarButtonItem = refresh
+
+        statusLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        statusLabel.numberOfLines = 2
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(statusLabel)
+        hintLabel.text = CWL("车机同一时间只接受一个连接，请先退出手机上的 MotoFUN；车机需通电（ON）。")
+        hintLabel.font = .systemFont(ofSize: 11, weight: .regular)
+        hintLabel.textColor = .secondaryLabel
+        hintLabel.numberOfLines = 0
+        hintLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(hintLabel)
+
+        table.translatesAutoresizingMaskIntoConstraints = false
+        table.dataSource = self
+        table.delegate = self
+        view.addSubview(table)
+
+        actionButton.translatesAutoresizingMaskIntoConstraints = false
+        actionButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+        actionButton.addAction(UIAction { [weak self] _ in self?.toggleConnection() }, for: .touchUpInside)
+        view.addSubview(actionButton)
+
+        NSLayoutConstraint.activate([
+            statusLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            statusLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            statusLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            hintLabel.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 6),
+            hintLabel.leadingAnchor.constraint(equalTo: statusLabel.leadingAnchor),
+            hintLabel.trailingAnchor.constraint(equalTo: statusLabel.trailingAnchor),
+            table.topAnchor.constraint(equalTo: hintLabel.bottomAnchor, constant: 6),
+            table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            table.bottomAnchor.constraint(equalTo: actionButton.topAnchor, constant: -6),
+            actionButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            actionButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            actionButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+            actionButton.heightAnchor.constraint(equalToConstant: 44)
+        ])
+
+        connection.$state
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.reload() }
+            .store(in: &cancellable)
+        reload()
+    }
+
+    private func reload() {
+        let s = connection.state
+        statusLabel.text = s.status + (s.saved.map { "\n" + CWL("已保存：") + $0.name + " · " + String($0.id.uuidString.prefix(8)) } ?? "")
+        table.reloadData()
+        switch s.phase {
+        case .streaming:
+            actionButton.setTitle(CWL("断开车辆蓝牙"), for: .normal)
+            actionButton.setTitleColor(.systemRed, for: .normal)
+            actionButton.isEnabled = true
+        case .failed:
+            actionButton.setTitle(CWL("重试连接"), for: .normal)
+            actionButton.setTitleColor(.systemBlue, for: .normal)
+            actionButton.isEnabled = s.saved != nil
+        case .reconnect, .connect, .discover:
+            actionButton.setTitle(CWL("断开"), for: .normal)
+            actionButton.setTitleColor(.systemRed, for: .normal)
+            actionButton.isEnabled = true
+        default:
+            actionButton.setTitle(CWL("关闭"), for: .normal)
+            actionButton.setTitleColor(.systemGray, for: .normal)
+            actionButton.isEnabled = true
+        }
+    }
+
+    @objc private func close() { dismiss(animated: true) }
+
+    @objc private func rescan() { connection.scan() }
+
+    private func toggleConnection() {
+        switch connection.state.phase {
+        case .streaming, .reconnect, .connect, .discover:
+            connection.disconnect()
+        case .failed:
+            connection.retry()
+        default:
+            dismiss(animated: true)
+        }
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        let s = connection.state
+        return s.devices.count + (s.saved == nil ? 0 : 1)
+    }
+
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        CWL("附近的车机（显示全部 BLE 设备）")
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        let s = connection.state
+        if let saved = s.saved, indexPath.row == 0 {
+            cell.textLabel?.text = saved.name + CWL("（已保存）")
+            cell.detailTextLabel?.text = saved.id.uuidString
+            cell.accessoryType = s.phase == .streaming ? .checkmark : .disclosureIndicator
+            cell.selectionStyle = .none
+        } else {
+            let offset = s.saved == nil ? 0 : 1
+            let device = s.devices[indexPath.row - offset]
+            cell.textLabel?.text = device.name
+            cell.detailTextLabel?.text = device.id.uuidString
+            cell.accessoryType = .disclosureIndicator
+        }
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        let s = connection.state
+        let offset = s.saved == nil ? 0 : 1
+        if let saved = s.saved, indexPath.row == 0 {
+            if s.phase == .idle || s.phase == .failed { connection.connect(saved) }
+            return
+        }
+        let index = indexPath.row - offset
+        guard index >= 0, index < s.devices.count else { return }
+        connection.connect(s.devices[index])
     }
 }
