@@ -67,21 +67,18 @@ jobs:
 
       - name: Build unsigned app
         run: |
-          set -e
-          # 全量日志落盘：任务被取消时日志不会进 Actions 流，靠 artifact 带出来排查
+          set -eo pipefail
+          # 全量日志落盘（tee 同时实时流式打印，避免长时间无输出被外部看门狗取消）
           xcodebuild \
             -project TDSCarKit.xcodeproj -scheme TDSCarKit \
             -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/dd" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             PRODUCT_BUNDLE_IDENTIFIER=com.hanlinzhou.SameDeviceCarPlayPoC \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" DEVELOPMENT_TEAM="" \
-            build > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || {
-              echo "=== xcodebuild FAILED, last 120 lines ==="
-              tail -120 "$RUNNER_TEMP/xcodebuild.log"
-              exit 1
-            }
+            build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
           echo "=== xcodebuild OK, last 30 lines ==="
           tail -30 "$RUNNER_TEMP/xcodebuild.log"
 
