@@ -3094,11 +3094,10 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
 
     // MARK: 首页主题预览确认页与切换动画
 
-    private func openHomeThemePicker() {
-        let picker = HomeThemePickerViewController(previewData: makeHomeThemePreviewData()) { [weak self] theme, point in
+    private func homeThemePickerPage() -> UIViewController {
+        HomeThemePickerViewController(previewData: makeHomeThemePreviewData()) { [weak self] theme, point in
             self?.applyHomeTheme(theme, from: point)
         }
-        settingsNavigation?.pushViewController(picker, animated: true)
     }
 
     private func makeHomeThemePreviewData() -> HomeThemePreviewData {
@@ -6438,7 +6437,7 @@ extension ReceiverViewController {
                 SettingsSection(CWL("首页外观"), footer: CWL("深浅色跟随系统设置；「经典卡片」保持现有首页，「车辆海报」提供全幅车图、多项状态汇总与胶囊底栏。"), [
                     .page(CWL("首页主题"), icon: ("rectangle.3.group.fill", .systemIndigo), detail: { [unowned self] in
                         self.homeTheme.title
-                    }) { [unowned self] in self.openHomeThemePicker() }
+                    }) { [unowned self] in self.homeThemePickerPage() }
                 ]),
                 SettingsSection(CWL("连接与输出"), footer: CWL("打开 App 或切换 Wi-Fi 时自动识别仪表。发现匹配的预设后，确认才会切换。"), connection),
             ]
