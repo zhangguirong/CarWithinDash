@@ -487,16 +487,6 @@ final class CarStatusViewController: UIViewController {
         ])
     }
 
-    private func makeCard(height: CGFloat? = nil, radius: CGFloat = 22) -> UIView {
-        let card = UIView()
-        card.translatesAutoresizingMaskIntoConstraints = false
-        card.layer.cornerRadius = radius
-        card.layer.cornerCurve = .continuous
-        card.layer.borderWidth = 1
-        if let height { card.heightAnchor.constraint(equalToConstant: height).isActive = true }
-        return card
-    }
-
     private func buildBody() {
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
@@ -585,6 +575,8 @@ final class CarStatusViewController: UIViewController {
     }
 
     private func buildFuelCard() {
+        fuelCard.layer.cornerRadius = 22
+        fuelCard.layer.cornerCurve = .continuous
         fuelCard.addSubview(ring)
         let title = UILabel()
         title.translatesAutoresizingMaskIntoConstraints = false
@@ -718,6 +710,8 @@ final class CarStatusViewController: UIViewController {
     }
 
     private func buildChartCard() {
+        chartCard.layer.cornerRadius = 22
+        chartCard.layer.cornerCurve = .continuous
         chartCard.heightAnchor.constraint(equalToConstant: 104).isActive = true
         let title = UILabel()
         title.translatesAutoresizingMaskIntoConstraints = false
@@ -758,6 +752,8 @@ final class CarStatusViewController: UIViewController {
     }
 
     private func buildRecordsCard() {
+        recordsCard.layer.cornerRadius = 22
+        recordsCard.layer.cornerCurve = .continuous
         recordsCard.heightAnchor.constraint(equalToConstant: 76).isActive = true
         lastRefuelRow.onTap = { [weak self] in self?.openRefuelEditor() }
         maintenanceRow.onTap = { [weak self] in self?.openMaintenanceEditor() }
@@ -947,7 +943,10 @@ final class CarStatusViewController: UIViewController {
             return
         }
         banner.isHidden = false
-        bannerActions.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for v in bannerActions.arrangedSubviews {
+            bannerActions.removeArrangedSubview(v)
+            v.removeFromSuperview()
+        }
         var actions: [(String, () -> Void)] = []
         let text: String
         if s.permissionNeeded {
