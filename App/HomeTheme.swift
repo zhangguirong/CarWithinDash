@@ -1278,6 +1278,34 @@ final class ThemeMiniPreviewView: UIView {
     }
 }
 
+/// 主题选择页动态色板：浅/深色跟随系统 userInterfaceStyle（与 Android PosterColors 一致）。
+private enum ThemePickerPalette {
+    static func dynamic(light: UInt32, dark: UInt32) -> UIColor {
+        UIColor { trait in
+            let v = trait.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((v >> 16) & 0xFF) / 255,
+                           green: CGFloat((v >> 8) & 0xFF) / 255,
+                           blue: CGFloat(v & 0xFF) / 255,
+                           alpha: CGFloat((v >> 24) & 0xFF) / 255)
+        }
+    }
+    static let pageBg = dynamic(light: 0xFFF2F4F8, dark: 0xFF0E1320)
+    static let navBg = dynamic(light: 0xFFF4F5F7, dark: 0xFF141A28)
+    static let footerBg = dynamic(light: 0xFFFFFFFF, dark: 0xFF141A28)
+    static let cardBg = dynamic(light: 0xFFFFFFFF, dark: 0xFF1C2330)
+    static let cardBgSelected = dynamic(light: 0xFFEAF0FF, dark: 0xFF1E2B45)
+    static let ink = dynamic(light: 0xFF1C1F24, dark: 0xFFF2F5FA)
+    static let secondary = dynamic(light: 0xFF6B768E, dark: 0xFFAAB6CB)
+    static let intro = dynamic(light: 0xFF667799, dark: 0xFFB2BDD2)
+    static let desc = dynamic(light: 0xFF7A869C, dark: 0xFFAAB6CB)
+    static let line = dynamic(light: 0xFFE2E5EA, dark: 0x26FFFFFF)
+    static let border = dynamic(light: 0xFFE1E6F0, dark: 0x26FFFFFF)
+    static let linkBlue = dynamic(light: 0xFF2652E0, dark: 0xFF6C9BFF)
+    static let disabledBg = dynamic(light: 0xFFD8DEE9, dark: 0xFF2C3445)
+    static let disabledText = dynamic(light: 0xFF8C96A7, dark: 0xFF8C96A7)
+    static let checkBadgeBorder = dynamic(light: 0xFFF2F4F8, dark: 0xFF141A28)
+}
+
 /// 主题预览卡片：实时缩略预览 + 名称 + 说明 + 选中描边/对勾。
 final class HomeThemePreviewCard: UIControl {
     let theme: HomeTheme
@@ -1292,11 +1320,11 @@ final class HomeThemePreviewCard: UIControl {
         self.preview = HomeThemeRealPreviewView(theme: theme, posterState: data.posterState, classicSnapshot: data.classicSnapshot)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        backgroundColor = .white
+        backgroundColor = ThemePickerPalette.cardBg
         layer.cornerRadius = 16
         layer.cornerCurve = .continuous
         layer.borderWidth = 1
-        layer.borderColor = UIColor(red: 225 / 255, green: 230 / 255, blue: 240 / 255, alpha: 1).cgColor
+        layer.borderColor = ThemePickerPalette.border.cgColor
 
         preview.translatesAutoresizingMaskIntoConstraints = false
         preview.layer.cornerRadius = 10
@@ -1304,22 +1332,22 @@ final class HomeThemePreviewCard: UIControl {
         nameLabel.translatesAutoresizingMaskIntoConstraints = false
         nameLabel.text = theme.title
         nameLabel.font = .systemFont(ofSize: 13, weight: .heavy)
-        nameLabel.textColor = UIColor(red: 28 / 255, green: 31 / 255, blue: 36 / 255, alpha: 1)
+        nameLabel.textColor = ThemePickerPalette.ink
         nameLabel.textAlignment = .center
         addSubview(nameLabel)
         descLabel.translatesAutoresizingMaskIntoConstraints = false
         descLabel.text = theme.summary
         descLabel.font = .systemFont(ofSize: 10, weight: .medium)
-        descLabel.textColor = UIColor(red: 122 / 255, green: 134 / 255, blue: 156 / 255, alpha: 1)
+        descLabel.textColor = ThemePickerPalette.desc
         descLabel.textAlignment = .center
         descLabel.numberOfLines = 2
         addSubview(descLabel)
 
         checkBadge.translatesAutoresizingMaskIntoConstraints = false
-        checkBadge.backgroundColor = UIColor(red: 38 / 255, green: 82 / 255, blue: 224 / 255, alpha: 1)
+        checkBadge.backgroundColor = ThemePickerPalette.linkBlue
         checkBadge.layer.cornerRadius = 12
         checkBadge.layer.borderWidth = 2
-        checkBadge.layer.borderColor = UIColor(red: 242 / 255, green: 244 / 255, blue: 248 / 255, alpha: 1).cgColor
+        checkBadge.layer.borderColor = ThemePickerPalette.checkBadgeBorder.cgColor
         checkBadge.isUserInteractionEnabled = false
         checkLabel.translatesAutoresizingMaskIntoConstraints = false
         checkLabel.text = "✓"
@@ -1365,10 +1393,12 @@ final class HomeThemePreviewCard: UIControl {
     }
 
     private func updateSelection() {
+        let trait = traitCollection
+        backgroundColor = (isSelected ? ThemePickerPalette.cardBgSelected : ThemePickerPalette.cardBg).resolvedColor(with: trait)
         if isSelected {
             layer.borderWidth = 2.5
-            layer.borderColor = UIColor(red: 38 / 255, green: 82 / 255, blue: 224 / 255, alpha: 1).cgColor
-            layer.shadowColor = UIColor(red: 38 / 255, green: 82 / 255, blue: 224 / 255, alpha: 1).cgColor
+            layer.borderColor = ThemePickerPalette.linkBlue.resolvedColor(with: trait).cgColor
+            layer.shadowColor = ThemePickerPalette.linkBlue.resolvedColor(with: trait).cgColor
             layer.shadowOpacity = 0.18
             layer.shadowRadius = 11
             layer.shadowOffset = CGSize(width: 0, height: 8)
@@ -1377,12 +1407,17 @@ final class HomeThemePreviewCard: UIControl {
             preview.layoutSubviews()
         } else {
             layer.borderWidth = 1
-            layer.borderColor = UIColor(red: 225 / 255, green: 230 / 255, blue: 240 / 255, alpha: 1).cgColor
+            layer.borderColor = ThemePickerPalette.border.resolvedColor(with: trait).cgColor
             layer.shadowOpacity = 0
             checkBadge.isHidden = true
             accessibilityTraits.remove(.selected)
         }
         setNeedsLayout()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        updateSelection()
     }
 
     override func layoutSubviews() {
@@ -1417,9 +1452,14 @@ final class HomeThemePickerViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 242 / 255, green: 244 / 255, blue: 248 / 255, alpha: 1)
+        view.backgroundColor = ThemePickerPalette.pageBg
         buildNav()
         buildBody()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        updateSelection()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -1435,25 +1475,25 @@ final class HomeThemePickerViewController: UIViewController {
     private func buildNav() {
         let nav = UIView()
         nav.translatesAutoresizingMaskIntoConstraints = false
-        nav.backgroundColor = UIColor(red: 244 / 255, green: 245 / 255, blue: 247 / 255, alpha: 1)
+        nav.backgroundColor = ThemePickerPalette.navBg
         view.addSubview(nav)
         backButton.translatesAutoresizingMaskIntoConstraints = false
         backButton.setImage(safeSymbol("chevron.left", fallback: "arrow.left",
                                        configuration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)),
                             for: .normal)
-        backButton.tintColor = PosterPalette.ink
+        backButton.tintColor = ThemePickerPalette.ink
         backButton.accessibilityLabel = CWL("返回")
         backButton.addTarget(self, action: #selector(goBack), for: .touchUpInside)
         nav.addSubview(backButton)
         navTitle.translatesAutoresizingMaskIntoConstraints = false
         navTitle.text = CWL("首页主题")
         navTitle.font = .systemFont(ofSize: 17, weight: .bold)
-        navTitle.textColor = PosterPalette.ink
+        navTitle.textColor = ThemePickerPalette.ink
         navTitle.textAlignment = .center
         nav.addSubview(navTitle)
         let line = UIView()
         line.translatesAutoresizingMaskIntoConstraints = false
-        line.backgroundColor = UIColor(red: 226 / 255, green: 229 / 255, blue: 234 / 255, alpha: 1)
+        line.backgroundColor = ThemePickerPalette.line
         nav.addSubview(line)
         NSLayoutConstraint.activate([
             nav.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
@@ -1480,12 +1520,12 @@ final class HomeThemePickerViewController: UIViewController {
     private func buildBody() {
         let footer = UIView()
         footer.translatesAutoresizingMaskIntoConstraints = false
-        footer.backgroundColor = .white
+        footer.backgroundColor = ThemePickerPalette.footerBg
         view.addSubview(footer)
 
         noteLabel.translatesAutoresizingMaskIntoConstraints = false
         noteLabel.font = .systemFont(ofSize: 10.5, weight: .semibold)
-        noteLabel.textColor = UIColor(red: 107 / 255, green: 118 / 255, blue: 142 / 255, alpha: 1)
+        noteLabel.textColor = ThemePickerPalette.secondary
         noteLabel.textAlignment = .center
         noteLabel.numberOfLines = 2
         footer.addSubview(noteLabel)
@@ -1518,7 +1558,8 @@ final class HomeThemePickerViewController: UIViewController {
             confirmButton.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 18),
             confirmButton.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -18),
             confirmButton.heightAnchor.constraint(equalToConstant: 48),
-            confirmButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -14),
+            // 悬浮底栏中央启动键向上凸出约 36pt，确认按钮需抬到其上方避免被遮挡
+            confirmButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -46),
             // 确认文案必须钉在按钮内居中；此前漏写约束，标签按 (0,0) 落在按钮外左上角
             confirmLabel.centerXAnchor.constraint(equalTo: confirmButton.centerXAnchor),
             confirmLabel.centerYAnchor.constraint(equalTo: confirmButton.centerYAnchor),
@@ -1536,7 +1577,7 @@ final class HomeThemePickerViewController: UIViewController {
         intro.translatesAutoresizingMaskIntoConstraints = false
         intro.text = CWL("选择首页外观 · 预览效果 · 确认后立即切换")
         intro.font = .systemFont(ofSize: 11.5, weight: .medium)
-        intro.textColor = UIColor(red: 102 / 255, green: 119 / 255, blue: 153 / 255, alpha: 1)
+        intro.textColor = ThemePickerPalette.intro
         intro.textAlignment = .center
         intro.numberOfLines = 0
         scroll.addSubview(intro)
@@ -1596,12 +1637,13 @@ final class HomeThemePickerViewController: UIViewController {
         }
         confirmButton.isEnabled = !unchanged
         confirmButton.alpha = unchanged ? 0.55 : 1
+        let trait = traitCollection
+        let disabled = ThemePickerPalette.disabledBg.resolvedColor(with: trait).cgColor
         confirmGradient.colors = unchanged
-            ? [UIColor(red: 216 / 255, green: 222 / 255, blue: 233 / 255, alpha: 1).cgColor,
-               UIColor(red: 216 / 255, green: 222 / 255, blue: 233 / 255, alpha: 1).cgColor]
+            ? [disabled, disabled]
             : [UIColor(red: 75 / 255, green: 123 / 255, blue: 245 / 255, alpha: 1).cgColor,
                UIColor(red: 38 / 255, green: 82 / 255, blue: 224 / 255, alpha: 1).cgColor]
-        confirmLabel.textColor = unchanged ? UIColor(red: 140 / 255, green: 150 / 255, blue: 167 / 255, alpha: 1) : .white
+        confirmLabel.textColor = unchanged ? ThemePickerPalette.disabledText : .white
         confirmButton.accessibilityLabel = confirmLabel.text
         confirmButton.accessibilityTraits = unchanged ? [.button, .notEnabled] : .button
     }

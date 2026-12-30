@@ -180,6 +180,7 @@ final class ConnectionDiagnosticsViewController: UIViewController {
     private let gradient = CAGradientLayer()
     private let hintLabel = UILabel()
     private let bigButton = UIControl()
+    private weak var bigInner: UIView?
     private let bigGradient = CAGradientLayer()
     private let bigIcon = UIImageView()
     private let bigTitle = UILabel()
@@ -211,9 +212,9 @@ final class ConnectionDiagnosticsViewController: UIViewController {
         gradient.startPoint = CGPoint(x: 0.5, y: 0)
         gradient.endPoint = CGPoint(x: 0.5, y: 1)
         view.layer.insertSublayer(gradient, at: 0)
-        applyTraitColors()
         buildNav()
         buildBody()
+        applyTraitColors()
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -223,10 +224,23 @@ final class ConnectionDiagnosticsViewController: UIViewController {
 
     private func applyTraitColors() {
         let trait = traitCollection
+        let dark = trait.userInterfaceStyle == .dark
         gradient.colors = [DashboardPalette.backgroundTop.resolvedColor(with: trait).cgColor,
                            DashboardPalette.backgroundBottom.resolvedColor(with: trait).cgColor]
-        navBar?.backgroundColor = DashboardPalette.cardTop.resolvedColor(with: trait)
-        footerBar?.backgroundColor = DashboardPalette.cardTop.resolvedColor(with: trait)
+        // 顶栏/底栏透明，透出页面渐变，避免浅色模式出现白色横条（与 Android 自绘顶栏一致）
+        navBar?.backgroundColor = .clear
+        footerBar?.backgroundColor = .clear
+        bigInner?.backgroundColor = dark
+            ? UIColor(red: 28 / 255, green: 35 / 255, blue: 48 / 255, alpha: 1)
+            : UIColor(white: 1, alpha: 0.92)
+        bigGradient.colors = dark
+            ? [UIColor(red: 43 / 255, green: 52 / 255, blue: 70 / 255, alpha: 1).cgColor,
+               UIColor(red: 28 / 255, green: 35 / 255, blue: 48 / 255, alpha: 1).cgColor,
+               UIColor(red: 17 / 255, green: 23 / 255, blue: 37 / 255, alpha: 1).cgColor]
+            : [UIColor(white: 1, alpha: 1).cgColor,
+               UIColor(red: 227 / 255, green: 231 / 255, blue: 238 / 255, alpha: 1).cgColor]
+        bigTitle.textColor = dark ? UIColor(white: 0.96, alpha: 1) : UIColor(red: 29 / 255, green: 31 / 255, blue: 34 / 255, alpha: 1)
+        bigSub.textColor = dark ? UIColor(white: 0.68, alpha: 1) : UIColor(red: 107 / 255, green: 114 / 255, blue: 128 / 255, alpha: 1)
     }
 
     override func viewDidLayoutSubviews() {
@@ -256,7 +270,7 @@ final class ConnectionDiagnosticsViewController: UIViewController {
     private func buildNav() {
         let nav = UIView()
         nav.translatesAutoresizingMaskIntoConstraints = false
-        nav.backgroundColor = DashboardPalette.cardTop
+        nav.backgroundColor = .clear
         view.addSubview(nav)
 
         let back = UIButton(type: .system)
@@ -316,7 +330,7 @@ final class ConnectionDiagnosticsViewController: UIViewController {
     private func buildBody() {
         let footer = UIView()
         footer.translatesAutoresizingMaskIntoConstraints = false
-        footer.backgroundColor = DashboardPalette.cardTop
+        footer.backgroundColor = .clear
         view.addSubview(footer)
         footerBar = footer
         let footLine = UIView()
@@ -442,6 +456,7 @@ final class ConnectionDiagnosticsViewController: UIViewController {
         inner.isUserInteractionEnabled = false
         inner.clipsToBounds = true
         bigButton.addSubview(inner)
+        bigInner = inner
         NSLayoutConstraint.activate([
             inner.leadingAnchor.constraint(equalTo: bigButton.leadingAnchor),
             inner.trailingAnchor.constraint(equalTo: bigButton.trailingAnchor),

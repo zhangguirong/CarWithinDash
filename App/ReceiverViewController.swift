@@ -541,6 +541,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private lazy var posterHomeView: PosterHomeViewV2 = makePosterHomeView()
     private let posterLiveHeaderHost = PosterLiveHeaderHost()
     private lazy var posterDockTabBar = PosterDockBar()
+    private var posterDockBottomConstraint: NSLayoutConstraint?
     private weak var classicHeaderView: UIView?
     private weak var classicVehicleCard: UIView?
     private weak var classicQuickConnectCard: UIView?
@@ -1902,10 +1903,14 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         posterDockTabBar.isHidden = true
         bindPosterDock(posterDockTabBar)
         view.addSubview(posterDockTabBar)
+        // 与海报首页内 dockBar 保持同一几何比例（首页为 w - 36*(w/360) = w*324/360，
+        // 底部 8*(w/360)），否则切 Tab 时两条底栏互换会出现「一大一小」的尺寸跳变。
+        let dockBottom = posterDockTabBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8)
+        posterDockBottomConstraint = dockBottom
         NSLayoutConstraint.activate([
-            posterDockTabBar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 18),
-            posterDockTabBar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -18),
-            posterDockTabBar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+            posterDockTabBar.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 324.0 / 360.0),
+            posterDockTabBar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            dockBottom,
             posterDockTabBar.heightAnchor.constraint(equalTo: posterDockTabBar.widthAnchor, multiplier: 64.0 / 324.0)
         ])
         dashboardReady = true
@@ -1922,6 +1927,15 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
         updateBottomInsets()
+        posterDockBottomConstraint?.constant = -8 * (view.bounds.width / 360)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let bottom = -8 * (view.bounds.width / 360)
+        if let c = posterDockBottomConstraint, abs(c.constant - bottom) > 0.01 {
+            c.constant = bottom
+        }
     }
 
     private func updateBottomInsets() {
@@ -2810,6 +2824,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         return view
     }
 
+    /// 经典 3-Tab 索引 0/1/2（首页/WiFi/设置）映射到海报 4 槽底栏 0/1/3（2 为诊断）。
+    private func posterDockSelection(forTab index: Int) -> Int {
+        index == 2 ? 3 : index
+    }
+
     /// 主题 + 投屏态统一决定首页可见性：poster 待机显示海报首页，poster 已投屏复用经典首页的视频区与两卡；
     /// poster 主题下 B 版深色胶囊底栏贯穿首页 / WiFi / 设置 / 投屏页，经典主题沿用原 3 Tab。
     private func applyHomeThemeVisibility() {
@@ -2828,7 +2847,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         dashboardTabBar.isHidden = poster
         posterDockTabBar.isHidden = !(poster && (!homeTab || displayedVideo))
         if !posterDockTabBar.isHidden {
-            posterDockTabBar.selected = selectedTabIndex
+            posterDockTabBar.selected = posterDockSelection(forTab: selectedTabIndex)
             posterDockTabBar.stopping = posterLaunchTitle().hasPrefix(CWL("停止"))
             posterDockTabBar.launchBusy = posterLaunchBusy
             posterDockTabBar.launchTitle = posterLaunchTitle()
@@ -2928,7 +2947,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         state.hero = hero.real ?? hero.still
         state.launchBusy = posterLaunchBusy
         state.launchTitle = posterLaunchTitle()
-        state.dockSelected = selectedTabIndex
+        state.dockSelected = posterDockSelection(forTab: selectedTabIndex)
         return state
     }
 

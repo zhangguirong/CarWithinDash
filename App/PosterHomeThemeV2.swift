@@ -1159,6 +1159,10 @@ private final class ClassicRealPreviewView: UIView {
         statusLabel.adjustsFontSizeToFitWidth = true
         card.addSubview(statusLabel)
         vehicleArt.setImage(posterState.hero)
+        // VehicleArtView / DashboardTabBar 默认关闭 autoresizing 转约束；在此手工 frame 布局的
+        // 缩略预览中必须恢复，否则 Auto Layout 会用图片 intrinsicSize 撑爆车图并把 Tab 栏挪到顶部。
+        vehicleArt.translatesAutoresizingMaskIntoConstraints = true
+        vehicleArt.clipsToBounds = true
         card.addSubview(vehicleArt)
 
         launchButton.setTitle("▶  " + CWL("启动 CarPlay"), for: .normal)
@@ -1171,6 +1175,7 @@ private final class ClassicRealPreviewView: UIView {
         addSubview(launchButton)
         tabBar.selectedIndex = 0
         tabBar.isUserInteractionEnabled = false
+        tabBar.translatesAutoresizingMaskIntoConstraints = true
         addSubview(tabBar)
 
         background.frame = bounds
@@ -1190,6 +1195,8 @@ private final class ClassicRealPreviewView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         background.frame = bounds
+        vehicleArt.frame = CGRect(x: 168, y: 76, width: 148, height: 154)
+        tabBar.frame = CGRect(x: 18, y: 558, width: 324, height: 70)
         let trait = traitCollection
         card.backgroundColor = DashboardPalette.cardTop.resolvedColor(with: trait)
         card.layer.borderColor = DashboardPalette.cardBorder.resolvedColor(with: trait).cgColor
