@@ -158,6 +158,8 @@ private final class FuelRingView: UIView {
         let path = UIBezierPath(arcCenter: CGPoint(x: bounds.midX, y: bounds.midY),
                                 radius: rect.width / 2,
                                 startAngle: -.pi / 2, endAngle: 1.5 * .pi, clockwise: true).cgPath
+        track.frame = bounds
+        fill.frame = bounds
         track.path = path
         fill.path = path
     }
@@ -926,7 +928,11 @@ final class CarStatusViewController: UIViewController {
     }
 
     private static func formatKm(_ value: Int) -> String {
-        String(format: "%,d", locale: Locale(identifier: "en_US_POSIX"), value)
+        // Foundation 的 String(format:) 不支持 Java 的 "%,d" 分组标志（会原样输出 "%,d"），用 NumberFormatter
+        let nf = NumberFormatter()
+        nf.numberStyle = .decimal
+        nf.locale = Locale(identifier: "en_US_POSIX")
+        return nf.string(from: NSNumber(value: value)) ?? String(value)
     }
 
     private static func footerDate(_ date: Date) -> String {

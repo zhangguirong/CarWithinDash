@@ -1518,7 +1518,12 @@ final class HomeThemePickerViewController: UIViewController {
             confirmButton.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 18),
             confirmButton.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -18),
             confirmButton.heightAnchor.constraint(equalToConstant: 48),
-            confirmButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -14)
+            confirmButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -14),
+            // 确认文案必须钉在按钮内居中；此前漏写约束，标签按 (0,0) 落在按钮外左上角
+            confirmLabel.centerXAnchor.constraint(equalTo: confirmButton.centerXAnchor),
+            confirmLabel.centerYAnchor.constraint(equalTo: confirmButton.centerYAnchor),
+            confirmLabel.leadingAnchor.constraint(greaterThanOrEqualTo: confirmButton.leadingAnchor, constant: 12),
+            confirmLabel.trailingAnchor.constraint(lessThanOrEqualTo: confirmButton.trailingAnchor, constant: -12)
         ])
         footerLayer = footer
 

@@ -76,6 +76,7 @@ final class PosterDockBar: UIView {
     private let shell = UIView()
     private let itemStack = UIStackView()
     private var slots: [PosterDockSlot] = []
+    private var spacerWidthConstraint: NSLayoutConstraint?
     private let centerButton = UIControl()
     private let centerGradient = CAGradientLayer()
     private let centerIcon = UIImageView()
@@ -111,10 +112,19 @@ final class PosterDockBar: UIView {
             if index == 2 {
                 let spacer = UIView()
                 spacer.translatesAutoresizingMaskIntoConstraints = false
-                spacer.widthAnchor.constraint(equalToConstant: 66).isActive = true
+                let width = spacer.widthAnchor.constraint(equalToConstant: 66)
+                width.isActive = true
+                spacerWidthConstraint = width
                 itemStack.addArrangedSubview(spacer)
             }
             itemStack.addArrangedSubview(slot)
+        }
+        // 与 Android `Modifier.weight(1f)` 对齐：四个槽位等宽，否则无固有尺寸的 UIControl 在 .fill 下发散
+        // （实测只有一个槽位被拉宽、其余宽度塌成 0：设置进不去、图标错位叠在胶囊外）
+        if let first = slots.first {
+            for slot in slots.dropFirst() {
+                slot.widthAnchor.constraint(equalTo: first.widthAnchor).isActive = true
+            }
         }
 
         centerButton.layer.cornerRadius = 33
@@ -175,6 +185,8 @@ final class PosterDockBar: UIView {
         let s = w / 324 // 360 - 左右各 18pt
         shell.frame = bounds
         shell.layer.cornerRadius = 32 * s
+        spacerWidthConstraint?.constant = 66 * s
+        itemStack.spacing = 5 * s
         itemStack.frame = bounds.insetBy(dx: 8 * s, dy: 7 * s)
         for slot in slots {
             slot.layer.cornerRadius = 17 * s
@@ -524,10 +536,12 @@ final class PosterHomeViewV2: UIView {
     private let runBadge = UILabel()
     private let progressTrack = UIView()
     private let progressFill = UIView()
+    private let progressGradient = CAGradientLayer()
     private let specLabel = UILabel()
     private let metricTap = UIControl()
     private var summaryChip = PosterStatusChipView(label: CWL("多项状态"), count: "0/4", state: 0)
-    private let detailStack = UIStackView()
+    /// 展开后的四项状态胶囊：直接作为子视图手工排布（不再放进 UIStackView，避免栈覆盖手工 frame）
+    private var detailChips: [PosterStatusChipView] = []
     private let carStatusTab = UIControl()
     private let shareButton = UIControl()
     private let shareIcon = UIImageView()
@@ -612,13 +626,12 @@ final class PosterHomeViewV2: UIView {
         runBadge.isHidden = true
         progressTrack.layer.cornerRadius = 2
         progressFill.layer.cornerRadius = 2
-        let fillGradient = CAGradientLayer()
-        fillGradient.colors = [UIColor(red: 26 / 255, green: 173 / 255, blue: 102 / 255, alpha: 1).cgColor,
-                               UIColor(red: 55 / 255, green: 211 / 255, blue: 255 / 255, alpha: 1).cgColor]
-        fillGradient.startPoint = CGPoint(x: 0, y: 0.5)
-        fillGradient.endPoint = CGPoint(x: 1, y: 0.5)
-        fillGradient.frame = progressFill.bounds
-        progressFill.layer.addSublayer(fillGradient)
+        progressFill.layer.masksToBounds = true
+        progressGradient.colors = [UIColor(red: 26 / 255, green: 173 / 255, blue: 102 / 255, alpha: 1).cgColor,
+                                   UIColor(red: 55 / 255, green: 211 / 255, blue: 255 / 255, alpha: 1).cgColor]
+        progressGradient.startPoint = CGPoint(x: 0, y: 0.5)
+        progressGradient.endPoint = CGPoint(x: 1, y: 0.5)
+        progressFill.layer.addSublayer(progressGradient)
         specLabel.font = .systemFont(ofSize: 9.2, weight: .semibold)
         specLabel.numberOfLines = 1
         specLabel.lineBreakMode = .byTruncatingTail
@@ -639,10 +652,6 @@ final class PosterHomeViewV2: UIView {
 
         summaryChip.addTarget(self, action: #selector(toggleStatus), for: .touchUpInside)
         addSubview(summaryChip)
-        detailStack.axis = .vertical
-        detailStack.alignment = .trailing
-        detailStack.spacing = 5
-        addSubview(detailStack)
 
         carStatusTab.layer.cornerCurve = .continuous
         carStatusTab.layer.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
@@ -813,13 +822,15 @@ final class PosterHomeViewV2: UIView {
     private func updateStatusChips() {
         let info = buildItems()
         summaryChip.setSummary(text: CWL("多项状态"), count: info.count, state: info.summaryState, expanded: statusExpanded)
-        detailStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        detailChips.forEach { $0.removeFromSuperview() }
+        detailChips.removeAll()
         guard statusExpanded else { return }
         for item in info.details {
             let chip = PosterStatusChipView(label: item.label, count: nil, state: item.state)
             chip.applyScale(s)
             if let tap = item.onTap { chip.addAction(UIAction { _ in tap() }, for: .touchUpInside) }
-            detailStack.addArrangedSubview(chip)
+            addSubview(chip)
+            detailChips.append(chip)
         }
     }
 
@@ -975,6 +986,7 @@ final class PosterHomeViewV2: UIView {
         metricTap.frame = CGRect(x: 18 * s, y: metricY, width: min(w - 138 * s, 174 * s), height: 30 * s)
         progressTrack.frame = CGRect(x: 18 * s, y: metricY + 32 * s, width: 104 * s, height: 3.5 * s)
         progressFill.frame = CGRect(x: 0, y: 0, width: progressTrack.bounds.width * (displayed ? 0.64 : 0.72), height: 3.5 * s)
+        progressGradient.frame = progressFill.bounds
         specLabel.font = .systemFont(ofSize: 9.2 * s, weight: .semibold)
         specLabel.frame = CGRect(x: 18 * s, y: metricY + 39 * s, width: min(w - 138 * s, 240 * s), height: 14 * s)
 
@@ -983,17 +995,17 @@ final class PosterHomeViewV2: UIView {
         let chipW = summaryChip.intrinsicContentSize.width * s
         summaryChip.frame = CGRect(x: w - 18 * s - chipW, y: metricY, width: chipW, height: 30 * s)
         var detailY = summaryChip.frame.maxY + 5 * s
-        for sub in detailStack.arrangedSubviews {
-            guard let item = sub as? PosterStatusChipView else { continue }
-            item.applyScale(s)
-            let cw = item.intrinsicContentSize.width * s
+        for chip in detailChips {
+            chip.applyScale(s)
+            let cw = chip.intrinsicContentSize.width * s
             let x = w - 18 * s - cw - 8 * s
-            item.frame = CGRect(x: x, y: detailY, width: cw, height: 30 * s)
+            chip.frame = CGRect(x: x, y: detailY, width: cw, height: 30 * s)
             detailY += 35 * s
         }
 
         // 右侧车况竖签 + 分享圆按钮（随车图下移）
-        carStatusTab.frame = CGRect(x: w, y: topInset + 184 * s, width: 24 * s, height: 72 * s)
+        // 竖签贴右边缘（Android: align TopEnd + padding top 184dp，24×72dp）
+        carStatusTab.frame = CGRect(x: w - 24 * s, y: topInset + 184 * s, width: 24 * s, height: 72 * s)
         carStatusTab.layer.cornerRadius = 12 * s
         if let dot = carStatusTab.viewWithTag(1) {
             let d = 6 * s
@@ -1076,8 +1088,12 @@ final class HomeThemeRealPreviewView: UIView {
         super.layoutSubviews()
         let scale = bounds.width / 360
         if let content = contentView {
+            // 先复位 transform 再设 bounds/center（直接对已缩放视图设 frame 会把 bounds 放大 1/scale，
+            // 结果预览以 1:1 绘制并溢出卡片；经典卡片靠静态 frame 侥幸正常，海报页则是 bounds 驱动布局）
+            content.transform = .identity
+            content.bounds = CGRect(x: 0, y: 0, width: 360, height: 640)
+            content.center = CGPoint(x: bounds.midX, y: bounds.midY)
             content.transform = CGAffineTransform(scaleX: scale, y: scale)
-            content.frame = CGRect(x: 0, y: 0, width: 360, height: 640)
         }
         classicShot.frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height)
     }
