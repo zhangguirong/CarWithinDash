@@ -277,26 +277,33 @@ private final class PosterDockSlot: UIControl {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     func applyScale(_ s: CGFloat) {
-        guard abs(scale - s) > 0.001 else { return }
         scale = s
         pill.layer.cornerRadius = 17 * s
+        iconView.image = safeSymbol(symbol, fallback: isSelected ? "circle.fill" : "circle",
+                                    configuration: UIImage.SymbolConfiguration(pointSize: 21 * s, weight: .semibold))
+        titleLabel.font = .systemFont(ofSize: 10.5 * s, weight: isSelected ? .bold : .semibold)
+        layoutContent()
+    }
+
+    /// 图标与文案始终按当前 bounds 重排：PosterDockBar.layoutSubviews 会在 Auto Layout
+    /// 算出槽位宽度之前调用 applyScale，此时 bounds 仍为 .zero；若用 scale 早退，
+    /// 槽位最终 layoutSubviews 就不会再重算，图标会浮在胶囊外且文案宽度变成 0。
+    private func layoutContent() {
+        let s = scale
         let iconSide = 21 * s
         let labelH = 14 * s
         let gap = 3 * s
         let total = iconSide + gap + labelH
         iconView.frame = CGRect(x: (bounds.width - iconSide) / 2,
                                 y: (bounds.height - total) / 2, width: iconSide, height: iconSide)
-        iconView.image = safeSymbol(symbol, fallback: isSelected ? "circle.fill" : "circle",
-                                    configuration: UIImage.SymbolConfiguration(pointSize: 21 * s, weight: .semibold))
         titleLabel.frame = CGRect(x: 2, y: iconView.frame.maxY + gap,
                                   width: max(0, bounds.width - 4), height: labelH)
-        titleLabel.font = .systemFont(ofSize: 10.5 * s, weight: isSelected ? .bold : .semibold)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         pill.frame = bounds
-        applyScale(scale)
+        layoutContent()
     }
 
     override var isSelected: Bool {
